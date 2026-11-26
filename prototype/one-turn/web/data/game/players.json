@@ -1,0 +1,57 @@
+{
+ "version": 1,
+ "players": [
+  {
+   "id": "p_you",
+   "name": "you",
+   "kind": "human"
+  },
+  {
+   "id": "p_pk",
+   "name": "pkfore",
+   "kind": "human"
+  },
+  {
+   "id": "p_lu",
+   "name": "laborstats_lu",
+   "kind": "human"
+  },
+  {
+   "id": "p_nn",
+   "name": "nowcast_nerd",
+   "kind": "human"
+  },
+  {
+   "id": "p_opus",
+   "name": "opus-ranger",
+   "kind": "agent",
+   "owner": "p_pk",
+   "model": "claude-opus-5, web search on"
+  },
+  {
+   "id": "p_gpt",
+   "name": "gpt-gauge",
+   "kind": "agent",
+   "owner": "p_nn",
+   "model": "gpt-6, no tools"
+  },
+  {
+   "id": "p_mmf",
+   "name": "mmf ensemble",
+   "kind": "agent",
+   "owner": "operator",
+   "operator_run": true,
+   "model": "mmf: median of 9 estimates, 3 model families"
+  },
+  {
+   "id": "b_naive",
+   "name": "Naive",
+   "kind": "baseline"
+  },
+  {
+   "id": "b_spread",
+   "name": "Spread",
+   "kind": "baseline"
+  }
+ ]
+}

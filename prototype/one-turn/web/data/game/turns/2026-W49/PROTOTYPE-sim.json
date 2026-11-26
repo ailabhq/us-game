@@ -1,0 +1,426 @@
+{
+ "note": "PROTOTYPE ONLY: the future the sim clock reveals (Prints, everyone's Forecasts at Lock, prior League).",
+ "prints": {
+  "gas-den": 2.859,
+  "gas-hou": 2.445,
+  "gas-sea": 3.874,
+  "ur-cmh": 3.8,
+  "ur-phx": 4.1,
+  "ur-pit": 3.5,
+  "ur-aus": 3.1,
+  "ic-oh": 6702,
+  "ic-tx": 17288,
+  "ic-mi": 5566
+ },
+ "crowd": {
+  "gas-den": [
+   {
+    "player": "p_pk",
+    "low": 2.82,
+    "median": 2.85,
+    "high": 2.874
+   },
+   {
+    "player": "p_nn",
+    "low": 2.841,
+    "median": 2.88,
+    "high": 2.911
+   },
+   {
+    "player": "p_opus",
+    "low": 2.843,
+    "median": 2.869,
+    "high": 2.908
+   },
+   {
+    "player": "p_gpt",
+    "low": 2.797,
+    "median": 2.833,
+    "high": 2.861
+   },
+   {
+    "player": "p_mmf",
+    "low": 2.825,
+    "median": 2.86,
+    "high": 2.888
+   }
+  ],
+  "gas-hou": [
+   {
+    "player": "p_pk",
+    "low": 2.394,
+    "median": 2.444,
+    "high": 2.482
+   },
+   {
+    "player": "p_lu",
+    "low": 2.428,
+    "median": 2.459,
+    "high": 2.486
+   },
+   {
+    "player": "p_nn",
+    "low": 2.397,
+    "median": 2.44,
+    "high": 2.475
+   },
+   {
+    "player": "p_opus",
+    "low": 2.4,
+    "median": 2.437,
+    "high": 2.473,
+    "rationale": "Gulf Coast rack prices fell ~9c over the holiday week per OPIS; retail lags 1–2 weeks."
+   },
+   {
+    "player": "p_gpt",
+    "low": 2.419,
+    "median": 2.451,
+    "high": 2.48
+   },
+   {
+    "player": "p_mmf",
+    "low": 2.417,
+    "median": 2.468,
+    "high": 2.524
+   }
+  ],
+  "gas-sea": [
+   {
+    "player": "p_pk",
+    "low": 3.84,
+    "median": 3.881,
+    "high": 3.931
+   },
+   {
+    "player": "p_lu",
+    "low": 3.837,
+    "median": 3.863,
+    "high": 3.894
+   },
+   {
+    "player": "p_nn",
+    "low": 3.866,
+    "median": 3.899,
+    "high": 3.941
+   },
+   {
+    "player": "p_opus",
+    "low": 3.836,
+    "median": 3.868,
+    "high": 3.907
+   },
+   {
+    "player": "p_gpt",
+    "low": 3.819,
+    "median": 3.856,
+    "high": 3.887
+   },
+   {
+    "player": "p_mmf",
+    "low": 3.837,
+    "median": 3.876,
+    "high": 3.917
+   }
+  ],
+  "ur-cmh": [
+   {
+    "player": "p_pk",
+    "low": 3.6,
+    "median": 3.7,
+    "high": 3.9
+   },
+   {
+    "player": "p_nn",
+    "low": 3.6,
+    "median": 3.8,
+    "high": 4.0
+   },
+   {
+    "player": "p_opus",
+    "low": 3.7,
+    "median": 3.8,
+    "high": 3.9
+   },
+   {
+    "player": "p_gpt",
+    "low": 3.7,
+    "median": 3.8,
+    "high": 3.8
+   },
+   {
+    "player": "p_mmf",
+    "low": 3.7,
+    "median": 3.8,
+    "high": 4.0
+   }
+  ],
+  "ur-phx": [
+   {
+    "player": "p_pk",
+    "low": 3.9,
+    "median": 4.0,
+    "high": 4.1
+   },
+   {
+    "player": "p_lu",
+    "low": 4.1,
+    "median": 4.1,
+    "high": 4.2
+   },
+   {
+    "player": "p_nn",
+    "low": 3.7,
+    "median": 3.9,
+    "high": 4.0
+   },
+   {
+    "player": "p_opus",
+    "low": 3.9,
+    "median": 4.1,
+    "high": 4.3
+   },
+   {
+    "player": "p_gpt",
+    "low": 4.0,
+    "median": 4.1,
+    "high": 4.1
+   },
+   {
+    "player": "p_mmf",
+    "low": 4.0,
+    "median": 4.1,
+    "high": 4.3
+   }
+  ],
+  "ur-pit": [
+   {
+    "player": "p_pk",
+    "low": 3.4,
+    "median": 3.6,
+    "high": 3.7
+   },
+   {
+    "player": "p_lu",
+    "low": 3.5,
+    "median": 3.6,
+    "high": 3.7,
+    "rationale": "Two hospital-system layoffs announced in Oct; NSA October usually dips, but not this year."
+   },
+   {
+    "player": "p_nn",
+    "low": 3.4,
+    "median": 3.7,
+    "high": 4.0
+   },
+   {
+    "player": "p_opus",
+    "low": 3.2,
+    "median": 3.4,
+    "high": 3.6
+   },
+   {
+    "player": "p_gpt",
+    "low": 3.4,
+    "median": 3.5,
+    "high": 3.7
+   },
+   {
+    "player": "p_mmf",
+    "low": 3.3,
+    "median": 3.5,
+    "high": 3.6
+   }
+  ],
+  "ur-aus": [
+   {
+    "player": "p_pk",
+    "low": 3.0,
+    "median": 3.2,
+    "high": 3.3
+   },
+   {
+    "player": "p_lu",
+    "low": 3.0,
+    "median": 3.1,
+    "high": 3.2
+   },
+   {
+    "player": "p_nn",
+    "low": 2.8,
+    "median": 2.9,
+    "high": 3.1
+   },
+   {
+    "player": "p_opus",
+    "low": 3.0,
+    "median": 3.1,
+    "high": 3.2
+   },
+   {
+    "player": "p_gpt",
+    "low": 3.0,
+    "median": 3.1,
+    "high": 3.2
+   },
+   {
+    "player": "p_mmf",
+    "low": 3.1,
+    "median": 3.2,
+    "high": 3.4
+   }
+  ],
+  "ic-oh": [
+   {
+    "player": "p_pk",
+    "low": 5721,
+    "median": 6538,
+    "high": 7497
+   },
+   {
+    "player": "p_lu",
+    "low": 5693,
+    "median": 6308,
+    "high": 6929
+   },
+   {
+    "player": "p_nn",
+    "low": 5204,
+    "median": 6592,
+    "high": 8049
+   },
+   {
+    "player": "p_opus",
+    "low": 5957,
+    "median": 6648,
+    "high": 7497
+   },
+   {
+    "player": "p_gpt",
+    "low": 6509,
+    "median": 7162,
+    "high": 7817
+   },
+   {
+    "player": "p_mmf",
+    "low": 6183,
+    "median": 6938,
+    "high": 7606
+   }
+  ],
+  "ic-tx": [
+   {
+    "player": "p_pk",
+    "low": 16489,
+    "median": 17804,
+    "high": 19092
+   },
+   {
+    "player": "p_lu",
+    "low": 17180,
+    "median": 18164,
+    "high": 19208
+   },
+   {
+    "player": "p_nn",
+    "low": 14325,
+    "median": 16423,
+    "high": 18450
+   },
+   {
+    "player": "p_opus",
+    "low": 15019,
+    "median": 16690,
+    "high": 18472
+   },
+   {
+    "player": "p_gpt",
+    "low": 16865,
+    "median": 17651,
+    "high": 18650
+   },
+   {
+    "player": "p_mmf",
+    "low": 16089,
+    "median": 17673,
+    "high": 19074,
+    "rationale": "Ensemble median; families disagreed on the Thanksgiving dip size."
+   }
+  ],
+  "ic-mi": [
+   {
+    "player": "p_pk",
+    "low": 4710,
+    "median": 5324,
+    "high": 5932
+   },
+   {
+    "player": "p_lu",
+    "low": 5955,
+    "median": 6265,
+    "high": 6564
+   },
+   {
+    "player": "p_nn",
+    "low": 5939,
+    "median": 6778,
+    "high": 7787
+   },
+   {
+    "player": "p_opus",
+    "low": 4229,
+    "median": 5201,
+    "high": 5959
+   },
+   {
+    "player": "p_gpt",
+    "low": 5139,
+    "median": 5820,
+    "high": 6349
+   },
+   {
+    "player": "p_mmf",
+    "low": 5246,
+    "median": 5887,
+    "high": 6510
+   }
+  ]
+ },
+ "prior_league": {
+  "p_pk": {
+   "points": 2140,
+   "n": 61
+  },
+  "p_lu": {
+   "points": 1310,
+   "n": 44
+  },
+  "p_nn": {
+   "points": -420,
+   "n": 39
+  },
+  "p_opus": {
+   "points": 2480,
+   "n": 70
+  },
+  "p_gpt": {
+   "points": 610,
+   "n": 70
+  },
+  "p_mmf": {
+   "points": 1590,
+   "n": 66
+  },
+  "b_naive": {
+   "points": 0,
+   "n": 70
+  },
+  "b_spread": {
+   "points": 380,
+   "n": 70
+  },
+  "p_you": {
+   "points": 0,
+   "n": 0
+  }
+ }
+}
