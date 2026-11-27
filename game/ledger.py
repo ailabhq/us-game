@@ -1,0 +1,180 @@
+"""The first-Print ledger: one JSON file per Series under web/data/game/series/.
+
+The file holds the Series and every version of every Print, one Print per line. A period's
+first version is its first Print. Each later version is an erratum and carries its notice URL.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
+from pathlib import Path
+
+from .model import Adjustment, Cadence, Evidence, Period, Place, Print, Series
+
+LEDGER_DIR = Path(__file__).resolve().parents[1] / "web" / "data" / "game" / "series"
+
+
+class Conflict(Exception):
+    pass
+
+
+@dataclass
+class Ledger:
+    series: Series
+    versions: dict[Period, list[Print]] = field(default_factory=dict)
+
+    def current(self, period: Period) -> Print | None:
+        found = self.versions.get(period)
+        return found[-1] if found else None
+
+    def record(self, p: Print) -> bool:
+        """Add a first Print. Returns False when the ledger already holds the same value for its period."""
+        self._own(p)
+        current = self.current(p.period)
+        if current is None:
+            self.versions[p.period] = [p]
+            return True
+        if current.value == p.value:
+            return False
+        raise Conflict(
+            f"{p.series_id} {p.period}: the ledger holds {_reading(current)}, refusing {_reading(p)}. "
+            "Only an erratum changes a Print."
+        )
+
+    def errata(self, p: Print, notice_url: str) -> None:
+        self._own(p)
+        current = self.current(p.period)
+        if current is None:
+            raise Conflict(f"{p.series_id} {p.period}: no Print to correct")
+        if p.first_seen_at <= current.first_seen_at:
+            raise Conflict(f"{p.series_id} {p.period}: an erratum must be seen after the version it corrects")
+        self.versions[p.period].append(replace(p, notice=notice_url))
+
+    def as_of(self, t: datetime) -> list[Print]:
+        """The latest version of each period seen at or before t, in period order."""
+        seen = []
+        for period in sorted(self.versions):
+            known = [p for p in self.versions[period] if p.first_seen_at <= t]
+            if known:
+                seen.append(known[-1])
+        return seen
+
+    def _own(self, p: Print) -> None:
+        if p.series_id != self.series.id:
+            raise ValueError(f"Print for {p.series_id} does not belong in the {self.series.id} ledger")
+        if not isinstance(p.period, self.series.cadence.period_type):
+            raise ValueError(f"{p.series_id} {p.period}: not a {self.series.cadence} period")
+
+    @classmethod
+    def load(cls, path: Path) -> Ledger:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        series = _parse_series(doc["series"])
+        if series.id != path.stem:
+            raise ValueError(f"{path}: holds Series {series.id}")
+        ledger = cls(series)
+        for raw in doc["prints"]:
+            p = _parse_print(raw, series)
+            ledger.versions.setdefault(p.period, []).append(p)
+        for period, versions in ledger.versions.items():
+            versions.sort(key=lambda p: p.first_seen_at)
+            if versions[0].notice is not None or any(v.notice is None for v in versions[1:]):
+                raise ValueError(f"{path}: {period} needs one first Print, then errata that each cite a notice")
+        return ledger
+
+    def save(self, path: Path) -> None:
+        lines = [
+            json.dumps(_print_json(p, self.series.decimals), ensure_ascii=False)
+            for period in sorted(self.versions)
+            for p in self.versions[period]
+        ]
+        body = "[\n  " + ",\n  ".join(lines) + "\n ]" if lines else "[]"
+        text = f'{{"series": {json.dumps(_series_json(self.series), ensure_ascii=False)},\n "prints": {body}}}\n'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, path)
+
+
+def path_for(directory: Path, series_id: str) -> Path:
+    return directory / f"{series_id}.json"
+
+
+def load_all(directory: Path) -> list[Ledger]:
+    return [Ledger.load(p) for p in sorted(directory.glob("*.json"))]
+
+
+def _reading(p: Print) -> str:
+    return f"Void ({p.void})" if p.value is None else repr(p.value)
+
+
+def _instant(t: datetime) -> str:
+    return t.astimezone(UTC).isoformat().replace("+00:00", "Z")
+
+
+def _parse_instant(text: str) -> datetime:
+    t = datetime.fromisoformat(text)
+    if t.tzinfo is None:
+        raise ValueError(f"instant {text!r} needs a time zone")
+    return t
+
+
+def _series_json(s: Series) -> dict:
+    out = {
+        "id": s.id,
+        "source": s.source,
+        "place": {"kind": s.place.kind, "id": s.place.id, "name": s.place.name, "state": s.place.state},
+        "unit": s.unit,
+        "decimals": s.decimals,
+        "adjustment": str(s.adjustment),
+        "cadence": str(s.cadence),
+        "population": s.population,
+    }
+    if s.discontinued is not None:
+        out["discontinued"] = s.discontinued
+    return out
+
+
+def _parse_series(d: dict) -> Series:
+    return Series(
+        id=d["id"],
+        source=d["source"],
+        place=Place(**d["place"]),
+        unit=d["unit"],
+        decimals=int(d["decimals"]),
+        adjustment=Adjustment(d["adjustment"]),
+        cadence=Cadence(d["cadence"]),
+        population=int(d["population"]),
+        discontinued=d.get("discontinued"),
+    )
+
+
+def _print_json(p: Print, decimals: int) -> dict:
+    out: dict = {"period": str(p.period)}
+    if p.value is None:
+        out["void"] = p.void
+    else:
+        out["value"] = int(p.value) if decimals == 0 and p.value == int(p.value) else p.value
+    out["release"] = p.release_id
+    out["first_seen_at"] = _instant(p.first_seen_at)
+    if p.evidence is not None:
+        out["evidence"] = {"url": p.evidence.url, "sha256": p.evidence.sha256, "fetched_at": _instant(p.evidence.fetched_at)}
+    if p.notice is not None:
+        out["notice"] = p.notice
+    return out
+
+
+def _parse_print(d: dict, series: Series) -> Print:
+    ev = d.get("evidence")
+    return Print(
+        series_id=series.id,
+        period=series.cadence.period(d["period"]),
+        value=float(d["value"]) if "value" in d else None,
+        void=d.get("void"),
+        release_id=d["release"],
+        first_seen_at=_parse_instant(d["first_seen_at"]),
+        evidence=Evidence(ev["url"], ev["sha256"], _parse_instant(ev["fetched_at"])) if ev else None,
+        notice=d.get("notice"),
+    )
