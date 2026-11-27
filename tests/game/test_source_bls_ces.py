@@ -13,6 +13,7 @@ from pathlib import Path
 
 from game import raw
 from game.__main__ import main
+from game.ledger import LEDGER_DIR, Ledger, path_for
 from game.model import Adjustment, Cadence, Month
 from game.sources import _bls, bls_ces, bls_laus
 
@@ -522,6 +523,55 @@ class AgencyRulesTest(unittest.TestCase):
                                                      r"403 to a User-Agent that does give a contact means BLS blocks "
                                                      r"this host or network"):
             bls_ces.fetch_latest(NOW, forbidden)
+
+
+class LedgerTest(unittest.TestCase):
+    def test_every_declared_series_has_a_committed_ledger_file_and_every_file_is_declared(self):
+        self.assertEqual({p.stem for p in LEDGER_DIR.glob("SM*.json")}, {s.id for s in bls_ces.SERIES})
+
+    def test_california_april_2020_is_the_first_print_of_the_archived_state_release(self):
+        first = Ledger.load(path_for(LEDGER_DIR, CALIFORNIA)).versions[Month(2020, 4)]
+        self.assertEqual(len(first), 1)
+        self.assertEqual((first[0].value, first[0].release_id, first[0].first_seen_at),
+                         (15049.3, "bls-state-2020-04", datetime(2020, 5, 22, 14, 0, tzinfo=UTC)))
+        self.assertEqual(first[0].evidence.url, _bls.ARCHIVE_URL + "laus_05222020.htm")
+        page = fixture_page(first[0].evidence.url)
+        self.assertEqual(first[0].evidence.sha256, page.evidence.sha256)
+        self.assertIn(b"15,049.3", table_row(page, rb"Table 3\.\s+Employees", "California"))
+
+    def test_columbus_march_2023_is_the_first_print_of_the_archived_metro_release(self):
+        first = Ledger.load(path_for(LEDGER_DIR, COLUMBUS)).versions[Month(2023, 3)]
+        self.assertEqual(len(first), 1)
+        self.assertEqual((first[0].value, first[0].release_id, first[0].first_seen_at),
+                         (1136.5, "bls-state-2023-03", datetime(2023, 4, 21, 14, 0, tzinfo=UTC)))
+        self.assertEqual(first[0].evidence.url, _bls.ARCHIVE_URL + "metro_05032023.htm")
+        self.assertEqual(first[0].evidence.sha256, fixture_page(first[0].evidence.url).evidence.sha256)
+
+    def test_california_january_2024_keeps_the_first_print_that_a_revision_replaced(self):
+        first = Ledger.load(path_for(LEDGER_DIR, CALIFORNIA)).versions[Month(2024, 1)]
+        self.assertEqual([(p.value, p.first_seen_at) for p in first],
+                         [(18007.0, datetime(2024, 3, 11, 14, 0, tzinfo=UTC))])
+
+    def test_every_state_is_eligible_and_the_10_metros_that_start_in_2025_are_not(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            main(["eligible", "--source", "bls_ces", "--ledger", str(LEDGER_DIR), "--now", "2026-11-27T18:00Z"])
+        lines = dict(line.split(": ", 1) for line in out.getvalue().splitlines() if line.startswith("SM"))
+        self.assertEqual(len(lines), len(bls_ces.SERIES))
+        states = [lines[s.id] for s in bls_ces.STATES]
+        self.assertEqual(states, ["eligible for 2026-10"] * 51)
+        self.assertEqual(sum(v.startswith("ineligible: ") for v in lines.values()), 10)
+
+    def test_a_state_naive_is_its_latest_print_and_a_metro_naive_adds_a_seasonal_year(self):
+        def baselines(series_id):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                main(["baselines", series_id, "--ledger", str(LEDGER_DIR), "--now", "2026-11-27T18:00Z"])
+            return out.getvalue()
+
+        state, metro = baselines(OHIO), baselines(COLUMBUS)
+        self.assertIn("naive: 5688.3\nperiod L: 2026-09 (5688.3)\nseasonal year: none (SA uses the latest value alone)", state)
+        self.assertIn("seasonal year: 2025 (2025-08 to 2025-09, 12 months back)", metro)
 
 
 def fetch(ledger, pages=PAGES.parent):
