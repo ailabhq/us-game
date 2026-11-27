@@ -68,15 +68,22 @@ SMALL_METROS = (
 (the metro release of 29 January 2008 says so). The metro releases table them again from the June 2009
 release."""
 
-ABSENT = {
-    **dict.fromkeys(SMALL_METROS, (Month(2008, 1), Month(2009, 5))),
-    "SMU39417800000000001": (Month(2008, 1), Month(2024, 12)),
-    "SMU36288800000000001": (Month(2015, 1), Month(2024, 12)),
+_SMALL_GAP = (Month(2008, 1), Month(2009, 5))
+ABSENT: dict[str, tuple[tuple[Month, Month], ...]] = {
+    **dict.fromkeys(SMALL_METROS, (_SMALL_GAP,)),
+    "SMU39417800000000001": (_SMALL_GAP, (Month(2015, 1), Month(2024, 12))),
+    "SMU36288800000000001": ((Month(2015, 1), Month(2024, 12)),),
 }
-"""The months BLS's releases did not table a metro that printed before and printed again after: the
-small metros above, Sandusky, which CES discontinued in 2008 and restored with the January 2025 data,
-and Kiryas Joel-Poughkeepsie-Newburgh, which was not a metro from 2015 to 2024. A metro that a release
-lacks in any other month stops the run, because BLS may have renamed it."""
+"""The inclusive month ranges in which BLS's releases did not table a metro that printed before and
+printed again after: the small metros above, from January 2008 to May 2009; Sandusky, absent for the
+same 17 months, with values from June 2009 to December 2014, and absent again from January 2015 to
+December 2024, before values from January 2025; and Kiryas Joel-Poughkeepsie-Newburgh, which was not a
+metro from 2015 to 2024. A metro that a release lacks in any other month, such as Sandusky in 2010,
+stops the run, because BLS may have renamed it."""
+
+
+def _absent(series_id: str, month: Month) -> bool:
+    return any(first <= month <= last for first, last in ABSENT.get(series_id, ()))
 
 
 def _declare() -> tuple[tuple[Series, ...], tuple[Series, ...]]:
@@ -213,7 +220,7 @@ def _latest(page: Raw, rows: dict[str, list[_bls.Observation]], days: dict[Month
         o = next((o for o in rows.get(s.id, ()) if o.month == month), None)
         if o is not None:
             prints.append(_print(s.id, month, o.value, o.footnotes, release_id, at, page))
-        elif s.id in ABSENT and ABSENT[s.id][0] <= month <= ABSENT[s.id][1]:
+        elif _absent(s.id, month):
             prints.append(Print(s.id, month, None, _bls.MISSING, release_id, at, page.evidence))
         elif metro_released or not metro:
             lost.append(s)
@@ -277,7 +284,7 @@ def first_prints(kind: str, releases: list[_bls.Archived], get: Get, printed: It
 
 def _unlisted(series_id: str, month: Month, release_id: str, at: datetime, page: Raw, flat: Flat | None) -> Print | None:
     """The Print of a Series that a release has no row for, or None when nothing explains the gap."""
-    if series_id in ABSENT and ABSENT[series_id][0] <= month <= ABSENT[series_id][1]:
+    if _absent(series_id, month):
         return Print(series_id, month, None, _bls.MISSING, release_id, at, page.evidence)
     if flat is not None:
         flat_page, rows = flat

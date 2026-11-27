@@ -344,7 +344,32 @@ class AbsentMetroTest(unittest.TestCase):
         self.assertEqual(len(bls_ces.SMALL_METROS), 49)
         self.assertEqual(len(bls_ces.ABSENT), 51)
         self.assertLessEqual(set(bls_ces.ABSENT), declared)
-        self.assertEqual(bls_ces.ABSENT[SANDUSKY], (Month(2008, 1), Month(2024, 12)))
+        self.assertEqual(bls_ces.ABSENT[SANDUSKY], ((Month(2008, 1), Month(2009, 5)), (Month(2015, 1), Month(2024, 12))))
+        self.assertEqual({s for s, ranges in bls_ces.ABSENT.items() if len(ranges) != 1}, {SANDUSKY})
+
+    def test_sandusky_is_absent_for_two_ranges_and_has_values_between_them(self):
+        absent = {m: bls_ces._absent(SANDUSKY, m) for m in (
+            Month(2007, 12), Month(2008, 1), Month(2009, 5), Month(2009, 6), Month(2010, 1), Month(2014, 12),
+            Month(2015, 1), Month(2024, 12), Month(2025, 1))}
+        self.assertEqual([m for m, gone in absent.items() if gone],
+                         [Month(2008, 1), Month(2009, 5), Month(2015, 1), Month(2024, 12)])
+
+    def test_sandusky_missing_from_a_release_of_2010_stops_the_run(self):
+        columns = ("Dec 2008", "Dec 2009", "Jan 2009", "Jan 2010")
+        ohio = ("sub0", "Ohio", ("5,000.0", "5,100.0", "5,001.0", "5,101.0"))
+        december = release(Month(2009, 12), "metro_01272010.htm", date(2010, 1, 27))
+        january = release(Month(2010, 1), "metro_03192010.htm", date(2010, 3, 19))
+        pages = {
+            december.url: metro_page(december.url, ("Nov 2008", "Nov 2009", "Dec 2008", "Dec 2009"), [
+                ohio, ("sub1", "Columbus", ("951.0", "952.0", "950.0", "951.7")),
+                ("sub1", "Sandusky", ("30.0", "30.5", "30.1", "30.4"))]),
+            january.url: metro_page(january.url, columns, [
+                ohio, ("sub1", "Columbus", ("951.0", "951.7", "950.0", "951.0"))]),
+        }
+        with self.assertRaises(ValueError) as stopped:
+            bls_ces.first_prints("metro", [december, january], pages.__getitem__)
+        for part in ("metro_03192010.htm", "Sandusky, OH (SMU39417800000000001)"):
+            self.assertIn(part, str(stopped.exception))
 
 
 class FetchLatestTest(unittest.TestCase):
@@ -539,13 +564,19 @@ class LedgerTest(unittest.TestCase):
         self.assertEqual(first[0].evidence.sha256, page.evidence.sha256)
         self.assertIn(b"15,049.3", table_row(page, rb"Table 3\.\s+Employees", "California"))
 
-    def test_columbus_march_2023_is_the_first_print_of_the_archived_metro_release(self):
+    def test_columbus_march_2023_is_first_seen_at_the_state_release_and_cites_the_later_metro_page(self):
         first = Ledger.load(path_for(LEDGER_DIR, COLUMBUS)).versions[Month(2023, 3)]
         self.assertEqual(len(first), 1)
         self.assertEqual((first[0].value, first[0].release_id, first[0].first_seen_at),
                          (1136.5, "bls-state-2023-03", datetime(2023, 4, 21, 14, 0, tzinfo=UTC)))
+        cited = fixture_page(first[0].evidence.url)
         self.assertEqual(first[0].evidence.url, _bls.ARCHIVE_URL + "metro_05032023.htm")
-        self.assertEqual(first[0].evidence.sha256, fixture_page(first[0].evidence.url).evidence.sha256)
+        self.assertEqual(first[0].evidence.sha256, cited.evidence.sha256)
+        # The page that sets the time is the state release the Print's own release id names, not the cited page.
+        state = fixture_page(_bls.ARCHIVE_URL + "laus_04212023.htm")
+        self.assertTrue(bls_ces._metros_online(state.body))
+        self.assertEqual(_bls.release_at(date(2023, 4, 21), state.body), first[0].first_seen_at)
+        self.assertLess(first[0].first_seen_at, _bls.release_at(date(2023, 5, 3), cited.body))
 
     def test_california_january_2024_keeps_the_first_print_that_a_revision_replaced(self):
         first = Ledger.load(path_for(LEDGER_DIR, CALIFORNIA)).versions[Month(2024, 1)]
