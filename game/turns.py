@@ -186,11 +186,12 @@ def _draw_packet(
     for r in due:
         eligible = []
         for sid in r.series:
+            s = ledgers.series(series[sid])
             try:
-                _ask(series[sid], ledgers.get(sid), r.period, now)
+                _ask(s, ledgers.get(sid), r.period, now)
             except bl.Ineligible:
                 continue
-            eligible.append(series[sid])
+            eligible.append(s)
         pools.append(draw.Pool(r, tuple(eligible)))
     try:
         slate = draw.draw(turn, pools, featured)
@@ -206,7 +207,7 @@ def _draw_packet(
                           f"baselines --now {instant(lock_at(holder))} first")
         moved = {"id": release_id, "at": instant(postponed[release_id].at)}
         for q in kept:
-            s = series[q["series"]["id"]]
+            s = ledgers.series(series[q["series"]["id"]])
             if s.discontinued is not None:
                 built = _void(q, s) | {"release": moved}
             else:
@@ -244,7 +245,7 @@ def refresh(turn: str, now: datetime, inputs: Inputs) -> bool:
     series, ledgers = inputs.series, _Ledgers(inputs.ledger)
     questions = []
     for q in packet["questions"]:
-        s = series[q["series"]["id"]]
+        s = ledgers.series(series[q["series"]["id"]])
         if s.discontinued is not None:
             built = _void(q, s)
         else:
@@ -279,7 +280,7 @@ def baselines(turn: str, inputs: Inputs) -> dict:
             questions.append({**q, "moved_to": moved})
             continue
         questions.append(q)
-        s = series[q["series"]["id"]]
+        s = ledgers.series(series[q["series"]["id"]])
         if s.discontinued is not None:
             out.append({"id": q["id"], "void": _discontinued(s), "scale": q["scale"]})
             continue
@@ -476,6 +477,15 @@ class _Ledgers:
             path = path_for(self.directory, series_id)
             self.loaded[series_id] = Ledger.load(path) if path.exists() else None
         return self.loaded[series_id]
+
+    def series(self, declared: Series) -> Series:
+        """The declared Series, discontinued when either it or its ledger's header says so. A
+        pipeline step can mark the header, as when a Series' latest Prints are all Void, without
+        touching the declared registry. A declared reason wins."""
+        led = self.get(declared.id)
+        if declared.discontinued is not None or led is None or led.series.discontinued is None:
+            return declared
+        return replace(declared, discontinued=led.series.discontinued)
 
 
 def _instant(text: str) -> datetime:

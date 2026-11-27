@@ -174,6 +174,35 @@ class OpenTest(TurnCase):
         self.sources["gas"].SERIES = tuple(self.gas.values())
         self.assertNotIn("GAS-D", self.open("2026-W50", W49_LOCK)["releases"][0]["eligible"])
 
+    def mark_header_discontinued(self, sid, reason):
+        path = path_for(self.ledger, sid)
+        led = Ledger.load(path)
+        led.series = replace(led.series, discontinued=reason)
+        led.save(path)
+        self.assertIsNone(self.gas[sid].discontinued)
+
+    def test_a_ledger_header_marked_discontinued_keeps_the_series_out_of_the_draw(self):
+        self.mark_header_discontinued("GAS-D", "not listed after 2026-11")
+        ledger = {p: p.read_bytes() for p in self.ledger.iterdir()}
+        p = self.open("2026-W50", W49_LOCK)
+        self.assertNotIn("GAS-D", p["releases"][0]["eligible"])
+        self.assertNotIn("GAS-D", {q["series"]["id"] for q in p["questions"]})
+        files = {f: f.read_bytes() for f in self.data.rglob("*.json") if self.ledger not in f.parents}
+        self.open("2026-W50", W49_LOCK)
+        self.assertEqual({f: f.read_bytes() for f in self.data.rglob("*.json") if self.ledger not in f.parents}, files)
+        self.assertEqual({p: p.read_bytes() for p in self.ledger.iterdir()}, ledger)
+
+    def test_a_ledger_header_marked_discontinued_mid_turn_voids_the_question(self):
+        drawn = sorted({q["series"]["id"] for q in self.open("2026-W50", W49_LOCK)["questions"]} & set(GAS))[0]
+        self.mark_header_discontinued(drawn, "not listed after 2026-11")
+        self.assertTrue(turns.refresh("2026-W50", W49_LOCK + timedelta(days=1), self.inputs()))
+        voided = [q for q in self.packet("2026-W50")["questions"] if q["series"]["id"] == drawn]
+        self.assertEqual({q.get("void") for q in voided}, {"discontinued (not listed after 2026-11)"})
+        doc = turns.baselines("2026-W50", self.inputs())
+        self.assertEqual([q for q in doc["questions"] if q["id"].startswith(f"{drawn}/")],
+                         [{"id": q["id"], "void": "discontinued (not listed after 2026-11)", "scale": q["scale"]}
+                          for q in voided])
+
     def test_history_keeps_each_periods_first_print_when_an_erratum_follows(self):
         week = Week(date(2026, 11, 16))
         for s in self.gas.values():
