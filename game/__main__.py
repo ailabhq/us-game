@@ -9,9 +9,17 @@
       Which Series can be asked for their next period.
   ledger record <series_id> <period> <value> [--now ISO] [--release ID] [--ledger DIR]
       Add a first Print. Exits 1 and leaves the file unchanged when the ledger holds a different value.
+  fetch <source> [--now ISO] [--ledger DIR] [--offline] [--raw DIR]
+      Record the Prints on the source's latest pages.
+  backfill <source> [--now ISO] [--ledger DIR] [--offline] [--raw DIR]
+      Record the source's first-Print history.
+  schedule <source> [--now ISO] [--offline] [--raw DIR]
+      The source's next Releases after --now.
 
 --ledger defaults to web/data/game/series. --now is an ISO instant with a time zone, such as
-2026-12-07T05:00Z, and defaults to the current time.
+2026-12-07T05:00Z, and defaults to the current time. A live run saves every page it downloads
+under --raw, default data/raw/game/<source>. --offline makes no request and reads the pages
+saved under --raw instead, default tests/fixtures/game/raw/<source>.
 """
 
 from __future__ import annotations
@@ -19,14 +27,22 @@ from __future__ import annotations
 import argparse
 import math
 import sys
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from pathlib import Path
+from types import ModuleType
 
-from . import ledger
+from . import ledger, raw
 from .baselines import WINDOW, Baselines, Ineligible, baselines, printed
+from .clock import ET
 from .ledger import Conflict, Ledger
-from .model import Forecast, Period, Print, Week
+from .model import Forecast, Period, Print, Series, Week
 from .scoring import settle
+
+ROOT = Path(__file__).resolve().parents[1]
+LIVE_RAW_DIR = ROOT / "data" / "raw" / "game"
+OFFLINE_RAW_DIR = ROOT / "tests" / "fixtures" / "game" / "raw"
+UPCOMING = 5
 
 
 def _instant(text: str) -> datetime:
@@ -152,6 +168,82 @@ def cmd_ledger_record(args) -> int:
     return 0
 
 
+def _source(name: str) -> ModuleType:
+    from . import sources
+
+    if name not in sources.SOURCES:
+        sys.exit(f"unknown source {name!r}; known sources: {', '.join(sorted(sources.SOURCES)) or 'none'}")
+    return sources.SOURCES[name]
+
+
+def _getter(args) -> raw.Get:
+    if args.offline:
+        return raw.offline((args.raw or OFFLINE_RAW_DIR) / args.source)
+    return raw.Live((args.raw or LIVE_RAW_DIR) / args.source)
+
+
+def _record_all(directory: Path, declared: Iterable[Series], prints: list[Print]) -> tuple[list[tuple[Path, Ledger]], int]:
+    """Records the Prints in memory. Returns the ledgers to save and the number of new Prints."""
+    by_id = {s.id: s for s in declared}
+    opened: dict[str, Ledger] = {}
+    changed: set[str] = set()
+    new = 0
+    for p in prints:
+        s = by_id.get(p.series_id)
+        if s is None:
+            raise ValueError(f"a Print for {p.series_id}, which the source does not declare")
+        if s.id not in opened:
+            path = ledger.path_for(directory, s.id)
+            led = Ledger.load(path) if path.exists() else Ledger(s)
+            if led.series != s:
+                led.series = s
+                changed.add(s.id)
+            opened[s.id] = led
+        if opened[s.id].record(p):
+            new += 1
+            changed.add(s.id)
+    return [(ledger.path_for(directory, sid), opened[sid]) for sid in sorted(changed)], new
+
+
+def _collect(args, step: str) -> int:
+    mod = _source(args.source)
+    try:
+        prints = getattr(mod, step)(args.now, _getter(args))
+        changed, new = _record_all(args.ledger, mod.SERIES, prints)
+    except (OSError, ValueError, Conflict) as exc:
+        sys.exit(f"{args.source} {args.command}: {exc}")
+    for path, led in changed:
+        led.save(path)
+    print(f"{args.source}: {len({p.series_id for p in prints})} Series, {new} new Prints")
+    return 0
+
+
+def cmd_fetch(args) -> int:
+    return _collect(args, "fetch_latest")
+
+
+def cmd_backfill(args) -> int:
+    return _collect(args, "backfill")
+
+
+def cmd_schedule(args) -> int:
+    mod = _source(args.source)
+    try:
+        releases = mod.schedule(args.now, _getter(args))
+    except (OSError, ValueError) as exc:
+        sys.exit(f"{args.source} schedule: {exc}")
+    upcoming = sorted((r for r in releases if r.at >= args.now), key=lambda r: r.at)[:UPCOMING]
+    now = ledger.instant_text(args.now)
+    if not upcoming:
+        print(f"{args.source}: no Release scheduled after {now}")
+        return 1
+    print(f"{args.source}: next Releases after {now}")
+    for r in upcoming:
+        print(f"{r.id}: {r.at.astimezone(ET):%a %d %b %Y %H:%M} ET ({ledger.instant_text(r.at)})")
+    return 0
+
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python3 -m game", description="The prediction game's pipeline.")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -159,6 +251,11 @@ def main(argv: list[str] | None = None) -> int:
     def with_clock(p: argparse.ArgumentParser) -> None:
         p.add_argument("--now", type=_instant, default=datetime.now(UTC), help="ISO instant, default now")
         p.add_argument("--ledger", type=Path, default=ledger.LEDGER_DIR, help="ledger directory")
+
+    def with_pages(p: argparse.ArgumentParser) -> None:
+        p.add_argument("--offline", action="store_true", help="make no request; read saved pages from --raw")
+        p.add_argument("--raw", type=Path, help="saved pages, one folder per source "
+                       "(default data/raw/game live, tests/fixtures/game/raw offline)")
 
     p = sub.add_parser("baselines", help="Naive, Spread and scale for a Series' next period")
     p.add_argument("series_id")
@@ -185,6 +282,20 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--release", default="manual", help="release id, default 'manual'")
     with_clock(p)
     p.set_defaults(run=cmd_ledger_record)
+
+    for name, run, what in (("fetch", cmd_fetch, "record the Prints on a source's latest pages"),
+                            ("backfill", cmd_backfill, "record a source's first-Print history")):
+        p = sub.add_parser(name, help=what)
+        p.add_argument("source")
+        with_clock(p)
+        with_pages(p)
+        p.set_defaults(run=run)
+
+    p = sub.add_parser("schedule", help="a source's next Releases")
+    p.add_argument("source")
+    p.add_argument("--now", type=_instant, default=datetime.now(UTC), help="ISO instant, default now")
+    with_pages(p)
+    p.set_defaults(run=cmd_schedule)
 
     args = parser.parse_args(argv)
     return args.run(args)

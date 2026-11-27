@@ -111,6 +111,16 @@ class Evidence:
 
 
 @dataclass(frozen=True)
+class Release:
+    id: str
+    at: datetime
+
+    def __post_init__(self) -> None:
+        if self.at.tzinfo is None:
+            raise ValueError(f"Release {self.id}: its time needs a time zone")
+
+
+@dataclass(frozen=True)
 class Print:
     series_id: str
     period: Period

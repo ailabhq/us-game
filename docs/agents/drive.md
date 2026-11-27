@@ -93,10 +93,32 @@ The `game` package is the game's pipeline. It uses only the standard library and
 | `python3 -m game score --low <l> --median <m> --high <h> --print <y> --naive <n> --scale <s>` | Prints the Score, Naive's Score and the Points for one Forecast. `--print void` scores a Void Print, which earns 0 Points. |
 | `python3 -m game eligible [--source <name>] [--now <ISO>] [--ledger <dir>]` | Prints one line per Series in the ledger, eligible or the reason it isn't, then a count. |
 | `python3 -m game ledger record <series_id> <period> <value> [--now <ISO>] [--release <id>] [--ledger <dir>]` | Adds a first Print with `first_seen_at` set to `--now`. A different value for a recorded period exits 1 and leaves the file unchanged. The same value again changes nothing. |
+| `python3 -m game fetch <source> [--now <ISO>] [--ledger <dir>] [--offline] [--raw <dir>]` | Records the Prints on the source's latest pages and prints `<source>: <n> Series, <k> new Prints`. A Print the ledger already holds is not recorded again. |
+| `python3 -m game backfill <source> [--now <ISO>] [--ledger <dir>] [--offline] [--raw <dir>]` | Records the source's first-Print history, with the same summary line. |
+| `python3 -m game schedule <source> [--now <ISO>] [--offline] [--raw <dir>]` | Lists the source's next 5 Releases after `--now` in ET and UTC. Exits 1 when none is scheduled. |
 
 `--now` is an ISO instant with a time zone, such as `2026-12-07T05:00Z`, and defaults to the current time. It is the only way to move the pipeline's clock. `--ledger` defaults to `web/data/game/series`, which holds no Series until the source PRs add them.
 
 A monthly period is written `2026-11`. A weekly period is its week-ending date, such as `2026-11-28`. A weekly Series names the weekday its weeks end on in its ledger header's `week_ends`, and the ledger refuses a period that ends on any other day. EIA weeks end on Monday and claims weeks on Saturday. The ledger and `score` also refuse `nan` and `inf`.
+
+### Sources and saved pages
+
+`fetch`, `backfill` and `schedule` take a source name, the module's name in `game/sources/`. An unknown name exits 1 and lists the known ones. Any failure, a refused request, a missing table, or a Print the ledger refuses, exits 1 and writes no ledger file.
+
+A live run makes one request at a time, 1 second apart, with a User-Agent that carries the contact email in `GAME_CONTACT_EMAIL`. It logs each request's size and time to stderr, and saves every page with its fetch time under `--raw <dir>/<source>/`, which defaults to `data/raw/game` and is ignored by git. `--offline` makes no request. It reads the saved pages from `--raw`, which then defaults to `tests/fixtures/game/raw`. An offline run over the pages a live run saved writes the same ledger files byte for byte.
+
+A source module exports four names, and the commands call them like this:
+
+| Name | Shape |
+|---|---|
+| `SERIES` | A sequence of `Series`, each naming the module as its source. |
+| `fetch_latest(now, get)` | Returns the Prints on the latest pages as a list of `Print`. |
+| `backfill(now, get)` | Returns the first-Print history as a list of `Print`. |
+| `schedule(now, get)` | Returns a list of `Release(id, at)`. The command keeps those at or after `now` and sorts them. |
+
+`now` is the `--now` instant in UTC. `get(url)` returns a `game.raw.Raw` with `url`, `body` bytes and `fetched_at`, and `raw.evidence` is the Print's evidence. The command records the returned Prints into the ledger, so a source never writes a file. It also rewrites a ledger's header when the module's `Series` changed.
+
+A saved page's file name is its URL without the scheme, with each run of characters other than letters, digits, `.`, `_` and `-` replaced by `_`, as `game.raw.file_name(url)` computes. Next to it, `<name>.meta.json` holds the URL and the fetch time. `game.raw.save(dir, raw)` writes both, which is how a test or a fixture adds a page.
 
 ### Fixture ledger
 

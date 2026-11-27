@@ -121,7 +121,7 @@ def _reading(p: Print) -> str:
     return f"Void ({p.void})" if p.value is None else repr(p.value)
 
 
-def _instant(t: datetime) -> str:
+def instant_text(t: datetime) -> str:
     return t.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
@@ -172,9 +172,9 @@ def _print_json(p: Print, decimals: int) -> dict:
     else:
         out["value"] = int(p.value) if decimals == 0 and p.value == int(p.value) else p.value
     out["release"] = p.release_id
-    out["first_seen_at"] = _instant(p.first_seen_at)
+    out["first_seen_at"] = instant_text(p.first_seen_at)
     if p.evidence is not None:
-        out["evidence"] = {"url": p.evidence.url, "sha256": p.evidence.sha256, "fetched_at": _instant(p.evidence.fetched_at)}
+        out["evidence"] = {"url": p.evidence.url, "sha256": p.evidence.sha256, "fetched_at": instant_text(p.evidence.fetched_at)}
     if p.notice is not None:
         out["notice"] = p.notice
     return out
