@@ -1,12 +1,22 @@
+import { githubIdHash } from "./auth.js";
 import { HttpError, iso, now, readJson } from "./http.js";
 import { readSession, requireSession } from "./session.js";
 
 const maxNameLength = 40;
 const reservedKeys = new Set(["naive", "spread", "mmf ensemble"]);
-const deletedKeyPattern = /^deleted player\b/;
+const deletedKeyPrefix = "deleted player";
+const hiddenCharacters = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u{2800}]/u;
+const emojiJoiners =
+  /(?<=\p{Extended_Pictographic})\u{FE0F}|\u{FE0F}(?=\u{20E3})|(?<=\p{Extended_Pictographic}[\u{FE0F}\p{Emoji_Modifier}]?)\u{200D}(?=\p{Extended_Pictographic})/gu;
+
+function collapseSpaces(text) {
+  return text.replace(/\s+/gu, " ").trim();
+}
 
 export function displayKey(name) {
-  return name.normalize("NFKC").trim().toUpperCase().toLowerCase();
+  return collapseSpaces(name.normalize("NFKC").replace(/[\u{FE0E}\u{FE0F}]/gu, ""))
+    .toUpperCase()
+    .toLowerCase();
 }
 
 export function deletedName(playerId) {
@@ -14,12 +24,12 @@ export function deletedName(playerId) {
 }
 
 function parseName(body) {
-  const name = typeof body?.display_name === "string" ? body.display_name.trim() : "";
+  const name = typeof body?.display_name === "string" ? collapseSpaces(body.display_name) : "";
   const key = displayKey(name);
-  if (!key || [...name].length > maxNameLength || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(name)) {
+  if (!key || [...name].length > maxNameLength || hiddenCharacters.test(name.replace(emojiJoiners, ""))) {
     throw new HttpError(422, "invalid_name");
   }
-  if (reservedKeys.has(key) || deletedKeyPattern.test(key)) {
+  if (reservedKeys.has(key) || key.startsWith(deletedKeyPrefix)) {
     throw new HttpError(409, "name_reserved");
   }
   return { name, key };
@@ -38,17 +48,20 @@ async function register(request, env) {
   if (session.player) throw new HttpError(409, "already_registered");
   const { name, key } = parseName(await readJson(request));
   const player = { id: crypto.randomUUID(), kind: "human", display_name: name };
+  let inserted;
   try {
-    await env.DB.prepare(
-      "INSERT INTO players (id, kind, display_name, display_key, github_id, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+    inserted = await env.DB.prepare(
+      `INSERT INTO players (id, kind, display_name, display_key, github_id, created_at)
+       SELECT ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM deleted_github_ids WHERE github_id_hash = ?)`,
     )
-      .bind(player.id, player.kind, name, key, session.githubId, iso(nowMs))
+      .bind(player.id, player.kind, name, key, session.githubId, iso(nowMs), await githubIdHash(env, session.githubId))
       .run();
   } catch (error) {
     if (String(error.message).includes("players.display_key")) throw new HttpError(409, "name_taken");
     if (String(error.message).includes("players.github_id")) throw new HttpError(409, "already_registered");
     throw error;
   }
+  if (inserted.meta.changes === 0) throw new HttpError(403, "account_deleted");
   return Response.json({ player, has_saved_forecast: false }, { status: 201 });
 }
 
