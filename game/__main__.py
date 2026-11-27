@@ -32,15 +32,18 @@
       Replace a pending .ots with the calendars' Bitcoin attestation once one exists. Each pending
       attestation is asked on its own, over https. Exits 1 after every Lock if any calendar failed.
   prints poll [--now ISO] [--ledger DIR] [--data DIR] [--offline] [--raw DIR]
-      Fetch the sources of Releases that are due, record their first Prints, snapshot each into
-      turns/<turn>/prints/ with its gzipped page, then run turn refresh on the open Turn.
+      Fetch the sources of Releases that are due, check every page it would snapshot, record their
+      first Prints, snapshot each into turns/<turn>/prints/ with its gzipped page, then run turn
+      refresh on the open Turn. A page fetched at or before its Question's Lock gets no snapshot.
   settle [--now ISO] [--ledger DIR] [--data DIR]
       Score every Forecast in each committed dump, the Baselines and each skip into
-      turns/<turn>/scores.json.
+      turns/<turn>/scores.json. Refuses a dump that does not match its .ots, a missing players.json
+      once a Turn has locked, and voids.json or errata.json under turns/. Nothing settles after --now.
   players export [--data DIR]
-      Write players.json from the Worker's GET /api/ops/players.
+      Write players.json from the Worker's GET /api/ops/players, once its shape checks out.
   Every turn command reads the sources' schedules to check postponements.json.
-  questions, lock and players read WORKER_ORIGIN, and questions sync and players export OPS_TOKEN.
+  questions, lock and players read WORKER_ORIGIN, which is https or loopback http, and questions
+  sync and players export OPS_TOKEN. lock upgrade reads GAME_ALLOW_LOOPBACK_CALENDARS=1 for a stub.
 
 --ledger defaults to web/data/game/series and --data to web/data/game. --now is an ISO instant
 with a time zone, such as 2026-12-07T05:00Z, and defaults to the current time. A live run saves
