@@ -227,6 +227,28 @@ class FetchCommandTest(unittest.TestCase):
         self.assertEqual({p.name: p.read_bytes() for p in self.ledger.iterdir()}, before)
         self.assertEqual(Ledger.load(path_for(self.ledger, "EIA-CA")).current(FIXTURE_WEEK).value, 5.274)
 
+    def test_a_fetch_after_a_missed_lock_leaves_that_lock_s_baselines_as_they_were(self):
+        lock = "2026-11-23T05:00Z"
+        led = Ledger.load(path_for(WEB_DATA / "game" / "series", "EIA-CA"))
+        for week in (date(2026, 11, 9), date(2026, 11, 16), date(2026, 11, 23)):
+            led.versions.pop(Week(week))
+        led.save(path_for(self.ledger, "EIA-CA"))
+
+        def baselines_at_the_lock():
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(main(["baselines", "EIA-CA", "--now", lock, "--ledger", str(self.ledger)]), 0)
+            return out.getvalue()
+
+        frozen = baselines_at_the_lock()
+        self.assertEqual(self.fetch(), (0, "eia: 19 Series, 111 new Prints\n"))
+        self.assertEqual(baselines_at_the_lock(), frozen)
+        fetched = Ledger.load(path_for(self.ledger, "EIA-CA"))
+        fetched_at = fetched.current(FIXTURE_WEEK).evidence.fetched_at
+        self.assertEqual(fetched.current(Week(date(2026, 11, 9))).first_seen_at, fetched_at)
+        self.assertEqual(fetched.current(Week(date(2026, 11, 16))).first_seen_at, fetched_at)
+        self.assertEqual(fetched.current(FIXTURE_WEEK).first_seen_at, datetime(2026, 11, 24, 15, 0, tzinfo=UTC))
+
 
 if __name__ == "__main__":
     unittest.main()

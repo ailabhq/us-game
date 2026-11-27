@@ -28,6 +28,7 @@ import argparse
 import math
 import sys
 from collections.abc import Iterable
+from dataclasses import replace
 from datetime import UTC, datetime
 from http.client import HTTPException
 from pathlib import Path
@@ -35,7 +36,7 @@ from types import ModuleType
 
 from . import ledger, raw
 from .baselines import WINDOW, Baselines, Ineligible, baselines, printed
-from .clock import ET
+from .clock import ET, lock_at, turn_id
 from .ledger import Conflict, Ledger
 from .model import Forecast, Period, Print, Series, Week
 from .scoring import settle
@@ -214,10 +215,22 @@ def _record_all(
     return [(ledger.path_for(directory, sid), opened[sid]) for sid in sorted(changed)], new, candidates
 
 
+def _seen_since_the_last_lock(p: Print, now: datetime) -> Print:
+    """A fetch keeps a Print's release time only when no Lock passed between that release and the
+    fetch. Otherwise a late fetch would add a Print to the ledger as of a passed Lock, and the
+    Baselines frozen at that Lock could no longer be rebuilt from the ledger (#24 item 3)."""
+    fetched = p.evidence.fetched_at if p.evidence else now
+    if p.first_seen_at < lock_at(turn_id(fetched)):
+        return replace(p, first_seen_at=fetched)
+    return p
+
+
 def _collect(args, step: str) -> int:
     mod = _source(args.source)
     try:
         prints = getattr(mod, step)(args.now, _getter(args))
+        if step == "fetch_latest":
+            prints = [_seen_since_the_last_lock(p, args.now) for p in prints]
         changed, new, candidates = _record_all(args.ledger, mod.SERIES, prints)
     except (OSError, HTTPException, ValueError) as exc:
         sys.exit(f"{args.source} {args.command}: {exc}")
