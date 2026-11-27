@@ -253,4 +253,64 @@ describe("scheduled stamp", () => {
       ...pendingAnswer(calendars[1], [1, 1, 1, 1]),
     ]);
   });
+
+  it("drops replies the reference ots client rejects before counting the two it needs", async () => {
+    const lockAt3 = "2026-01-19T05:00:00.000Z";
+    await syncQuestions([{ id: "EIA-PA/2026-01-20", turn: "2026-W04", lock_at: lockAt3 }], {
+      at: "2026-01-12T06:00:00.000Z",
+    });
+    const varuint = (n) => (n < 0x80 ? [n] : [(n & 0x7f) | 0x80, ...varuint(Math.floor(n / 0x80))]);
+    const withAppend = (length) => {
+      const tail = pendingAnswer("https://c.example", [0, 0, 0, 0]).subarray(6);
+      return Uint8Array.from([0xf0, ...varuint(length), ...new Uint8Array(length), ...tail]);
+    };
+    const badUri = [...new TextEncoder().encode("https://c.example/?x=1")];
+    const rejected = {
+      bigappend: withAppend(5000),
+      baduri: Uint8Array.from([0x08, 0x00, ...pendingTag, badUri.length + 1, badUri.length, ...badUri]),
+      huge: withAppend(3000000),
+    };
+    const modes = [null, "bigappend", "baduri", "huge"];
+    mockCalendars((calendar, i) =>
+      new Response(modes[i] ? rejected[modes[i]] : pendingAnswer(calendar, [i, i, i, i])),
+    );
+    await expect(runScheduled("2026-01-19T05:05:00.000Z")).rejects.toThrow(/fewer than 2 calendars/);
+    expect(await stampRow(lockAt3)).toBeNull();
+
+    vi.restoreAllMocks();
+    const nextModes = [null, null, "bigappend", "baduri"];
+    mockCalendars((calendar, i) =>
+      new Response(nextModes[i] ? rejected[nextModes[i]] : pendingAnswer(calendar, [i, i, i, i])),
+    );
+    await runScheduled("2026-01-19T05:10:00.000Z");
+    const ots = new Uint8Array((await stampRow(lockAt3)).pending_ots);
+    expect([...ots.subarray(65)]).toEqual([
+      0xff,
+      ...pendingAnswer(calendars[0], [0, 0, 0, 0]),
+      ...pendingAnswer(calendars[1], [1, 1, 1, 1]),
+    ]);
+  });
+
+  it("accepts a reply at the client's limits: a 4,096-byte result and a 1,000-byte URI", async () => {
+    const lockAt4 = "2026-01-26T05:00:00.000Z";
+    await syncQuestions([{ id: "EIA-MI/2026-01-27", turn: "2026-W05", lock_at: lockAt4 }], {
+      at: "2026-01-19T06:00:00.000Z",
+    });
+    const varuint = (n) => (n < 0x80 ? [n] : [(n & 0x7f) | 0x80, ...varuint(Math.floor(n / 0x80))]);
+    const uri = [...new TextEncoder().encode(`https://${"a".repeat(992)}`)];
+    const payload = [...varuint(uri.length), ...uri];
+    const atLimit = Uint8Array.from([
+      0xf0,
+      ...varuint(4064),
+      ...new Uint8Array(4064),
+      0x08,
+      0x00,
+      ...pendingTag,
+      ...varuint(payload.length),
+      ...payload,
+    ]);
+    mockCalendars(() => new Response(atLimit));
+    await runScheduled("2026-01-26T05:05:00.000Z");
+    expect(await stampRow(lockAt4)).not.toBeNull();
+  });
 });

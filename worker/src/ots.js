@@ -18,11 +18,26 @@ const fileMagic = Uint8Array.from([
 ]);
 const fileVersion = 0x01;
 const sha256Op = 0x08;
+const digestLength = 32;
 const forkTag = 0xff;
 const attestationTag = 0x00;
-const unaryOps = new Set([0x02, 0x03, 0x08, 0x67, 0xf2, 0xf3]);
+const pendingTag = Uint8Array.of(0x83, 0xdf, 0xe3, 0x0d, 0x2e, 0xf9, 0x0c, 0x8e);
 const binaryOps = new Set([0xf0, 0xf1]);
+const unaryOps = new Map([
+  [0x02, { maxMessage: 4096, result: () => 20 }],
+  [0x03, { maxMessage: 4096, result: () => 20 }],
+  [0x08, { maxMessage: 4096, result: () => 32 }],
+  [0x67, { maxMessage: 4096, result: () => 32 }],
+  [0xf2, { maxMessage: 4096, result: (length) => length }],
+  [0xf3, { maxMessage: 2048, result: (length) => 2 * length }],
+]);
+const maxOpBytes = 4096;
+const maxPayloadBytes = 8192;
+const maxUriBytes = 1000;
+const uriCharacters = /^[A-Za-z0-9._/:-]*$/;
 const maxDepth = 256;
+const maxVaruintBytes = 9;
+const maxReplyBytes = 16384;
 const calendarTimeoutMs = 15000;
 
 export const defaultCalendars = [
@@ -33,49 +48,93 @@ export const defaultCalendars = [
 ];
 export const minCalendars = 2;
 
-function readVaruint(bytes, at) {
-  let value = 0;
-  for (let shift = 0; shift < 32; shift += 7) {
-    if (at >= bytes.length) throw new Error("truncated varuint");
-    const byte = bytes[at++];
-    value += (byte & 0x7f) * 2 ** shift;
-    if (byte < 0x80) return [value, at];
+class Reader {
+  constructor(bytes) {
+    this.bytes = bytes;
+    this.at = 0;
   }
-  throw new Error("varuint too long");
+
+  get done() {
+    return this.at === this.bytes.length;
+  }
+
+  take(length) {
+    if (this.at + length > this.bytes.length) throw new Error("truncated timestamp");
+    this.at += length;
+    return this.bytes.subarray(this.at - length, this.at);
+  }
+
+  varuint() {
+    let value = 0;
+    for (let i = 0; i < maxVaruintBytes; i++) {
+      const [byte] = this.take(1);
+      value += (byte & 0x7f) * 2 ** (7 * i);
+      if (byte < 0x80) return value;
+    }
+    throw new Error("varuint too long");
+  }
+
+  varbytes(maxLength, minLength = 0) {
+    const length = this.varuint();
+    if (length > maxLength || length < minLength) throw new Error(`varbytes of ${length} bytes`);
+    return this.take(length);
+  }
 }
 
-function skipBytes(bytes, at) {
-  const [length, start] = readVaruint(bytes, at);
-  if (start + length > bytes.length) throw new Error("truncated bytes");
-  return start + length;
+function checkPendingAttestation(reader) {
+  const tag = reader.take(pendingTag.length);
+  const payload = new Reader(reader.varbytes(maxPayloadBytes));
+  if (!tag.every((byte, i) => byte === pendingTag[i])) throw new Error("not a pending attestation");
+  const uri = String.fromCharCode(...payload.varbytes(maxUriBytes));
+  if (!payload.done || !uriCharacters.test(uri)) throw new Error("bad pending attestation URI");
 }
 
-function readItem(bytes, at, depth) {
-  if (at >= bytes.length) throw new Error("truncated timestamp");
-  const tag = bytes[at];
-  if (tag === attestationTag) return skipBytes(bytes, at + 9);
-  if (unaryOps.has(tag)) return readTimestamp(bytes, at + 1, depth + 1).end;
-  if (binaryOps.has(tag)) return readTimestamp(bytes, skipBytes(bytes, at + 1), depth + 1).end;
-  throw new Error(`unknown tag ${tag}`);
+function resultLength(messageLength, maxMessage, result) {
+  if (messageLength > maxMessage || result > maxOpBytes) throw new Error("operation result too long");
+  return result;
 }
 
-function readTimestamp(bytes, at, depth) {
-  if (depth > maxDepth) throw new Error("timestamp too deep");
+function readItem(reader, messageLength, depth) {
+  const tag = reader.take(1)[0];
+  if (tag === attestationTag) return checkPendingAttestation(reader);
+  if (binaryOps.has(tag)) {
+    const argument = reader.varbytes(maxOpBytes, 1);
+    return readTimestamp(reader, resultLength(messageLength, maxOpBytes, messageLength + argument.length), depth + 1);
+  }
+  const op = unaryOps.get(tag);
+  if (!op) throw new Error(`unknown tag ${tag}`);
+  return readTimestamp(reader, resultLength(messageLength, op.maxMessage, op.result(messageLength)), depth + 1);
+}
+
+function readTimestamp(reader, messageLength, depth) {
+  if (depth >= maxDepth) throw new Error("timestamp too deep");
   const items = [];
-  while (bytes[at] === forkTag) {
-    const end = readItem(bytes, at + 1, depth);
-    items.push(bytes.subarray(at + 1, end));
-    at = end;
+  for (;;) {
+    const fork = reader.bytes[reader.at] === forkTag;
+    if (fork) reader.take(1);
+    const start = reader.at;
+    readItem(reader, messageLength, depth);
+    items.push(reader.bytes.subarray(start, reader.at));
+    if (!fork) return items;
   }
-  const end = readItem(bytes, at, depth);
-  items.push(bytes.subarray(at, end));
-  return { items, end };
 }
 
 function timestampItems(bytes) {
-  const { items, end } = readTimestamp(bytes, 0, 0);
-  if (end !== bytes.length) throw new Error("trailing bytes after timestamp");
+  const reader = new Reader(bytes);
+  const items = readTimestamp(reader, digestLength, 0);
+  if (!reader.done) throw new Error("trailing bytes after timestamp");
   return items;
+}
+
+async function readReply(response) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of response.body ?? []) {
+    size += chunk.length;
+    if (size > maxReplyBytes) throw new Error(`reply longer than ${maxReplyBytes} bytes`);
+    chunks.push(chunk);
+  }
+  return concat(chunks);
 }
 
 async function postDigest(calendar, digest) {
@@ -86,7 +145,7 @@ async function postDigest(calendar, digest) {
     signal: AbortSignal.timeout(calendarTimeoutMs),
   });
   if (!response.ok) throw new Error(`${calendar} answered ${response.status}`);
-  return timestampItems(new Uint8Array(await response.arrayBuffer()));
+  return timestampItems(await readReply(response));
 }
 
 function concat(parts) {
