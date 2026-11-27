@@ -162,16 +162,18 @@ import hashlib, json, sys
 class Number(str): pass
 receipt = sys.argv[1]
 dump = json.load(open(sys.argv[2]), parse_float=Number, parse_int=Number)
-for f in dump["forecasts"]:
-    if f["receipt"] == receipt:
-        keys = ("high", "low", "median", "model", "player", "question", "rationale", "version")
-        fields = (json.dumps(k) + ":" + (f[k] if isinstance(f[k], Number) else json.dumps(f[k], ensure_ascii=False)) for k in keys)
-        text = "{" + ",".join(fields) + "}"
-        print(hashlib.sha256((text + "\n" + f["server_time"]).encode()).hexdigest() == receipt)
+matches = [f for f in dump["forecasts"] if f["receipt"] == receipt]
+if not matches:
+    print("False: no entry in this dump carries the receipt")
+for f in matches:
+    keys = ("high", "low", "median", "model", "player", "question", "rationale", "version")
+    fields = (json.dumps(k) + ":" + (f[k] if isinstance(f[k], Number) else json.dumps(f[k], ensure_ascii=False)) for k in keys)
+    text = "{" + ",".join(fields) + "}"
+    print(hashlib.sha256((text + "\n" + f["server_time"]).encode()).hexdigest() == receipt)
 ' <your receipt> dump-$lock.json
 ```
 
-It prints `True`. The script copies each number's text from the dump, because Python's `json` writes some numbers differently from JavaScript, such as `5e-05` for `0.00005`.
+It prints `True`. It prints `False` when the published entry differs from what you saved, and `False: no entry in this dump carries the receipt` when the dump holds no entry with your receipt, such as after you withdraw or save again. The script copies each number's text from the dump, because Python's `json` writes some numbers differently from JavaScript, such as `5e-05` for `0.00005`.
 
 The `.ots` file proves the dump existed at the Lock, before any Print of the week. The Worker sends the dump's sha256 to public OpenTimestamps calendars, which anchor it in Bitcoin. Until a block confirms it, `ots info dump-$lock.json.ots` lists pending attestations. It names the calendar servers behind the pools, such as `alice.btc.calendar.opentimestamps.org`, not the four origins the Worker posts to. Once it is confirmed, `ots verify dump-$lock.json.ots` from `pip install opentimestamps-client` checks it against the dump. The repository also commits each dump with its `.ots` under `data/game/turns/<turn>/`, and replaces only the `.ots` once Bitcoin confirms it. A dump is never rewritten.
 
