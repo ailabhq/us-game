@@ -27,6 +27,21 @@ function rangeText(f, decimals) {
   return `median ${fmt(f.median)}${open ? ` (${fmt(f.low ?? f.median)} to ${fmt(f.high ?? f.median)})` : ""}`;
 }
 
+/** The value text of a Review row, plain: the Draft, else Skip, else the saved Forecast, else the Naive fallback. */
+export function reviewValue({ draft, skipped, saved, decimals }) {
+  if (draft) return rangeText(draft, decimals);
+  if (skipped) return "Skipped → Naive";
+  if (saved) return `Saved ${rangeText(saved, decimals)} · v${saved.version} · receipt ${String(saved.receipt).slice(0, 4)}…`;
+  return "Not answered → Naive";
+}
+
+/** One Review row. Every value in it, the saved Forecast's included, goes through esc. */
+export function reviewRowHtml(x, i, state, value) {
+  return `<li><button type="button" class="pr-row" data-pr="row" data-i="${i}" data-state="${state}">
+        <span class="n">${i + 1}</span><span class="t">${esc(x.label)}<small>${esc(x.placeName)}, ${esc(periodLabel(x.period))}</small></span>
+        <span class="v">${esc(value)}</span></button></li>`;
+}
+
 /** Hash value for a screen, and back. */
 export const screenToHash = (s) => (s.kind === "q" ? String(s.i + 1) : s.kind === "review" || s.kind === "rules" ? s.kind : null);
 export function screenFromHash(v, total) {
@@ -183,19 +198,8 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
 
   function renderReview() {
     const rows = model.questions.map((x, i) => {
-      const d = drafts.get(x.id);
-      const f = st.saved.get(x.id);
-      const state = draftState(x.id);
-      const value = d
-        ? rangeText(d, x.series.decimals)
-        : drafts.isSkipped(x.id)
-          ? "Skipped → Naive"
-          : f
-            ? `Saved ${rangeText(f, x.series.decimals)} · v${f.version} · receipt ${esc(String(f.receipt).slice(0, 4))}…`
-            : "Not answered → Naive";
-      return `<li><button type="button" class="pr-row" data-pr="row" data-i="${i}" data-state="${state}">
-        <span class="n">${i + 1}</span><span class="t">${esc(x.label)}<small>${esc(x.placeName)}, ${esc(periodLabel(x.period))}</small></span>
-        <span class="v">${value}</span></button></li>`;
+      const value = reviewValue({ draft: drafts.get(x.id), skipped: drafts.isSkipped(x.id), saved: st.saved.get(x.id), decimals: x.series.decimals });
+      return reviewRowHtml(x, i, draftState(x.id), value);
     });
     const nDraft = model.questions.filter((x) => drafts.get(x.id)).length;
     const nSkip = model.questions.filter((x) => drafts.isSkipped(x.id)).length;
