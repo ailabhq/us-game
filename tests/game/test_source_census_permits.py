@@ -125,6 +125,11 @@ class ReleaseTimeTest(unittest.TestCase):
         self.assertEqual(cp.release_at(Month(2011, 10), {}), datetime(2011, 11, 28, 13, tzinfo=UTC), "rule says 25 Nov")
         self.assertEqual(cp.release_at(Month(2025, 9), {}), datetime(2026, 1, 13, 13, tzinfo=UTC), "shutdown")
         self.assertEqual(cp.release_at(Month(2027, 12), {}), datetime(2028, 1, 26, 13, tzinfo=UTC), "MLK Day 17 Jan")
+
+    def test_until_november_2017_history_takes_the_revised_permits_day_not_the_sales_day(self):
+        self.assertEqual(cp.release_at(Month(2017, 1), {}), datetime(2017, 2, 27, 13, tzinfo=UTC), "sales on Fri 24 Feb")
+        self.assertEqual(cp.release_at(Month(2008, 9), {}), datetime(2008, 10, 27, 12, tzinfo=UTC), "xls says Sun 26 Oct")
+        self.assertEqual(cp.release_at(Month(2017, 12), {}), datetime(2018, 1, 25, 13, tzinfo=UTC), "shared with sales")
         listed = cp.parse_schedule(raw.offline(FIXTURES)(cp.SCHEDULE_URL).body.decode())
         self.assertEqual(cp.release_at(Month(2026, 9), listed), datetime(2026, 10, 27, 12, tzinfo=UTC))
 
