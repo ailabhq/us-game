@@ -2,18 +2,21 @@
 
 A source never opens a connection itself. The command hands it a getter, a function from URL to
 Raw. The live getter sends a User-Agent with a contact email (#24 items 25 and 26), waits between
-requests, and saves every page with its fetch time. The offline getter reads saved pages back, so a
-run over saved pages reproduces the live run's ledger byte for byte.
+requests, retries a reset, timed-out or cut-off request after 5, 15 and 45 seconds, and saves every
+page with its fetch time. The offline getter reads saved pages back, so a run over saved pages
+reproduces the live run's ledger byte for byte.
 """
 
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import os
 import re
 import sys
 import time
+import urllib.error
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -28,6 +31,7 @@ REPO_URL = "https://github.com/fnefh/us-game"
 DEFAULT_CONTACT = "131272511+fnefh@users.noreply.github.com"
 PAUSE_SECONDS = 1.0
 TIMEOUT_SECONDS = 60
+RETRY_WAITS = (5.0, 15.0, 45.0)
 
 
 @dataclass(frozen=True)
@@ -52,24 +56,45 @@ def file_name(url: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]+", "_", url.split("://", 1)[-1])
 
 
+def _transient(exc: Exception) -> bool:
+    if isinstance(exc, urllib.error.HTTPError):
+        return False
+    if isinstance(exc, urllib.error.URLError) and isinstance(exc.reason, Exception):
+        exc = exc.reason
+    return isinstance(exc, (ConnectionError, TimeoutError, http.client.IncompleteRead))
+
+
 class Live:
-    def __init__(self, save_to: Path, pause: float = PAUSE_SECONDS) -> None:
+    def __init__(self, save_to: Path, pause: float = PAUSE_SECONDS, retry_waits: tuple[float, ...] = RETRY_WAITS) -> None:
         self.save_to = save_to
         self.pause = pause
+        self.retry_waits = retry_waits
         self.requests = 0
 
     def __call__(self, url: str) -> Raw:
         if self.requests:
             time.sleep(self.pause)
         started = time.monotonic()
-        request = urllib.request.Request(url, headers={"User-Agent": user_agent()})
-        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
-            body = response.read()
+        for wait in (*self.retry_waits, None):
+            try:
+                body = self._read(url)
+                break
+            except Exception as exc:
+                if wait is None or not _transient(exc):
+                    raise
+                print(f"GET {url}: {exc}; retrying in {wait:g} s", file=sys.stderr)
+                time.sleep(wait)
         raw = Raw(url, body, datetime.now(UTC))
         self.requests += 1
         print(f"GET {url}: {len(body)} bytes in {time.monotonic() - started:.2f} s", file=sys.stderr)
         save(self.save_to, raw)
         return raw
+
+    @staticmethod
+    def _read(url: str) -> bytes:
+        request = urllib.request.Request(url, headers={"User-Agent": user_agent()})
+        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+            return response.read()
 
 
 def save(directory: Path, raw: Raw) -> None:

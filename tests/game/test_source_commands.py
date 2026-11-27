@@ -9,6 +9,7 @@ import os
 import tempfile
 import threading
 import unittest
+import urllib.error
 from datetime import UTC, date, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -157,9 +158,18 @@ class SourceCommandTest(unittest.TestCase):
 
 class _Recorder(http.server.BaseHTTPRequestHandler):
     seen = []
+    drops = 0
+    status = 200
 
     def do_GET(self):
         self.seen.append(self.headers["User-Agent"])
+        if _Recorder.drops:
+            _Recorder.drops -= 1
+            self.close_connection = True
+            return
+        if self.status != 200:
+            self.send_error(self.status)
+            return
         body = b"FAKE-A,2026-11-23,2.445\n"
         self.send_response(200)
         self.send_header("Content-Length", str(len(body)))
@@ -179,6 +189,7 @@ class LiveGetterTest(unittest.TestCase):
         self.url = f"http://127.0.0.1:{self.server.server_port}/prices.csv"
         self.dir = Path(tempfile.mkdtemp())
         _Recorder.seen.clear()
+        _Recorder.drops, _Recorder.status = 0, 200
 
     def test_it_sends_a_contact_email_and_saves_the_page_for_offline_runs(self):
         with mock.patch.dict(os.environ, {"GAME_CONTACT_EMAIL": "ops@example.org"}), \
@@ -193,6 +204,27 @@ class LiveGetterTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {}, clear=True), contextlib.redirect_stderr(io.StringIO()):
             raw.Live(self.dir, pause=0)(self.url)
         self.assertIn(raw.DEFAULT_CONTACT, _Recorder.seen[0])
+
+    def test_a_dropped_connection_is_retried(self):
+        _Recorder.drops = 2
+        with contextlib.redirect_stderr(io.StringIO()) as log:
+            fetched = raw.Live(self.dir, pause=0, retry_waits=(0, 0, 0))(self.url)
+        self.assertEqual(fetched.body, b"FAKE-A,2026-11-23,2.445\n")
+        self.assertEqual(len(_Recorder.seen), 3)
+        self.assertEqual(log.getvalue().count("retrying in 0 s"), 2)
+
+    def test_it_gives_up_after_its_retries(self):
+        _Recorder.drops = 4
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(ConnectionError):
+            raw.Live(self.dir, pause=0, retry_waits=(0, 0, 0))(self.url)
+        self.assertEqual(len(_Recorder.seen), 4)
+        self.assertEqual(list(self.dir.iterdir()), [])
+
+    def test_an_http_error_is_not_retried(self):
+        _Recorder.status = 404
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(urllib.error.HTTPError):
+            raw.Live(self.dir, pause=0, retry_waits=(0, 0, 0))(self.url)
+        self.assertEqual(len(_Recorder.seen), 1)
 
 
 if __name__ == "__main__":
