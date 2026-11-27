@@ -1,11 +1,14 @@
-"""The first-Print ledger: record, errata and as_of."""
+"""The first-Print ledger: record, errata and as_of, through the API and the `ledger record` command."""
 
+import contextlib
+import io
 import tempfile
 import unittest
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from game.__main__ import main
 from game.ledger import Conflict, Ledger, path_for
 from game.model import Adjustment, Cadence, Month, Place, Print, Series
 
@@ -91,6 +94,32 @@ class LedgerTest(unittest.TestCase):
         self.path.write_text(text)
         with self.assertRaises(ValueError):
             Ledger.load(self.path)
+
+
+class LedgerRecordCommandTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        self.path = path_for(self.dir, SERIES.id)
+        Ledger(SERIES).save(self.path)
+
+    def run_cli(self, *args):
+        argv = ["ledger", "record", SERIES.id, *args, "--ledger", str(self.dir), "--now", "2026-11-20T15:00Z"]
+        with contextlib.redirect_stdout(io.StringIO()):
+            return main(argv)
+
+    def test_a_conflicting_value_exits_non_zero_and_leaves_the_file(self):
+        self.assertEqual(self.run_cli("2026-10", "4.3"), 0)
+        before = self.path.read_bytes()
+        with self.assertRaises(SystemExit) as exit_, contextlib.redirect_stderr(io.StringIO()):
+            self.run_cli("2026-10", "4.4")
+        self.assertNotEqual(exit_.exception.code, 0)
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_the_same_value_again_leaves_the_file(self):
+        self.run_cli("2026-10", "4.3")
+        before = self.path.read_bytes()
+        self.assertEqual(self.run_cli("2026-10", "4.3"), 0)
+        self.assertEqual(self.path.read_bytes(), before)
 
 
 if __name__ == "__main__":
