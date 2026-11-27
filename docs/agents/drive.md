@@ -9,6 +9,7 @@ A live lane boots the site from a checkout of the PR head and drives it with Pla
 | 8765 | The site from `web/`, run by `python3 -m pipeline serve`. |
 | 8787 | The site and the API from one Worker, run by `npm run --prefix worker dev`. |
 | 8799 | Pristine usaciv `web/`, the baseline for regression and perf lanes. |
+| 9511 | The stub OpenTimestamps calendars of `tests/game/stub_calendar.py`, for the weekly cycle on a local Worker. |
 
 ## Boot the site
 
@@ -535,6 +536,40 @@ An operator file changes a Turn only when it is committed before the command run
 - An entry may not move Questions that a written `baselines.json` already settles. That happens when the rename shows up only after the Turn's Baselines were written. Every `turn` command then exits 1 and asks for `announced_at` at that Turn's Lock or later. With that time, the Questions stay settled in their Turn and the later Turn does not draw them.
 
 `tests/fixtures/game/turns/` holds operator files for 2026-W50 on the committed EIA ledger. `featured-two/2026-W50.json` swaps in EIA-TX and EIA-WA, which the draw does not pick. `featured-three/2026-W50.json` lists three. `postponements.json` moves `eia-2026-12-08` to Wednesday 16 December, announced on 3 December. Copy one into the `--data` copy before `turn open`.
+
+### The weekly cycle
+
+The weekly cycle runs against the Worker and writes the Lock proofs, the Print snapshots and the scores. Every command is safe to rerun and writes only when its output changed, so a scheduled job commits only when the tree changed. Commands that call the Worker read `WORKER_ORIGIN`, such as `http://127.0.0.1:8787`, and the operator commands read `OPS_TOKEN`, which is `dev-ops-token` in `worker/.dev.vars.example`. A request carries `X-Dev-Now` with `--now`, which a Worker with `DEV_CLOCK=1` takes as its clock and any other Worker ignores.
+
+| Command | What it does |
+|---|---|
+| `python3 -m game questions sync [--now <ISO>] [--data <dir>]` | Sends the open Turn's Questions to `PUT /api/ops/questions` and prints the ids the Worker changed. A Question the packet marks `moved_to` goes under that Turn's Lock, so run `turn refresh` after a postponement is recorded and before the sync. It sends only the open Turn's Questions, because one changed Question on a passed Lock makes the Worker answer 409 for the whole batch. |
+| `python3 -m game lock commit [--now <ISO>] [--data <dir>]` | For each Turn whose Lock has passed and that holds a Question to settle but no `dump-<lock>.json`, fetches the dump and the `.ots`. It writes both only when the dump's sha256 equals the digest inside the `.ots`. A mismatch exits 1 and writes neither, and a Lock the Worker has not stamped yet prints `waiting` and exits 0. A committed dump is never fetched or written again (ADR 0001). |
+| `python3 -m game lock upgrade [--data <dir>]` | For each committed `.ots` with no Bitcoin attestation, asks each calendar its pending timestamp names for `GET <calendar>/timestamp/<commitment>`. A 404 means Bitcoin has not confirmed it yet. Once a calendar answers, the command replaces the pending attestation with the answer and writes only the `.ots`. |
+| `python3 -m game prints poll [--now <ISO>] [--ledger <dir>] [--data <dir>] [--offline] [--raw <dir>]` | For each source with a Question of a passed Lock whose Release time has come and that has no snapshot, runs the source's `fetch_latest()`, records the Prints in the ledger like `fetch`, and snapshots each Print that answers a waiting Question. Then it runs `turn refresh` on the open Turn. A Print that differs from the one the ledger holds is an errata candidate and gets no snapshot. A Question with no Print yet stays pending, and only `voids.json` makes it Void. |
+| `python3 -m game settle [--now <ISO>] [--ledger <dir>] [--data <dir>]` | Writes `turns/<turn>/scores.json` for every Turn that locked by `--now` and holds a committed dump and `baselines.json`. A Turn missing either prints `waiting for` the command that writes it. |
+| `python3 -m game players export [--data <dir>]` | Writes `players.json`, the list `GET /api/ops/players` answers, which `settle` reads for retirements and deletions. |
+
+The order of a week on the local stack:
+
+1. `turn open`, then `questions sync`.
+2. Agents and Players `PUT` Forecasts until the Lock.
+3. The Worker's scheduled handler stamps the Lock. Locally, run the handler with a time a minute or more past `lock_at`, as the Lock section shows.
+4. `lock commit`, then `turn baselines`, then `turn open` for the next Turn.
+5. `prints poll` on each Release day. `--offline --raw <dir>` reads saved pages, where the page's `.meta.json` `fetched_at` is the fetch time. `settle` runs after every poll, and `lock upgrade` runs hourly.
+
+Evidence a Print leaves, under `turns/<turn>/prints/`: `<series>-<period>.json` holds `question`, `release`, `url`, `fetched_at`, `sha256`, `fetched_sha256` and `value`, or `void` with the agency's reason. `<sha256>.gz` is the page, gzipped with a zero timestamp so the same page always gives the same bytes. EIA's CDN puts the requesting machine's IP into its pages as `clientip`, so the command empties that value before it writes the page. `sha256` names the committed page, which can differ from `fetched_sha256`, the one the ledger's evidence cites for the page as fetched. A page that still carries an IP after stripping is refused. A snapshot is final. An agency correction goes in `errata.json`.
+
+`scores.json` holds `turn`, `lock_at`, `questions` and `players`. A Question lists `id`, `series`, `period`, `scale`, `status` (`settled`, `void` or `pending`), `print` when settled, `void` with its reason when Void, `errata` with the notice when `errata.json` re-settled it, and `naive` and `spread`. `naive` is `{"value", "score", "points"}` with `points` 0, and `spread` is `{"low", "median", "high", "score", "points"}`. Both are rebuilt from the ledger as of the Lock and refused when `baselines.json` differs, because a monthly NSA Series' backtest reads about 48 months and the packet's 36 cannot rebuild it. A Player lists `n`, `points`, `forecasts` by Question as `{"low", "median", "high", "score", "points"}`, and `skips`, the Question ids it did not forecast. `score` and `points` come from `game.scoring`, and a Void entry has a null `score` and 0 `points`. `n` counts settled Forecasts and skips and never a Void or pending Question.
+
+The rules `settle` applies:
+
+- A Question settles in the one Turn whose packet last holds it without `moved_to`, which is the Turn whose Lock it closed with. A second delay announced after that Lock, and a rerun `turn baselines` that lists the Question again, never settle it twice. The dump must list exactly that Turn's Questions. It may lack a Void one. Otherwise `settle` exits 1.
+- A Player's skips count from the first Turn whose dump holds a Forecast of theirs. They stop from the Turn after the one that holds the Player's `retired_at` or `deleted_at` in `players.json`, which means a Question counts as a skip when the Player was still active at its Lock.
+- A Print settles on its snapshot. The ledger must hold the same first Print and cite its evidence. Both fetches must come after the Lock, and `first_seen_at` must be what `fetch` writes for that fetch. A `first_seen_at` before a Lock that passed between the fetch and the release, which `ledger record --now` can write, makes `settle` exit 1.
+- `voids.json` is `[{"question", "reason"}]`. `errata.json` is `[{"question", "notice", "value" | "void"}]`, where `notice` is the agency's notice URL. A missing file reads as empty, and an entry that names a Question no packet holds exits 1. A discontinued Series, `voids.json`, an erratum, the agency's own Void and the Print apply in that order.
+
+`tests/game/stub_calendar.py` serves two stub OpenTimestamps calendars for a lane. Run `python3 tests/game/stub_calendar.py --port 9511 --confirm-file <path>` and set `OTS_CALENDARS=http://127.0.0.1:9511/a,http://127.0.0.1:9511/b` in `worker/.dev.vars`. A stamp then stores a pending `.ots`, and `lock upgrade` finds a Bitcoin attestation once the confirm file exists.
 
 ### Run a command in tmux
 
