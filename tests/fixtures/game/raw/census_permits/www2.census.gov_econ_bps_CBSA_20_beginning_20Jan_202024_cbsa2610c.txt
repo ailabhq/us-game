@@ -1,0 +1,8 @@
+Survey,CSA,CBSA,HHEADER,CBSA,,1-unit,,,2-units,,,3-4 units,,,5+ units,,,1-unit rep,,,2-units rep,,,3-4 units rep,,,5+ units rep
+Date,Code,Code,,Name,Bldgs,Units,Value,Bldgs,Units,Value,Bldgs,Units,Value,Bldgs,Units,Value,Bldgs,Units,Value,Bldgs,Units,Value,      Bldgs,Units,Value,Bldgs,Units,Value
+ 
+202610,101,10180,2,Abilene  TX ,81,81,23942,2,4,603,0,0,0,0,0,0,79,79,23350,2,4,603,0,0,0,0,0,0
+202610,101,45020,5,Sweetwater  TX ,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+202610,408,35620,2,New York-Newark-Jersey City  NY-NJ ,677,677,310502,63,126,19432,29,90,12375,105,2731,485140,429,429,207341,42,84,14344,21,66,10325,53,2085,383160
+202610,429,38060,2,Phoenix-Mesa-Chandler  AZ ,1255,1255,481647,3,6,1270,0,0,0,25,915,182790,1220,1220,472181,2,4,673,0,0,0,24,910,182297
+202610,999,11260,4,Anchorage  AK ,15,15,7396,1,2,606,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
