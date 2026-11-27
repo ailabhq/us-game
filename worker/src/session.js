@@ -98,3 +98,11 @@ export async function readAgent(env, token) {
     hasSavedForecast: row.has_saved_forecast === 1,
   };
 }
+
+export async function requirePlayer(request, env, nowMs) {
+  const token = bearerToken(request);
+  if (token) return (await readAgent(env, token)).player;
+  const session = await requireSession(request, env, nowMs);
+  if (!session.player) throw new HttpError(404, "no_player");
+  return session.player;
+}

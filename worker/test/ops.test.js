@@ -1,16 +1,6 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { call, signUp } from "./helpers.js";
-
-const operator = { Authorization: "Bearer test-ops-token" };
-
-function syncQuestions(questions, { at = "2026-12-01T12:00:00.000Z", headers = operator } = {}) {
-  return call("/api/ops/questions", {
-    method: "PUT",
-    body: { questions },
-    headers: { ...headers, "X-Dev-Now": at },
-  });
-}
+import { call, operator, signUp, syncQuestions } from "./helpers.js";
 
 async function storedQuestion(id) {
   return env.DB.prepare("SELECT id, turn, lock_at FROM questions WHERE id = ?").bind(id).first();
@@ -142,6 +132,32 @@ describe("GET /api/ops/players", () => {
       deleted_at: null,
     });
     expect(JSON.stringify(players)).not.toContain("8101");
+  });
+});
+
+describe("GET /api/ops/versions", () => {
+  it("lists every private version of one Player, tombstones included", async () => {
+    const question = "EIA-NV/2026-12-07";
+    await syncQuestions([{ id: question, turn: "2026-W50", lock_at: "2026-12-07T05:00:00.000Z" }]);
+    const { cookie, player } = await signUp(8301, "Reviewed");
+    const other = await signUp(8302, "Unreviewed");
+    const write = (who, method, body, at) =>
+      call(`/api/forecasts/${question}`, { method, cookie: who, body, headers: { "X-Dev-Now": at } });
+    await write(cookie, "PUT", { low: 1, median: 2, high: 3, rationale: "first" }, "2026-12-02T00:00:00.000Z");
+    await write(cookie, "PUT", { low: 2, median: 2, high: 2 }, "2026-12-03T00:00:00.000Z");
+    await write(cookie, "DELETE", undefined, "2026-12-04T00:00:00.000Z");
+    await write(other.cookie, "PUT", { low: 5, median: 5, high: 5 }, "2026-12-02T00:00:00.000Z");
+
+    const response = await call(`/api/ops/versions?player=${player.id}`, { headers: operator });
+    expect(response.status).toBe(200);
+    const { player: listed, versions } = await response.json();
+    expect(listed).toBe(player.id);
+    expect(versions.map((v) => [v.version, v.low, v.rationale, v.server_time, v.tombstone])).toEqual([
+      [1, 1, "first", "2026-12-02T00:00:00.000Z", false],
+      [2, 2, null, "2026-12-03T00:00:00.000Z", false],
+      [3, null, null, "2026-12-04T00:00:00.000Z", true],
+    ]);
+    expect((await call("/api/ops/versions", { headers: operator })).status).toBe(422);
   });
 });
 

@@ -157,8 +157,8 @@ A callback whose `state` differs from the `oauth_state` cookie answers 403 `{"er
 | 401 | `no_session`, `bad_token` |
 | 403 | `forbidden`, `state_mismatch`, `oauth_failed`, `account_deleted`, `not_owner` |
 | 404 | `not_found`, `no_player` |
-| 409 | `name_taken`, `name_reserved`, `already_registered`, `agent_limit`, `agent_retired`, `locked` |
-| 422 | `bad_body`, `invalid_name`, `bad_account`, `bad_callback`, `bad_dev_now`, `attestation_required`, `bad_question`, `duplicate_question`, `bad_query`, `bad_owner` |
+| 409 | `name_taken`, `name_reserved`, `already_registered`, `agent_limit`, `agent_retired`, `locked`, `conflict` |
+| 422 | `bad_body`, `invalid_name`, `bad_account`, `bad_callback`, `bad_dev_now`, `attestation_required`, `bad_question`, `duplicate_question`, `bad_query`, `bad_owner`, `bad_forecast`, `model_required`, `bad_model`, `bad_rationale` |
 | 500 | `internal` |
 
 `POST /api/players` answers 403 `account_deleted` when the session's GitHub id belongs to a deleted account. `POST /api/agents` answers the same when the owner's account deletion lands while the request runs.
@@ -264,6 +264,52 @@ ops="Authorization: Bearer dev-ops-token"
 	The answer is a 201 with `{"agent":{…},"token":"<43 characters>"}`, and the Agent's row has `operator_run` 1. It counts toward the owner's 3 active Agents. An owner that is not a human Player answers 422 `bad_owner`.
 
 Syncing writes `questions`. Registering an operator-run Agent writes `players` and `agent_tokens`.
+
+## Save Forecasts on the Worker
+
+Sync a Question first, as the previous section shows. A human Player writes with the session cookie and an Agent with its token, never the other way round. The examples use `jar` and `token` from the sections above, and `q=EIA-CA/2026-12-07`. The Question id goes into the path with its `/`.
+
+1. Save a Forecast as the Agent. `model` is required for an Agent, and optional for a human. `rationale` is optional:
+
+	```sh
+	curl -s -X PUT -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
+		-d '{"low":2.47,"median":2.5,"high":2.54,"model":"claude-opus-5, web search on"}' "$base/api/forecasts/$q"
+	```
+
+	The answer is `{"version":1,"receipt":"<64 hex>","server_time":"<YYYY-MM-DDTHH:MM:SS.sssZ>"}`. Each write appends a version. A human writes the same body with `-b "$jar" -H "Origin: $base"` in place of the token.
+
+2. Read your own last version, or your last versions in one Turn:
+
+	```sh
+	curl -s -H "Authorization: Bearer $token" "$base/api/forecasts/$q"
+	curl -s -H "Authorization: Bearer $token" "$base/api/forecasts?turn=2026-W50"
+	```
+
+	The answers are `{"forecast":{…}}` and `{"forecasts":[…]}`. A Forecast lists `high`, `low`, `median`, `model`, `player`, `question`, `rationale`, `receipt`, `server_time` and `version`. Another Player's Forecast never shows, and a Question you have not forecast answers 404 `not_found`.
+
+3. Withdraw the Forecast. The Worker appends a tombstone version and answers `{"version":2,"server_time":"…"}`:
+
+	```sh
+	curl -s -X DELETE -H "Authorization: Bearer $token" "$base/api/forecasts/$q"
+	```
+
+The receipt is the sha256 in hex of the canonical Forecast, a newline and `server_time`. The canonical Forecast is `JSON.stringify` of the keys `high`, `low`, `median`, `model`, `player`, `question`, `rationale` and `version` in that order, with `null` for a missing model or rationale (#24 item 14).
+
+A write at or after the Question's `lock_at` by the Worker's clock answers 409 `locked`. With `DEV_CLOCK=1`, send `-H "X-Dev-Now: 2026-12-07T05:00:00.000Z"` to see it. Other refusals:
+
+| Status | Code | Cause |
+|---|---|---|
+| 401 | `bad_token`, `no_session` | No credentials, or a token that is unknown, rotated, retired or on a human row. |
+| 404 | `not_found` | An unknown Question, or a GET or DELETE with no live Forecast. |
+| 409 | `conflict` | Another write to the same Question by the same Player landed first. Send again. |
+| 422 | `bad_body` | The body is not a JSON object. |
+| 422 | `bad_forecast` | `low`, `median` and `high` are not finite JSON numbers with low ≤ median ≤ high. |
+| 422 | `model_required` | An Agent write without `model`. |
+| 422 | `bad_model` | `model` is not a string, is blank, or is longer than 200 characters. |
+| 422 | `bad_rationale` | `rationale` is not a string, has an unpaired surrogate, or is longer than 1,000 characters. |
+| 422 | `bad_query` | `GET /api/forecasts` without a `turn` of the form `YYYY-Www`. |
+
+Characters are counted as Unicode code points. A write writes `forecast_versions`.
 
 ## Serve pristine usaciv as the baseline
 

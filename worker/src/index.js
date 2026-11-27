@@ -1,11 +1,12 @@
 import { accountRoutes } from "./account.js";
 import { agentRoutes } from "./agents.js";
 import { authRoutes } from "./auth.js";
+import { forecastRoutes } from "./forecasts.js";
 import { route, workerPrefixes } from "./http.js";
 import { opsRoutes } from "./ops.js";
 import { playerRoutes } from "./players.js";
 
-const routes = { ...authRoutes, ...playerRoutes, ...accountRoutes, ...agentRoutes, ...opsRoutes };
+const routes = { ...authRoutes, ...playerRoutes, ...accountRoutes, ...agentRoutes, ...forecastRoutes, ...opsRoutes };
 
 export default {
   async fetch(request, env) {

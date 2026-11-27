@@ -1,15 +1,9 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { call, origin, signIn, signUp } from "./helpers.js";
+import { call, newAgent, origin, sha256Hex, signIn, signUp } from "./helpers.js";
 
 function createAgent(cookie, name, extra = { attested: true }) {
   return call("/api/agents", { method: "POST", cookie, body: { name, ...extra } });
-}
-
-async function newAgent(cookie, name) {
-  const response = await createAgent(cookie, name);
-  expect(response.status).toBe(201);
-  return response.json();
 }
 
 function agentAction(cookie, id, action) {
@@ -22,11 +16,6 @@ async function listAgents(cookie) {
 
 function sessionWithToken(token) {
   return call("/api/session", { headers: { Authorization: `Bearer ${token}` } });
-}
-
-async function sha256Hex(text) {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 async function tokenRows(agentId) {
