@@ -92,15 +92,16 @@ class SourceCommandTest(unittest.TestCase):
         self.assertEqual((code, out), (0, "fake: 2 Series, 0 new Prints\n"))
         self.assertEqual(self.files(), before)
 
-    def test_a_conflict_in_one_series_writes_no_file(self):
+    def test_a_different_reading_is_an_errata_candidate_and_the_rest_is_recorded(self):
         self.save_page("FAKE-A,2026-11-23,2.445\n")
         self.collect()
         before = self.files()
         self.save_page("FAKE-B,2026-11-23,3.100\nFAKE-A,2026-11-23,2.499\n")
         code, out, err = self.collect()
-        self.assertNotEqual(code, 0)
-        self.assertIn("FAKE-A 2026-11-23", err)
-        self.assertEqual(self.files(), before)
+        self.assertEqual((code, out), (0, "fake: 2 Series, 1 new Prints, 1 errata candidates\n"))
+        self.assertIn("errata candidate: FAKE-A 2026-11-23: the ledger holds 2.445, refusing 2.499", err)
+        self.assertEqual(self.files()["FAKE-A.json"], before["FAKE-A.json"])
+        self.assertIn("FAKE-B.json", self.files())
 
     def test_a_week_on_the_wrong_weekday_writes_no_file(self):
         self.save_page("FAKE-A,2026-11-23,2.445\nFAKE-B,2026-11-25,3.100\n")

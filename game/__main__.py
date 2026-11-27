@@ -182,12 +182,15 @@ def _getter(args) -> raw.Get:
     return raw.Live((args.raw or LIVE_RAW_DIR) / args.source)
 
 
-def _record_all(directory: Path, declared: Iterable[Series], prints: list[Print]) -> tuple[list[tuple[Path, Ledger]], int]:
-    """Records the Prints in memory. Returns the ledgers to save and the number of new Prints."""
+def _record_all(
+    directory: Path, declared: Iterable[Series], prints: list[Print]
+) -> tuple[list[tuple[Path, Ledger]], int, list[str]]:
+    """Records the Prints in memory. Returns the ledgers to save, the number of new Prints, and the
+    errata candidates: Prints whose reading differs from the one the ledger holds, which stays."""
     by_id = {s.id: s for s in declared}
     opened: dict[str, Ledger] = {}
     changed: set[str] = set()
-    new = 0
+    new, candidates = 0, []
     for p in prints:
         s = by_id.get(p.series_id)
         if s is None:
@@ -199,22 +202,30 @@ def _record_all(directory: Path, declared: Iterable[Series], prints: list[Print]
                 led.series = s
                 changed.add(s.id)
             opened[s.id] = led
-        if opened[s.id].record(p):
+        try:
+            added = opened[s.id].record(p)
+        except Conflict as exc:
+            candidates.append(str(exc))
+            continue
+        if added:
             new += 1
             changed.add(s.id)
-    return [(ledger.path_for(directory, sid), opened[sid]) for sid in sorted(changed)], new
+    return [(ledger.path_for(directory, sid), opened[sid]) for sid in sorted(changed)], new, candidates
 
 
 def _collect(args, step: str) -> int:
     mod = _source(args.source)
     try:
         prints = getattr(mod, step)(args.now, _getter(args))
-        changed, new = _record_all(args.ledger, mod.SERIES, prints)
-    except (OSError, ValueError, Conflict) as exc:
+        changed, new, candidates = _record_all(args.ledger, mod.SERIES, prints)
+    except (OSError, ValueError) as exc:
         sys.exit(f"{args.source} {args.command}: {exc}")
     for path, led in changed:
         led.save(path)
-    print(f"{args.source}: {len({p.series_id for p in prints})} Series, {new} new Prints")
+    for c in candidates:
+        print(f"errata candidate: {c}", file=sys.stderr)
+    summary = f"{args.source}: {len({p.series_id for p in prints})} Series, {new} new Prints"
+    print(summary + (f", {len(candidates)} errata candidates" if candidates else ""))
     return 0
 
 

@@ -103,7 +103,9 @@ A monthly period is written `2026-11`. A weekly period is its week-ending date, 
 
 ### Sources and saved pages
 
-`fetch`, `backfill` and `schedule` take a source name, the module's name in `game/sources/`. An unknown name exits 1 and lists the known ones. Any failure, a refused request, a missing table, or a Print the ledger refuses, exits 1 and writes no ledger file.
+`fetch`, `backfill` and `schedule` take a source name, the module's name in `game/sources/`. An unknown name exits 1 and lists the known ones. A failed request, a page the source can't parse, such as one with a missing table, or a Print the ledger refuses as malformed, such as a week ending on the wrong weekday, exits 1 and writes no ledger file.
+
+A Print whose reading differs from the one the ledger holds is an errata candidate, not a failure. The ledger keeps its first Print, because only an erratum changes one. The command prints `errata candidate: <series> <period>: …` to stderr for each, records the other Prints, and ends its summary line with `, <c> errata candidates`.
 
 A live run makes one request at a time, 1 second apart, with a User-Agent that carries the contact email in `GAME_CONTACT_EMAIL`. It logs each request's size and time to stderr, and saves every page with its fetch time under `--raw <dir>/<source>/`, which defaults to `data/raw/game` and is ignored by git. `--offline` makes no request. It reads the saved pages from `--raw`, which then defaults to `tests/fixtures/game/raw`. An offline run over the pages a live run saved writes the same ledger files byte for byte.
 
