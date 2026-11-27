@@ -1,16 +1,17 @@
 import { githubIdHash } from "./auth.js";
 import { HttpError, iso, now, readJson } from "./http.js";
-import { readSession, requireAgent, requireSession } from "./session.js";
+import { bearerToken, readAgent, readSession, requireSession } from "./session.js";
 
 const maxNameLength = 40;
-const reservedKeys = new Set(["naive", "spread", "mmf ensemble"]);
+const baselineKeys = new Set(["naive", "spread"]);
+const operatorKeys = new Set(["mmf ensemble"]);
 const deletedKeyPrefix = "deleted player";
 const hiddenCharacters = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u{2800}]/u;
 const emojiJoiners =
   /(?<=\p{Extended_Pictographic})\u{FE0F}|\u{FE0F}(?=\u{20E3})|(?<=\p{Extended_Pictographic}[\u{FE0F}\p{Emoji_Modifier}]?)\u{200D}(?=\p{Extended_Pictographic})/gu;
 
 function collapseSpaces(text) {
-  return text.replace(/\s+/gu, " ").trim();
+  return text.replace(/[^\S\u{FEFF}]+/gu, " ").replace(/^ | $/g, "");
 }
 
 export function displayKey(name) {
@@ -23,21 +24,22 @@ export function deletedName(playerId) {
   return `Deleted player ${playerId}`;
 }
 
-export function parseName(raw) {
+export function parseName(raw, { operator = false } = {}) {
   const name = typeof raw === "string" ? collapseSpaces(raw) : "";
   const key = displayKey(name);
   if (!key || [...name].length > maxNameLength || hiddenCharacters.test(name.replace(emojiJoiners, ""))) {
     throw new HttpError(422, "invalid_name");
   }
-  if (reservedKeys.has(key) || key.startsWith(deletedKeyPrefix)) {
+  if (baselineKeys.has(key) || key.startsWith(deletedKeyPrefix) || (operatorKeys.has(key) && !operator)) {
     throw new HttpError(409, "name_reserved");
   }
   return { name, key };
 }
 
 async function getSession(request, env) {
-  if (request.headers.has("Authorization")) {
-    const agent = await requireAgent(request, env);
+  const token = bearerToken(request);
+  if (token) {
+    const agent = await readAgent(env, token);
     return Response.json({ player: agent.player, has_saved_forecast: agent.hasSavedForecast });
   }
   const session = await readSession(request, env, now(request, env));

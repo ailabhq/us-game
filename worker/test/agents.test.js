@@ -1,15 +1,9 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { call, origin, signIn, signUp } from "./helpers.js";
+import { call, newAgent, origin, sha256Hex, signIn, signUp } from "./helpers.js";
 
 function createAgent(cookie, name, extra = { attested: true }) {
   return call("/api/agents", { method: "POST", cookie, body: { name, ...extra } });
-}
-
-async function newAgent(cookie, name) {
-  const response = await createAgent(cookie, name);
-  expect(response.status).toBe(201);
-  return response.json();
 }
 
 function agentAction(cookie, id, action) {
@@ -22,11 +16,6 @@ async function listAgents(cookie) {
 
 function sessionWithToken(token) {
   return call("/api/session", { headers: { Authorization: `Bearer ${token}` } });
-}
-
-async function sha256Hex(text) {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 async function tokenRows(agentId) {
@@ -289,12 +278,26 @@ describe("Agent tokens", () => {
     expect((await sessionWithToken(token)).status).toBe(401);
   });
 
-  it("answer 401 for a malformed Authorization header", async () => {
+  it("resolve from a Bearer header of exactly two parts, in any case", async () => {
     const { cookie } = await signUp(7402, "Johnson");
-    const { token } = await newAgent(cookie, "Trajectory");
-    for (const value of [token, `Basic ${token}`, "Bearer", "Bearer ", `Bearer ${token}x`]) {
-      const response = await call("/api/session", { headers: { Authorization: value } });
-      expect([value, response.status]).toEqual([value, 401]);
+    const { agent, token } = await newAgent(cookie, "Trajectory");
+    for (const scheme of ["Bearer", "bearer", "BEARER"]) {
+      const response = await call("/api/session", { headers: { Authorization: `${scheme} ${token}` } });
+      expect((await response.json()).player.id, scheme).toBe(agent.id);
+    }
+    const wrong = await call("/api/session", { headers: { Authorization: `Bearer ${token}x` } });
+    expect(wrong.status).toBe(401);
+    expect(await wrong.json()).toEqual({ error: "bad_token" });
+  });
+
+  it("leave any other Authorization header to the cookie session", async () => {
+    const { cookie, player } = await signUp(7404, "Menabrea");
+    const { token } = await newAgent(cookie, "Difference");
+    for (const value of [token, `Basic ${token}`, "Bearer", "Bearer ", `Bearer  ${token}`, `Bearer ${token} x`]) {
+      const signedIn = await call("/api/session", { cookie, headers: { Authorization: value } });
+      expect([value, (await signedIn.json()).player]).toEqual([value, player]);
+      const anonymous = await call("/api/session", { headers: { Authorization: value } });
+      expect([value, await anonymous.json()]).toEqual([value, { player: null }]);
     }
   });
 

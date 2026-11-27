@@ -52,29 +52,18 @@ async function listAgents(request, env) {
   return Response.json({ agents: results });
 }
 
-async function createAgent(request, env) {
-  const nowMs = now(request, env);
-  const owner = await requireOwner(request, env, nowMs);
-  const body = await readJson(request);
-  if (body?.attested !== true) throw new HttpError(422, "attestation_required");
-  const { name, key } = parseName(body.name);
-  const agent = {
-    id: crypto.randomUUID(),
-    kind: "agent",
-    display_name: name,
-    created_at: iso(nowMs),
-    retired_at: null,
-  };
-  const { token, statements } = await issueToken(env, agent.id, agent.created_at);
+export async function insertAgent(env, { ownerId, name, key, at, operatorRun }) {
+  const agent = { id: crypto.randomUUID(), kind: "agent", display_name: name, created_at: at, retired_at: null };
+  const { token, statements } = await issueToken(env, agent.id, at);
   let inserted;
   try {
     [inserted] = await env.DB.batch([
       env.DB.prepare(
-        `INSERT INTO players (id, kind, display_name, display_key, owner_id, created_at)
-         SELECT ?1, 'agent', ?2, ?3, ?4, ?5
+        `INSERT INTO players (id, kind, display_name, display_key, owner_id, operator_run, created_at)
+         SELECT ?1, 'agent', ?2, ?3, ?4, ?5, ?6
          WHERE EXISTS (SELECT 1 FROM players WHERE id = ?4 AND kind = 'human' AND deleted_at IS NULL)
-           AND (SELECT count(*) FROM players WHERE owner_id = ?4 AND retired_at IS NULL) < ?6`,
-      ).bind(agent.id, name, key, owner.id, agent.created_at, maxActiveAgents),
+           AND (SELECT count(*) FROM players WHERE owner_id = ?4 AND retired_at IS NULL) < ?7`,
+      ).bind(agent.id, name, key, ownerId, operatorRun ? 1 : 0, at, maxActiveAgents),
       ...statements,
     ]);
   } catch (error) {
@@ -83,11 +72,21 @@ async function createAgent(request, env) {
   }
   if (inserted.meta.changes === 0) {
     const live = await env.DB.prepare("SELECT 1 FROM players WHERE id = ? AND deleted_at IS NULL")
-      .bind(owner.id)
+      .bind(ownerId)
       .first();
     throw live ? new HttpError(409, "agent_limit") : new HttpError(403, "account_deleted");
   }
-  return Response.json({ agent, token }, { status: 201 });
+  return { agent, token };
+}
+
+async function createAgent(request, env) {
+  const nowMs = now(request, env);
+  const owner = await requireOwner(request, env, nowMs);
+  const body = await readJson(request);
+  if (body?.attested !== true) throw new HttpError(422, "attestation_required");
+  const { name, key } = parseName(body.name);
+  const created = await insertAgent(env, { ownerId: owner.id, name, key, at: iso(nowMs), operatorRun: false });
+  return Response.json(created, { status: 201 });
 }
 
 async function rotateToken(request, env, { id }) {
