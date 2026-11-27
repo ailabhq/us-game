@@ -98,6 +98,15 @@ class OpenTest(TurnCase):
         self.assertEqual(turns.next_turn(turn_id(W49_LOCK)), "2026-W50")
         self.assertEqual(turns.next_turn(turn_id(W49_LOCK - timedelta(seconds=1))), "2026-W49")
 
+    def test_next_and_previous_turn_step_one_iso_week_through_every_dst_change(self):
+        monday = date(2025, 12, 29)
+        while monday.year < 2036:
+            this, after = monday.isocalendar(), (monday + timedelta(days=7)).isocalendar()
+            turn, then = f"{this[0]}-W{this[1]:02d}", f"{after[0]}-W{after[1]:02d}"
+            self.assertEqual((turns.next_turn(turn), turns.previous_turn(then)), (then, turn))
+            self.assertEqual(turn_id(lock_at(turn)), turn)
+            monday += timedelta(days=7)
+
     def test_a_packet_holds_10_questions_split_across_the_weeks_releases(self):
         p = self.open("2026-W50", W49_LOCK)
         self.assertEqual((p["turn"], p["lock_at"], p["as_of"]), ("2026-W50", "2026-12-07T05:00:00.000Z", "2026-11-30T05:00:00.000Z"))
@@ -309,6 +318,12 @@ class CommandTest(unittest.TestCase):
             except SystemExit as exc:
                 code = exc.code
         return code, out.getvalue(), err.getvalue()
+
+    def test_open_at_the_lock_before_the_fall_back_week_opens_the_next_turn(self):
+        code, out, _ = self.run_cli("open", "--now", "2026-10-26T04:00Z", "--offline")
+        self.assertEqual(code, 0)
+        self.assertIn("2026-W45: opened as of 2026-10-26T04:00:00.000Z, locks 2026-11-02T05:00:00.000Z", out)
+        self.assertEqual(json.loads((self.data / "current.json").read_text()), {"open": "2026-W45", "previous": "2026-W44"})
 
     def test_open_writes_the_2026_w50_packet_from_the_committed_eia_ledger(self):
         code, out, _ = self.run_cli("open", "--now", "2026-11-30T05:00Z", "--offline")

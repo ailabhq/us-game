@@ -25,7 +25,7 @@ from types import ModuleType
 
 from . import baselines as bl
 from . import draw
-from .clock import lock_at, turn_id
+from .clock import ET, lock_at, turn_id
 from .ledger import Ledger, series_json, path_for
 from .model import Month, Period, Print, Release, Series
 from .raw import Get
@@ -56,11 +56,18 @@ class Inputs:
 
 
 def next_turn(turn: str) -> str:
-    return turn_id(lock_at(turn) + timedelta(days=7))
+    return _step(turn, 7)
 
 
 def previous_turn(turn: str) -> str:
-    return turn_id(lock_at(turn) - timedelta(days=1))
+    return _step(turn, -7)
+
+
+def _step(turn: str, days: int) -> str:
+    """Steps on the ET calendar date. A UTC instant plus 7 days stays in the same ET week across
+    the fall-back change, which would skip a Turn."""
+    year, week, _ = (lock_at(turn).astimezone(ET).date() + timedelta(days=days)).isocalendar()
+    return f"{year}-W{week:02d}"
 
 
 def instant(t: datetime) -> str:
