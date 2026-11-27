@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import re
 import sys
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -27,10 +28,14 @@ from ..model import Adjustment, Cadence, Month, Place, Print, Release, Series
 from ..raw import Get, Raw
 
 STATES_FILE = "la.data.3.AllStatesS"
-STATE_TABLE = r"Table \d\.\s+Civilian labor force and unemployment by state and\s+selected area, seasonally adjusted"
-METRO_TABLE = r"Table 1\.\s+Civilian labor force and unemployment by state and metropolitan area"
+STATE_TITLE = (r"Table \d\.\s+Civilian\s+labor\s+force\s+and\s+unemployment\s+by\s+state(?:\s+and\s+selected\s+area)?,"
+               r"\s+seasonally\s+adjusted")
+METRO_TITLE = r"Table 1\.\s+Civilian\s+labor\s+force\s+and\s+unemployment\s+by\s+state\s+and\s+metropolitan\s+area"
 RATE = re.compile(r"\d{1,2}\.\d")
 WEB_DATA = Path(__file__).resolve().parents[2] / "web" / "data"
+FETCH_RELEASES = 3
+"""How many of each program's newest archived releases `fetch` reads, so a run fills the months of
+up to two releases that earlier runs missed."""
 
 OFF_MAP_STATES = {"02": ("Alaska", "AK"), "15": ("Hawaii", "HI")}
 OFF_MAP_METROS = (
@@ -59,9 +64,25 @@ FILED_UNDER = {"19340": "17", "48260": "39"}
 """BLS files a metro under the first state in its title, except these two, which it files under
 Illinois and Ohio "for operational reasons" (note to table 1 of the January 2008 metro release)."""
 
-RENAMED = {}
-"""An archived release's name for a metro whose first principal city has since changed, keyed by
-(state, first city as printed), to the metro's CBSA code."""
+RENAMED = {
+    ("AZ", "prescott"): "39150",
+    ("CA", "santa barbara"): "42200",
+    ("DE", "salisbury"): "41540",
+    ("FL", "bradenton"): "35840",
+    ("FL", "fort walton beach"): "18880",
+    ("FL", "sarasota"): "35840",
+    ("FL", "the villages"): "48680",
+    ("HI", "honolulu"): "46520",
+    ("MD", "california"): "30500",
+    ("NY", "poughkeepsie"): "28880",
+    ("OH", "steubenville"): "48260",
+}
+"""An archived release's name for a metro that its current title does not match, keyed by (state the
+release files it under, first city as printed), to the metro's CBSA code. The first principal city
+changed, as Prescott, AZ became Prescott Valley-Prescott, or BLS filed the metro under another
+state, as it filed Salisbury under Delaware from 2015 to 2024. Each old name has the same core county
+as the metro today. A new delineation can add counties, as it can to a metro that kept its name
+(#6 point 5)."""
 
 
 @dataclass(frozen=True)
@@ -108,12 +129,17 @@ def _declare() -> tuple[tuple[Series, ...], tuple[Metro, ...], tuple[Series, ...
 
 
 def _first_city(name: str) -> str:
-    return re.split(r"[-/]+", name.replace("\u2019", "'"), maxsplit=1)[0].strip().lower()
+    return re.split(r"[-/\u2013\u2014]+", name.replace("\u2019", "'"), maxsplit=1)[0].strip().lower()
 
 
 STATES, METROS, COUNTIES = _declare()
 SERIES = (*STATES, *(m.series for m in METROS), *COUNTIES)
 _STATE_BY_NAME = {s.place.name: s for s in STATES}
+RELEASES = (
+    ("laus", "state", tuple(s.id for s in STATES)),
+    ("metro", "metro", (*(m.series.id for m in METROS), *(s.id for s in COUNTIES))),
+)
+"""BLS's two LAUS releases: the program name of its pages, the Release kind, and the Series it publishes."""
 
 
 def unadjusted_file(year: int) -> str:
@@ -122,68 +148,87 @@ def unadjusted_file(year: int) -> str:
     return f"la.data.0.CurrentU{first % 100:02d}-{(first + 4) % 100:02d}"
 
 
+def _released(archived: list[_bls.Archived], now: datetime) -> list[_bls.Archived]:
+    return [a for a in archived if _bls.release_at(a.day) <= now]
+
+
 def fetch_latest(now: datetime, get: Get) -> list[Print]:
-    """Each Series' latest month in the flat files, first seen at its release's time from the archive
-    index, or at the fetch time when the index does not list that release yet. The state file carries
-    the state release's months; the unadjusted file carries the metro and county months, which the
-    metro release publishes. A row footnoted C is an agency correction: it goes to the run log as an
-    errata candidate and never into the ledger, because errata are recorded by hand (#9)."""
+    """The first Prints in each release's newest archived pages and in the flat files.
+
+    The archive pages give states and metros the months of the last `FETCH_RELEASES` releases, so a
+    missed run fills itself from the agency's own release documents (#6 point 2). The flat files give
+    every Series its value for the file's latest month: the state file for states, the unadjusted
+    file for metros and counties. A Series with no row for that month gets a Void Print, because the
+    release went out without it (#6 point 4). Earlier months in a flat file are revisions, so a
+    county month that no run caught stays unrecorded. A Print is first seen at its release, dated by
+    the archive index or else the schedule page, or at the fetch time if that came first. A row
+    footnoted C is an agency correction: it goes to the run log as an errata candidate and never into
+    the ledger, because errata are recorded by hand (#9)."""
     prints = []
-    for program, kind, flat, declared in _releases(now):
-        released = {a.month: _bls.release_at(a.day) for a in _bls.archive(get, program)}
+    for program, kind, declared in RELEASES:
+        archived = _released(_bls.archive(get, program), now)
+        released = {r.period: r.at for r in _bls.schedule(get, program, kind, declared) if r.at <= now}
+        released |= {a.month: _bls.release_at(a.day) for a in archived}
+        tabled = {s.id for s in STATES} if kind == "state" else {m.series.id for m in METROS}
+        prints += first_prints(kind, archived[-FETCH_RELEASES:], get, printed=tabled)
+        flat = STATES_FILE if kind == "state" else unadjusted_file(max(released).year)
         page = _bls.fetch(get, _bls.FLAT_URL.format("la", flat))
         rows = _bls.read_flat(page, set(declared))
-        missing = sorted(set(declared) - set(rows))
-        if missing:
-            raise ValueError(f"{page.url}: no rows for {len(missing)} Series, such as {', '.join(missing[:3])}")
+        if not rows:
+            raise ValueError(f"{page.url}: no rows for any declared Series")
         for series_id, observations in sorted(rows.items()):
             for o in observations:
                 if "C" in o.footnotes.split(","):
                     print(f"errata candidate: {series_id} {o.month}: BLS footnote C marks {o.value} as corrected "
                           f"in {page.url}", file=sys.stderr)
-            o = max(observations, key=lambda o: o.month)
-            at = min(released.get(o.month, page.fetched_at), page.fetched_at)
-            prints.append(_print(series_id, o.month, o.value, _bls.void_reason(o.value, o.footnotes),
-                                 _bls.release_id(kind, o.month), at, page))
+        month = max(o.month for observations in rows.values() for o in observations)
+        at = min(released.get(month, page.fetched_at), page.fetched_at)
+        release = _bls.release_id(kind, month)
+        for series_id in declared:
+            o = next((o for o in rows.get(series_id, ()) if o.month == month), None)
+            if o is None:
+                prints.append(Print(series_id, month, None, _bls.MISSING, release, at, page.evidence))
+            else:
+                prints.append(_print(series_id, month, o.value, _bls.void_reason(o.value, o.footnotes), release,
+                                     at, page))
     return prints
 
 
 def backfill(now: datetime, get: Get) -> list[Print]:
-    return [p for program, kind, _, _ in _releases(now) for p in first_prints(kind, _bls.archive(get, program), get)]
+    return [p for program, kind, _ in RELEASES for p in first_prints(kind, _released(_bls.archive(get, program), now), get)]
 
 
-def first_prints(kind: str, releases: list[_bls.Archived], get: Get) -> list[Print]:
+def first_prints(kind: str, releases: list[_bls.Archived], get: Get, printed: Iterable[str] = ()) -> list[Print]:
     """The first Prints in a run of archived releases, oldest first. A release prints its own month
     and any month after the previous release's, such as September 2013, which BLS first printed in
     the October 2013 release, or October 2025, which the November 2025 release first showed as a
-    dash. Earlier columns are revisions."""
-    rows = _state_rows if kind == "state" else _metro_rows
-    prints, last = [], None
+    dash. Earlier columns are revisions. A Series that printed before, in an earlier release or in
+    `printed`, and is missing from a release gets a Void Print for each month the release prints."""
+    rows_of = _state_rows if kind == "state" else _metro_rows
+    prints, last, printed = [], None, set(printed)
     for release in releases:
         page = _bls.fetch(get, release.url)
         at = min(_bls.release_at(release.day), page.fetched_at)
-        for series_id, cells, lapse in rows(page):
+        release_id = _bls.release_id(kind, release.month)
+        rows, new = rows_of(page), set()
+        for series_id, cells, lapse in rows:
             if cells[-1][0] != release.month:
                 raise ValueError(f"{page.url}: its latest column is {cells[-1][0]}, not {release.month}")
             for month, text in cells:
                 if month == release.month or (last is not None and month > last):
-                    prints.append(_print(series_id, month, text, _bls.void_reason(text, lapse=lapse),
-                                         _bls.release_id(kind, release.month), at, page))
+                    new.add(month)
+                    prints.append(_print(series_id, month, text, _bls.void_reason(text, lapse=lapse), release_id,
+                                         at, page))
+        shown = {series_id for series_id, _, _ in rows}
+        for series_id in sorted(printed - shown):
+            prints += [Print(series_id, month, None, _bls.MISSING, release_id, at, page.evidence) for month in sorted(new)]
+        printed |= shown
         last = release.month
     return prints
 
 
 def schedule(now: datetime, get: Get) -> list[Release]:
-    return [r for program, kind, _, declared in _releases(now) for r in _bls.schedule(get, program, kind, declared)]
-
-
-def _releases(now: datetime) -> tuple[tuple[str, str, str, tuple[str, ...]], ...]:
-    """BLS's two LAUS releases: the program name of its pages, the Release kind, the flat file that
-    carries its months, and the Series it publishes."""
-    return (
-        ("laus", "state", STATES_FILE, tuple(s.id for s in STATES)),
-        ("metro", "metro", unadjusted_file(now.year), (*(m.series.id for m in METROS), *(s.id for s in COUNTIES))),
-    )
+    return [r for program, kind, declared in RELEASES for r in _bls.schedule(get, program, kind, declared)]
 
 
 def _print(series_id: str, month: Month, text: str, void: str | None, release: str, at: datetime,
@@ -199,20 +244,19 @@ Cells = list[tuple[Month, str]]
 def _state_rows(page: Raw) -> list[tuple[str, Cells, bool]]:
     """(series id, the rate columns, whether a dash means the 2025 lapse) for each state."""
     found = []
-    table = _bls.Table.read(page.body, "lau_srd_tb1")
+    table = _bls.Table.read(page.body, caption=STATE_TITLE)
     if table is not None:
         lapse = "lapse in appropriations" in table.text
         for row in table.rows:
-            stub, cells = row.cells[0], row.cells[1:]
-            if "sub0" in stub.cls and stub.text in _STATE_BY_NAME:
-                found.append((_STATE_BY_NAME[stub.text].id, _rates(table, cells, page), lapse))
+            if row and "sub0" in row[0].cls and row[0].text in _STATE_BY_NAME:
+                found.append((_STATE_BY_NAME[row[0].text].id, _rates(table.labelled(row), page), lapse))
     else:
-        text = _bls.text_table(page.body, STATE_TABLE)
+        text = _bls.text_table(page.body, STATE_TITLE)
         if text is None:
-            raise ValueError(f"{page.url}: no state table (neither lau_srd_tb1 nor a seasonally adjusted text table 3)")
+            raise ValueError(f"{page.url}: no seasonally adjusted state table, neither HTML nor preformatted")
         for row in text.rows:
             if row.indent == 0 and row.name in _STATE_BY_NAME:
-                found.append((_STATE_BY_NAME[row.name].id, list(zip(text.columns, row.values))[-4:], False))
+                found.append((_STATE_BY_NAME[row.name].id, _text_rates(text, row), False))
     if len(found) != len(STATES):
         raise ValueError(f"{page.url}: the state table has {len(found)} of the {len(STATES)} states")
     return found
@@ -220,27 +264,26 @@ def _state_rows(page: Raw) -> list[tuple[str, Cells, bool]]:
 
 def _metro_rows(page: Raw) -> list[tuple[str, Cells, bool]]:
     rows: list[tuple[str, str, Cells]] = []
-    table = _bls.Table.read(page.body, "lau_metro_m1")
+    table = _bls.Table.read(page.body, caption=METRO_TITLE)
     if table is not None:
         lapse = "lapse in appropriations" in table.text
         state = None
         for row in table.rows:
-            stub, cells = row.cells[0], row.cells[1:]
-            if "sub0" in stub.cls:
-                state = stub.text
-            elif "sub1" in stub.cls and state:
-                rows.append((state, stub.text, _rates(table, cells, page)))
+            if row and "sub0" in row[0].cls:
+                state = row[0].text
+            elif row and "sub1" in row[0].cls and state:
+                rows.append((state, row[0].text, _rates(table.labelled(row), page)))
     else:
-        text = _bls.text_table(page.body, METRO_TABLE)
+        text = _bls.text_table(page.body, METRO_TITLE)
         if text is None:
-            raise ValueError(f"{page.url}: no metro table (neither lau_metro_m1 nor a text table 1)")
+            raise ValueError(f"{page.url}: no metro table, neither HTML nor preformatted")
         lapse = False
         state = None
         for row in text.rows:
             if row.indent == 0:
                 state = row.name
             elif state:
-                rows.append((state, row.name, list(zip(text.columns, row.values))[-4:]))
+                rows.append((state, row.name, _text_rates(text, row)))
     found, seen = [], {}
     for state, name, cells in rows:
         metro = match_metro(state, name)
@@ -270,8 +313,13 @@ def match_metro(state_name: str, name: str) -> Metro | None:
     return hits[0] if hits else None
 
 
-def _rates(table: _bls.Table, cells: list[_bls.Cell], page: Raw) -> Cells:
-    rates = [(_bls.month_of(table.labels(c)), c.text) for c in cells if "Percent of labor force" in table.labels(c)]
-    if len(rates) != 4 or any(m is None for m, _ in rates):
-        raise ValueError(f"{page.url}: expected 4 dated unemployment-rate columns, found {rates}")
+def _rates(cells: list[tuple[str, _bls.Cell]], page: Raw) -> Cells:
+    rates = [(_bls.month_of(label), c.text) for label, c in cells if "Percent of labor force" in label]
+    if not rates or any(m is None for m, _ in rates):
+        raise ValueError(f"{page.url}: expected dated unemployment-rate columns, found {rates}")
     return rates
+
+
+def _text_rates(table: _bls.TextTable, row: _bls.TextRow) -> Cells:
+    """The last of a preformatted table's three column groups: labor force, unemployed, and the rate."""
+    return list(zip(table.columns, row.values))[-(len(table.columns) // 3):]

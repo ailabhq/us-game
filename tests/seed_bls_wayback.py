@@ -34,9 +34,10 @@ from game.__main__ import _instant  # noqa: E402
 from game.sources import SOURCES  # noqa: E402
 
 WAYBACK = "https://web.archive.org/web/{}id_/{}"
-CDX = "https://web.archive.org/cdx/search/cdx?url={}&filter=statuscode:200&fl=timestamp,original"
+CDX = "https://web.archive.org/cdx/search/cdx?url={}&filter=statuscode:200&fl=timestamp,original,length"
 PAUSE_SECONDS = 6.0
 THROTTLED_WAITS = (60, 180, 600, 1200)
+TIMEOUT_SECONDS = 90
 STEPS = {"backfill": "backfill", "fetch": "fetch_latest", "schedule": "schedule"}
 
 
@@ -59,9 +60,10 @@ class Wayback:
         try:
             final, body = self._capture(WAYBACK.format(hint, url))
         except (urllib.error.HTTPError, Unusable) as exc:
-            print(f"{url}: {exc}; trying the other captures", file=sys.stderr)
+            print(f"{url}: {exc}; trying the other captures, longest first", file=sys.stderr)
             captures = [line.split() for line in self._get(CDX.format(url))[1].decode().splitlines()]
-            for stamp, original in sorted(captures, key=lambda c: abs(int(c[0][:8]) - int(hint[:8]))):
+            longest = sorted(captures, key=lambda c: (-int(c[2]) if c[2].isdigit() else 0, abs(int(c[0][:8]) - int(hint[:8]))))
+            for stamp, original, _ in longest:
                 try:
                     final, body = self._capture(WAYBACK.format(stamp, original))
                     break
@@ -98,7 +100,7 @@ class Wayback:
             started = time.monotonic()
             request = urllib.request.Request(url, headers={"User-Agent": raw.user_agent()})
             try:
-                with urllib.request.urlopen(request, timeout=300) as response:
+                with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
                     body = response.read()
                     final = response.geturl()
                     encoding = response.headers.get("Content-Encoding")

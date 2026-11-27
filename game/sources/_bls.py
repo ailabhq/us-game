@@ -44,6 +44,7 @@ MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", 
 LAPSE = "X (Data unavailable due to the 2025 lapse in appropriations.)"
 VOIDS = {"-": "- (Data unavailable.)", "N": "N (Not available.)",
          "(D)": "(D) (Not shown to avoid disclosure of confidential information.)"}
+MISSING = "Missing (the release has no value for this Series.)"
 
 
 class APIBudget(Exception):
@@ -67,6 +68,13 @@ def fetch(get: Get, url: str) -> Raw:
             raise PermissionError(f"BLS answered 403 Forbidden for {url}. {UA_RULE}. "
                                   f"This run sent User-Agent: {user_agent()}") from exc
         raise
+
+
+def page_text(body: bytes) -> str:
+    """A page's text. BLS's pages are UTF-8, but some also hold Windows-1252 bytes, such as 0x96 for
+    the en dash in "Sacramento–Arden-Arcade–Roseville" in 2012."""
+    text = body.decode("utf-8", errors="surrogateescape")
+    return re.sub("[\udc80-\udcff]", lambda m: bytes([ord(m[0]) - 0xDC00]).decode("cp1252", errors="replace"), text)
 
 
 def month_of(text: str) -> Month | None:
@@ -97,7 +105,7 @@ def archive(get: Get, program: str) -> list[Archived]:
     A month BLS never published ('Not published because of …') has no link and is not listed."""
     page = fetch(get, INDEX_URL.format(program))
     found: dict[str, Archived] = {}
-    for item in re.findall(r"<li>(.*?)</li>", page.body.decode("utf-8", errors="replace"), re.S):
+    for item in re.findall(r"<li>(.*?)</li>", page_text(page.body), re.S):
         link = re.search(rf'href="[^"]*/news\.release/archives/({program}_(\d\d)(\d\d)(\d{{4}})\.htm)"', item)
         label = month_of(html.unescape(re.sub(r"<[^>]+>", " ", item)))
         if link and label:
@@ -115,7 +123,7 @@ def schedule(get: Get, program: str, kind: str, series: tuple[str, ...]) -> list
     table = Table.read(page.body, class_name="release-list")
     releases = []
     for row in table.rows if table else []:
-        texts = [c.text for c in row.cells]
+        texts = [c.text for c in row]
         month = month_of(texts[0]) if len(texts) == 3 else None
         if month is None:
             continue
@@ -155,80 +163,127 @@ def read_flat(page: Raw, wanted: set[str]) -> dict[str, list[Observation]]:
 @dataclass
 class Cell:
     text: str = ""
-    headers: tuple[str, ...] = ()
     cls: str = ""
+    span: int = 1
+    down: int = 1
 
 
 @dataclass
-class Row:
-    cells: list[Cell] = field(default_factory=list)
+class Table:
+    """One HTML table: its caption, class names, header rows (its `thead`), body rows and all its
+    text. A cell's text leaves out its footnote markers, BLS's `span.footnoteRefs`, and `cls` is the
+    class of the paragraph inside it (BLS marks a state 'sub0' and an area 'sub1')."""
+
+    caption: str = ""
+    classes: tuple[str, ...] = ()
+    head: list[list[Cell]] = field(default_factory=list)
+    rows: list[list[Cell]] = field(default_factory=list)
+    text: str = ""
+
+    @staticmethod
+    def read(body: bytes, *, caption: str | None = None, class_name: str | None = None) -> Table | None:
+        """The first table whose caption matches the regex `caption`, or whose class is `class_name`."""
+        parser = _Tables()
+        parser.feed(page_text(body))
+        parser.close()
+        for t in parser.tables:
+            if (caption and re.search(caption, t.caption)) or (class_name and class_name in t.classes):
+                return t
+        return None
+
+    def labelled(self, row: list[Cell]) -> list[tuple[str, Cell]]:
+        """The cells after a body row's stub, each with the texts of the header cells above its
+        column, top to bottom. Older releases name no `headers` ids, so this lays out the header
+        rows' colspans and rowspans."""
+        above: dict[tuple[int, int], str] = {}
+        for r, head_row in enumerate(self.head):
+            c = 0
+            for cell in head_row:
+                while (r, c) in above:
+                    c += 1
+                for dr in range(cell.down):
+                    for dc in range(cell.span):
+                        above[r + dr, c + dc] = cell.text
+                c += cell.span
+        out, c = [], row[0].span
+        for cell in row[1:]:
+            out.append((" ".join(above.get((r, c), "") for r in range(len(self.head))), cell))
+            c += cell.span
+        return out
 
 
-class Table(HTMLParser):
-    """The rows of one HTML table, picked by id or class, with each cell's text, its `headers`
-    ids and the class of the paragraph inside it (BLS marks a state 'sub0' and an area 'sub1').
-    A cell's text leaves out its footnote markers, BLS's `span.footnoteRefs`."""
+@dataclass
+class _Open:
+    table: Table
+    in_head: bool = False
+    in_caption: bool = False
+    cell: Cell | None = None
 
-    def __init__(self, table_id: str | None, class_name: str | None) -> None:
+
+class _Tables(HTMLParser):
+    """Every table in a page, in document order. A table nested in another, as BLS nests its
+    schedule in the page layout, collects its own rows and text."""
+
+    def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
-        self.table_id, self.class_name = table_id, class_name
-        self.rows: list[Row] = []
-        self.header_text: dict[str, str] = {}
-        self.text = ""
-        self._depth = 0
-        self._cell: Cell | None = None
-        self._cell_id = ""
+        self.tables: list[Table] = []
+        self._open: list[_Open] = []
         self._spans: list[bool] = []
-
-    @classmethod
-    def read(cls, body: bytes, table_id: str | None = None, *, class_name: str | None = None) -> Table | None:
-        table = cls(table_id, class_name)
-        table.feed(body.decode("utf-8", errors="replace"))
-        table.close()
-        return table if table.rows else None
-
-    def labels(self, cell: Cell) -> str:
-        """The texts of the column headers a cell names; BLS ids them '<table>.h.<row>.<column>'."""
-        return " ".join(self.header_text.get(h, "") for h in cell.headers if ".h." in h)
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         a = {k: v or "" for k, v in attrs}
         if tag == "table":
-            picked = a.get("id") == self.table_id if self.table_id else self.class_name in a.get("class", "").split()
-            if self._depth or picked:
-                self._depth += 1
+            self.tables.append(Table(classes=tuple(a.get("class", "").split())))
+            self._open.append(_Open(self.tables[-1]))
             return
-        if not self._depth:
+        if not self._open:
             return
-        if tag == "tr":
-            self.rows.append(Row())
-        elif tag in ("td", "th") and self.rows:
-            self._cell = Cell(headers=tuple(a.get("headers", "").split()))
-            self._cell_id = a.get("id", "")
-            self.rows[-1].cells.append(self._cell)
-        elif tag == "p" and self._cell is not None:
-            self._cell.cls = a.get("class", "")
+        o = self._open[-1]
+        rows = o.table.head if o.in_head else o.table.rows
+        if tag == "thead":
+            o.in_head = True
+        elif tag == "caption":
+            o.in_caption = True
+        elif tag == "tr":
+            rows.append([])
+        elif tag in ("td", "th") and rows:
+            o.cell = Cell(span=_count(a.get("colspan")), down=_count(a.get("rowspan")))
+            rows[-1].append(o.cell)
+        elif tag == "p" and o.cell is not None:
+            o.cell.cls = a.get("class", "")
         elif tag == "span":
             self._spans.append("footnoteRefs" in a.get("class", "").split())
 
     def handle_endtag(self, tag: str) -> None:
-        if not self._depth:
+        if not self._open:
             return
+        o = self._open[-1]
         if tag == "table":
-            self._depth -= 1
+            self._open.pop()
+        elif tag == "thead":
+            o.in_head = False
+        elif tag == "caption":
+            o.in_caption = False
+            o.table.caption = " ".join(o.table.caption.split())
         elif tag == "span" and self._spans:
             self._spans.pop()
-        elif tag in ("td", "th") and self._cell is not None:
-            self._cell.text = " ".join(self._cell.text.split())
-            if self._cell_id:
-                self.header_text[self._cell_id] = self._cell.text
-            self._cell = None
+        elif tag in ("td", "th") and o.cell is not None:
+            o.cell.text = " ".join(o.cell.text.split())
+            o.cell = None
 
     def handle_data(self, data: str) -> None:
-        if self._depth:
-            self.text += data
-            if self._cell is not None and not any(self._spans):
-                self._cell.text += data
+        if not self._open:
+            return
+        o = self._open[-1]
+        o.table.text += data
+        if o.in_caption:
+            o.table.caption += f" {data}"
+        elif o.cell is not None and not any(self._spans):
+            o.cell.text += data
+
+
+def _count(text: str | None) -> int:
+    return int(text) if text and text.isdigit() else 1
 
 
 @dataclass(frozen=True)
@@ -248,16 +303,17 @@ class TextTable:
 
 def text_table(body: bytes, title: str) -> TextTable | None:
     """The table in the <PRE> block whose title matches `title`, as BLS printed its releases until
-    2013. Its column months come from the header's month and year lines; a long name wrapped onto
-    two lines is joined."""
-    text = body.decode("utf-8", errors="replace")
+    early 2016. Its column months come from the header's month and year lines; a long name wrapped
+    onto two lines is joined."""
+    text = page_text(body)
     for block in re.findall(r"<PRE>(.*?)</PRE>", text, re.S | re.I):
         if re.search(title, block):
             return _text_table(block)
     return None
 
 
-NUMBER = r"-|\(D\)|N|-?[\d,]+(?:\.\d+)?"
+NUMBER = r"c?(?:-|\(D\)|N|-?[\d,]+(?:\.\d+)?)"
+"""A cell of a preformatted table. A leading `c` marks a value BLS corrected after its release."""
 
 
 def _text_table(block: str) -> TextTable:
@@ -274,15 +330,17 @@ def _text_table(block: str) -> TextTable:
     wrapped: tuple[int, str] | None = None
     for line in lines[years_at + 1:]:
         indent = len(line) - len(line.lstrip())
-        parts = line.rsplit(None, len(columns))
+        parts = re.sub(r"(\.{2,})(?=\S)", r"\1 ", line).rsplit(None, len(columns))
         values = parts[1:]
         if len(values) == len(columns) and all(re.fullmatch(NUMBER, v) for v in values) and re.search(r"[A-Za-z]", parts[0]):
             name = f"{wrapped[1]} {parts[0].strip()}" if wrapped else parts[0].strip()
-            rows.append(TextRow(wrapped[0] if wrapped else indent, re.sub(r"[\s.]*(\(\d+\))?[\s.]*$", "", name),
-                                tuple(values)))
+            rows.append(TextRow(wrapped[0] if wrapped else indent, re.sub(r"[\s.]*(\(\d+\)|\d+)?[\s.]*$", "", name),
+                                tuple(v.removeprefix("c") for v in values)))
             wrapped = None
         elif rows and line.strip() and not re.search(r"\d", line) and 0 < indent <= 8:
             wrapped = (wrapped[0], f"{wrapped[1]} {line.strip()}") if wrapped else (indent, line.strip())
+        elif line.strip():
+            wrapped = None
     return TextTable(tuple(columns), tuple(rows))
 
 

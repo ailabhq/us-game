@@ -1,7 +1,8 @@
 """Copy the BLS LAUS test pages from a seeded raw folder into tests/fixtures/game/raw/bls_laus.
 
 Run tests/seed_bls_wayback.py first. Archive, index and schedule pages are copied byte for byte with
-their .meta.json. The two flat files run to 10 and 40 MB, so their copies keep only the declared
+their .meta.json: the pages the tests name, and each program's newest archived releases, which
+`fetch` reads. The two flat files run to 10 and 40 MB, so their copies keep only the declared
 Series' monthly rows for the file's last 3 months and for October 2025, which BLS never published.
 A cut copy keeps its URL and capture time, and its .meta.json says it was cut, so its sha256 is not
 the one BLS served.
@@ -46,7 +47,10 @@ def main() -> int:
     parser.add_argument("--raw", type=Path, default=ROOT / "data" / "raw" / "game" / "bls_laus")
     args = parser.parse_args()
     FIXTURES.mkdir(parents=True, exist_ok=True)
-    for url in PAGES:
+    get = raw.offline(args.raw)
+    newest = [a.url for program in ("laus", "metro") for a in _bls.archive(get, program)[-bls_laus.FETCH_RELEASES:]]
+    pages = (*PAGES, *newest)
+    for url in pages:
         name = raw.file_name(url)
         for suffix in ("", ".meta.json"):
             shutil.copyfile(args.raw / f"{name}{suffix}", FIXTURES / f"{name}{suffix}")
@@ -61,7 +65,7 @@ def main() -> int:
         meta = json.loads((args.raw / f"{name}.meta.json").read_text(encoding="utf-8"))
         meta["cut"] = f"only the declared Series' rows from {first} on and for {LAPSE_MONTH}"
         (FIXTURES / f"{name}.meta.json").write_text(json.dumps(meta) + "\n", encoding="utf-8")
-    print(f"copied {len(PAGES)} pages and cut {len(FLAT_FILES)} flat files into {FIXTURES}")
+    print(f"copied {len(pages)} pages and cut {len(FLAT_FILES)} flat files into {FIXTURES}")
     return 0
 
 

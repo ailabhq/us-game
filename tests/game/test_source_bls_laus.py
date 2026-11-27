@@ -46,6 +46,22 @@ def by_key(prints):
     return {(p.series_id, p.period): p for p in prints}
 
 
+def metro_page(url, months, rows):
+    """A metro release page shaped like BLS's January and February tables: no `headers` ids, and one
+    rate column per entry of `months`. Each row is (class, name, rates)."""
+    n = len(months)
+    labels = "".join(f"<th>{m}</th>" for m in months)
+    head = (f'<thead><tr><th rowspan="3">State and area</th><th colspan="{n}">Civilian labor force</th>'
+            f'<th colspan="{2 * n}">Unemployed</th></tr><tr>{"".join(f"<th rowspan=2>{m}</th>" for m in months)}'
+            f'<th colspan="{n}">Number</th><th colspan="{n}">Percent of labor force</th></tr>'
+            f"<tr>{labels}{labels}</tr></thead>")
+    body = "".join(f'<tr><th><p class="{cls}">{name}</p></th>' + "<td>1,000</td>" * 2 * n
+                   + "".join(f"<td>{r}</td>" for r in rates) + "</tr>" for cls, name, rates in rows)
+    caption = "<caption>Table 1. Civilian labor force and unemployment by state and metropolitan area</caption>"
+    return raw.Raw(url, f"<html><table>{caption}{head}<tbody>{body}</tbody></table></html>".encode(),
+                   datetime(2026, 5, 1, tzinfo=UTC))
+
+
 class SeriesTest(unittest.TestCase):
     def test_states_are_seasonally_adjusted_and_metros_and_counties_are_not(self):
         kinds = {}
@@ -119,16 +135,76 @@ class ArchiveTest(unittest.TestCase):
         self.assertEqual(prints[("LAUMT063108000000003", Month(2007, 12))].value, 5.0)
         self.assertEqual(prints[(COLUMBUS, Month(2007, 12))].value, 4.9)
 
+    def test_a_windows_1252_dash_in_a_utf_8_page_still_names_its_metro(self):
+        text = _bls.page_text(b"Coeur d\x92Alene, Scranton\xe2\x80\x93Wilkes-Barre, Sacramento\x96Roseville")
+        self.assertEqual(text, "Coeur d\u2019Alene, Scranton\u2013Wilkes-Barre, Sacramento\u2013Roseville")
+        sacramento = bls_laus.match_metro("California", "Sacramento\u2013Arden-Arcade\u2013Roseville")
+        self.assertEqual(sacramento.series.place.id, "40900")
+
+    def test_a_metro_missing_from_a_later_release_is_void_for_the_months_it_prints(self):
+        january = release(Month(2026, 1), "metro_04162026.htm", date(2026, 4, 16))
+        february = release(Month(2026, 2), "metro_04292026.htm", date(2026, 4, 29))
+        cleveland = ("sub1", "Cleveland-Elyria", ("4.4", "4.0", "5.1"))
+        pages = {
+            january.url: metro_page(january.url, ("Jan<br />2025", "Dec<br />2025", "Jan<br />2026"), [
+                ("sub0", "Ohio", ("4.0", "3.9", "4.6")), ("sub1", "Columbus", ("3.6", "3.1", "4.2")), cleveland]),
+            february.url: metro_page(february.url, ("Feb<br />2025", "Jan<br />2026", "Feb<br />2026"), [
+                ("sub0", "Ohio", ("4.0", "4.6", "4.5")), cleveland]),
+        }
+        prints = by_key(bls_laus.first_prints("metro", [january, february], pages.__getitem__))
+        self.assertEqual(prints[(COLUMBUS, Month(2026, 1))].value, 4.2)
+        void = prints[(COLUMBUS, Month(2026, 2))]
+        self.assertEqual((void.value, void.void, void.release_id), (None, _bls.MISSING, "bls-metro-2026-02"))
+        self.assertEqual(prints[("LAUMT391741000000003", Month(2026, 2))].value, 5.1)
+
+    def test_a_preformatted_table_reads_leader_dots_run_into_numbers_footnote_digits_and_corrected_cells(self):
+        def columns(texts):
+            return " " * 40 + "".join(f"{t:>9}" for t in texts)
+
+        lines = [
+            "Table 1.  Civilian labor force and unemployment by state and metropolitan area",
+            columns(["Jan.", "Dec.", "Jan."] * 3),
+            columns(["2009", "2009", "2010p"] * 3),
+            "California..............  18,000.0 18,100.0 18,200.0 1,800.0 2,200.0 2,300.0 10.0 12.1 12.7",
+            "  Sacramento--Arden-Arcade--",
+            "     Roseville..............1,062.0  1,041.4  1,060.7  106.3  126.8  138.8  10.0  12.2  13.1",
+            "  Salinas.................    206.8    208.8    210.9   31.6   33.6   37.5  15.3  16.1  17.8",
+            "Missouri................   3,000.0  3,000.0  3,000.0  300.0  300.0  300.0  c9.1   9.5  10.2",
+            "  St. Louis1............   1,400.0  1,400.0  1,400.0  140.0  140.0  140.0   9.9  10.1  11.1",
+        ]
+        january = release(Month(2010, 1), "metro_03192010.htm", date(2010, 3, 19))
+        page = raw.Raw(january.url, ("<PRE>\n" + "\n".join(lines) + "\n</PRE>").encode(),
+                       datetime(2010, 4, 1, tzinfo=UTC))
+        prints = by_key(bls_laus.first_prints("metro", [january], {january.url: page}.__getitem__))
+        self.assertEqual({sid: p.value for (sid, _), p in prints.items()},
+                         {"LAUMT064090000000003": 13.1, "LAUMT064150000000003": 17.8, "LAUMT294118000000003": 11.1})
+
 
 class FetchLatestTest(unittest.TestCase):
-    def test_the_flat_files_give_each_series_its_latest_month(self):
+    def test_the_flat_files_give_each_series_its_latest_month_first_seen_at_its_scheduled_release(self):
         prints = by_key(bls_laus.fetch_latest(NOW, fixture_page))
-        self.assertEqual(len(prints), len(bls_laus.SERIES))
+        self.assertEqual({sid for sid, _ in prints}, {s.id for s in bls_laus.SERIES})
         franklin = prints[(FRANKLIN, Month(2026, 9))]
-        page = fixture_page(UNADJUSTED)
         self.assertEqual((franklin.value, franklin.release_id, franklin.first_seen_at),
-                         (3.4, "bls-metro-2026-09", page.fetched_at))
+                         (3.4, "bls-metro-2026-09", datetime(2026, 10, 28, 14, 0, tzinfo=UTC)))
         self.assertEqual(prints[(COLUMBUS, Month(2026, 9))].value, 3.3)
+
+    def test_the_newest_archived_releases_fill_the_months_a_missed_run_left_out(self):
+        prints = by_key(bls_laus.fetch_latest(NOW, fixture_page))
+        august = prints[(OHIO, Month(2026, 8))]
+        self.assertEqual((august.release_id, august.first_seen_at),
+                         ("bls-state-2026-08", datetime(2026, 9, 18, 14, 0, tzinfo=UTC)))
+        self.assertEqual(prints[(COLUMBUS, Month(2026, 6))].release_id, "bls-metro-2026-06")
+        self.assertNotIn((OHIO, Month(2026, 6)), prints)
+        self.assertNotIn((FRANKLIN, Month(2026, 8)), prints)
+
+    def test_a_series_missing_from_the_flat_file_is_void_for_its_month(self):
+        def without_franklin_in_september(line):
+            return None if line.startswith(FRANKLIN) and "\t2026\tM09\t" in line else line
+
+        prints = by_key(bls_laus.fetch_latest(NOW, edited_flat_files(without_franklin_in_september)))
+        void = prints[(FRANKLIN, Month(2026, 9))]
+        self.assertEqual((void.value, void.void, void.release_id), (None, _bls.MISSING, "bls-metro-2026-09"))
 
     def test_footnote_x_in_october_2025_records_a_void(self):
         def through_october_2025(line):
@@ -161,8 +237,9 @@ class FetchLatestTest(unittest.TestCase):
 class FetchCommandTest(unittest.TestCase):
     def test_a_second_fetch_records_nothing(self):
         ledger = Path(tempfile.mkdtemp())
+        prints = by_key(bls_laus.fetch_latest(NOW, fixture_page))
         code, out, _ = fetch(ledger)
-        self.assertEqual((code, out), (0, f"bls_laus: {len(bls_laus.SERIES)} Series, {len(bls_laus.SERIES)} new Prints\n"))
+        self.assertEqual((code, out), (0, f"bls_laus: {len(bls_laus.SERIES)} Series, {len(prints)} new Prints\n"))
         self.assertEqual(fetch(ledger)[:2], (0, f"bls_laus: {len(bls_laus.SERIES)} Series, 0 new Prints\n"))
 
     def test_county_series_are_never_eligible_from_their_snapshots(self):
