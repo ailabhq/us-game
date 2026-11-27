@@ -107,7 +107,7 @@ jar=/tmp/cookies-<lane>.txt
 	curl -s -i -c "$jar" "$base/auth/dev?github_id=7&created_at=2020-01-01T00:00:00Z"
 	```
 
-	The answer is a 302 with a `session` cookie. Two optional parameters exist. `name` stands in for the GitHub profile name, and `return` is the path to land on, `/` by default. The redirect adds `signup_name=<name>` when the GitHub id has no Player yet.
+	The answer is a 302 with a `session` cookie. Two optional parameters exist. `name` stands in for the GitHub profile name, and `return` is the path to land on, `/` by default. The redirect adds `signup_name=<name>` only when the GitHub id has no Player yet and the profile has a name. The GitHub login is never sent.
 
 2. Sign up as a human Player:
 
@@ -115,6 +115,10 @@ jar=/tmp/cookies-<lane>.txt
 	curl -s -b "$jar" -X POST -H 'Content-Type: application/json' -H "Origin: $base" \
 		-d '{"display_name":"Ada"}' "$base/api/players"
 	```
+
+	The Worker stores the name with each run of whitespace collapsed to one space and the ends trimmed. It refuses with 422 `invalid_name` a name that is empty or longer than 40 characters. It also refuses U+2800 and any control, format or default-ignorable character, such as U+200B, U+034F or U+3164, with two exceptions for emoji, meaning `Extended_Pictographic` characters. U+FE0F is allowed right after an emoji (`❤️`) or before the keycap U+20E3 (`1️⃣`). U+200D is allowed between two emoji (`👩‍💻`), and the first of them may carry U+FE0F or a skin-tone modifier.
+
+	Two names clash when their `display_key` is equal. The key is the name after NFKC, removing U+FE0E and U+FE0F, collapsing whitespace, trimming, `toUpperCase()` and then `toLowerCase()`, so `Ada ❤` and `Ada ❤️` clash. A clash answers 409 `name_taken`. "Naive", "Spread", "mmf ensemble" and every name whose key starts with "deleted player", such as "Deleted player9", answer 409 `name_reserved`.
 
 3. Read the session:
 
@@ -151,10 +155,13 @@ A callback whose `state` differs from the `oauth_state` cookie answers 403 `{"er
 | Status | Codes |
 |---|---|
 | 401 | `no_session` |
-| 403 | `forbidden`, `state_mismatch`, `oauth_failed` |
+| 403 | `forbidden`, `state_mismatch`, `oauth_failed`, `account_deleted` |
 | 404 | `not_found`, `no_player` |
 | 409 | `name_taken`, `name_reserved`, `already_registered` |
 | 422 | `bad_body`, `invalid_name`, `bad_account`, `bad_callback`, `bad_dev_now` |
+| 500 | `internal` |
+
+`POST /api/players` answers 403 `account_deleted` when the session's GitHub id belongs to a deleted account.
 
 With `DEV_CLOCK=1`, the `X-Dev-Now: <ISO 8601 time>` header sets the Worker's clock for that one request. The account-age check, session expiry and the Lock rule of account deletion read it.
 
