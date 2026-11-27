@@ -32,6 +32,10 @@ _Avoid_: Number, figure, outcome, result
 A Player's prediction of one Series for one reference period: a low, a median and a high (an 80% range) in the units the Print is published in, submitted before the Release that first prints it. Only the last version before lock counts.
 _Avoid_: Bet, wager, pick, guess
 
+**Draft**:
+A low, median and high held on a visitor's own device and not yet saved; it becomes a Forecast only when saved before Lock, and a Draft still unsaved at Lock is discarded. It never settles or earns Points.
+_Avoid_: Unsaved Forecast, pending Forecast
+
 **Settle**:
 To score a Forecast against the first Print of its Series and reference period.
 _Avoid_: Resolve, grade, close
