@@ -465,6 +465,45 @@ class SnapshotTest(DataCase):
         self.assertEqual(proofs.redact(b'{"s":"{\\"clientip\\":\\"203.0.113.7\\",\\"x\\":1}"}'),
                          b'{"s":"{\\"clientip\\":\\"\\",\\"x\\":1}"}')
 
+    def test_an_html_entity_escaped_clientip_is_stripped_whatever_the_quotes_and_separator(self):
+        cases = {
+            b"{&quot;clientip&quot;:&quot;203.0.113.7&quot;,&quot;x&quot;:1}": b"{&quot;clientip&quot;:&quot;&quot;,&quot;x&quot;:1}",
+            b"data-d=&quot;clientip&quot;:&quot;2a01:e0a:9cb:86d0:b560:b39c:2856:d62a&quot;": b"data-d=&quot;clientip&quot;:&quot;&quot;",
+            b"clientip&#61;&quot;203.0.113.7&quot;": b"clientip&#61;&quot;&quot;",
+            b"clientip&#x3d;&#34;203.0.113.7&#34;": b"clientip&#x3d;&#34;&#34;",
+            b"clientip&quot;&#58;&quot;203.0.113.7&quot;": b"clientip&quot;&#58;&quot;&quot;",
+            b"CLIENTIP&QUOT;:&quot;203.0.113.7&quot;": b"CLIENTIP&QUOT;:&quot;&quot;",
+        }
+        for page, expected in cases.items():
+            with self.subTest(page=page):
+                self.assertEqual(proofs.redact(page), expected)
+
+    def test_a_client_ip_with_an_underscore_is_stripped_in_every_form(self):
+        cases = {
+            b'{"client_ip":"203.0.113.7"}': b'{"client_ip":""}',
+            b"var client_ip = '203.0.113.7';": b"var client_ip = '';",
+            b'{\\"client_ip\\":\\"2a01:e0a::1\\"}': b'{\\"client_ip\\":\\"\\"}',
+            b"{&quot;client_ip&quot;:&quot;203.0.113.7&quot;}": b"{&quot;client_ip&quot;:&quot;&quot;}",
+            b"CLIENT_IP: '203.0.113.7'": b"CLIENT_IP: ''",
+        }
+        for page, expected in cases.items():
+            with self.subTest(page=page):
+                self.assertEqual(proofs.redact(page), expected)
+
+    def test_an_unquoted_client_ip_that_cannot_be_stripped_is_refused(self):
+        for page in (b"client_ip=203.0.113.7", b"client_ip(203.0.113.7)", b"clientip&quot;:203.0.113.7"):
+            with self.subTest(page=page), self.assertRaises(settlement.Refused):
+                proofs.redact(page)
+
+    def test_a_page_fetched_at_or_before_the_lock_is_not_snapshotted_and_the_question_waits(self):
+        for fetched in (LOCK - timedelta(hours=1), LOCK):
+            page = raw.Raw("https://www.eia.gov/area", b"<table>1</table>", fetched)
+            p = Print("EIA-CA", Week(datetime(2026, 12, 7).date()), 2.445, None, "eia-2026-12-08", fetched, page.evidence)
+            with self.subTest(fetched=fetched):
+                self.assertFalse(proofs.check_snapshot(self.data, TURN, QUESTION, p, {page.evidence.sha256: page.body}))
+                self.assertFalse(proofs.snapshot(self.data, TURN, QUESTION, p, {page.evidence.sha256: page.body}))
+                self.assertFalse((self.data / "turns" / TURN / "prints").exists())
+
     def test_an_agencys_no_value_symbol_snapshots_as_a_void_with_its_reason(self):
         p, bodies = self.print_for(value=None, void="NA (Not Available)")
         proofs.snapshot(self.data, TURN, QUESTION, p, bodies)

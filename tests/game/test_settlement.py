@@ -61,7 +61,13 @@ class Scenario(TurnCase):
         led = Ledger.load(path_for(self.ledger, s.id))
         led.record(p)
         led.save(path_for(self.ledger, s.id))
-        proofs.snapshot(self.data, turn, qid, p, {page.evidence.sha256: page.body})
+        pages = {page.evidence.sha256: page.body}
+        if fetched <= lock_at(turn):
+            # `prints poll` no longer writes this snapshot, so `settle` must still refuse one that exists
+            with mock.patch.object(proofs, "check_snapshot", return_value=True):
+                proofs.snapshot(self.data, turn, qid, p, pages)
+        else:
+            proofs.snapshot(self.data, turn, qid, p, pages)
 
     def land_all(self, turn="2026-W50", ids=None, value=lambda qid: 3.1):
         for qid in ids or self.ids:
@@ -779,11 +785,11 @@ class CommandTest(Scenario):
             misplaced.unlink()
         self.assertEqual(self.run_main(*self.settle_args())[0], 0)
 
-    def fake_gas(self, week_end, fetched):
+    def fake_gas(self, week_end, fetched, body=b"<page>3.1</page>"):
         """A source whose latest page prints every gas Series' Question for the week."""
         gas = self.sources["gas"]
         raw_dir = self.tmp / "raw"
-        raw.save(raw_dir / "gas", raw.Raw("https://agency.example/gas", b"<page>3.1</page>", fetched))
+        raw.save(raw_dir / "gas", raw.Raw("https://agency.example/gas", body, fetched))
 
         def fetch_latest(now, get):
             page = get("https://agency.example/gas")
@@ -813,6 +819,37 @@ class CommandTest(Scenario):
             self.assertEqual(code, 0)
             self.assertIn("no Release is due", out)
             self.assertEqual(sorted((str(p), p.stat().st_mtime_ns) for p in self.tmp.rglob("*") if p.is_file()), before)
+
+    def poll(self, raw_dir, now="2026-12-09T05:00Z"):
+        argv = ["prints", "poll", "--now", now, "--data", str(self.data), "--ledger", str(self.ledger),
+                "--offline", "--raw", str(raw_dir)]
+        with mock.patch.object(sources, "SOURCES", self.sources):
+            return self.run_main(*argv)
+
+    def test_prints_poll_writes_no_snapshot_for_a_page_fetched_before_the_lock(self):
+        gas_ids = [q for q in self.ids if q.startswith("GAS")]
+        code, out, err = self.poll(self.fake_gas(date(2026, 12, 7), W50_LOCK - timedelta(hours=1)))
+        self.assertEqual(code, 0, err)
+        self.assertIn(f"0 snapshots written, {len(gas_ids)} Questions still waiting", out)
+        self.assertFalse((self.data / "turns" / "2026-W50" / "prints").exists())
+        code, out, err = self.poll(self.fake_gas(date(2026, 12, 7), W50_LOCK + timedelta(days=1, hours=11)))
+        self.assertEqual(code, 0, err)
+        self.assertIn(f"{len(gas_ids)} snapshots written, 0 Questions still waiting", out)
+        for qid in gas_ids:
+            snap = json.loads(settlement.print_path(self.data, "2026-W50", qid).read_text())
+            self.assertEqual(snap["fetched_at"], "2026-12-08T16:00:00.000Z")
+
+    def test_prints_poll_checks_the_page_before_it_writes_the_ledger(self):
+        def tree():
+            return {str(p): p.read_bytes() for root in (self.ledger, self.data) for p in root.rglob("*") if p.is_file()}
+
+        before = tree()
+        raw_dir = self.fake_gas(date(2026, 12, 7), W50_LOCK + timedelta(days=1, hours=11),
+                                b"<page>3.1 clientip(203.0.113.7)</page>")
+        code, _, err = self.poll(raw_dir)
+        self.assertEqual(code, 1)
+        self.assertIn("a page still carries a clientip after stripping it", err)
+        self.assertEqual(tree(), before)
 
     def test_prints_poll_leaves_a_question_whose_release_is_not_due_alone(self):
         raw_dir = self.fake_gas(date(2026, 12, 7), W50_LOCK + timedelta(days=1))

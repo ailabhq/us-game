@@ -438,15 +438,18 @@ def cmd_prints_poll(args) -> int:
         try:
             prints = [_seen_since_the_last_lock(p, args.now) for p in mod.fetch_latest(args.now, pages)]
             changed, new, candidates = _record_all(args.ledger, mod.SERIES, prints)
+            held = {led.series.id: led for _, led in changed}
+            answers = [
+                (p, d) for p in prints
+                if (d := wanted.get((p.series_id, str(p.period)))) and _first_reading(held, args.ledger, p) == (p.value, p.void)
+            ]
+            for p, d in answers:
+                proofs.check_snapshot(args.data, d["turn"], d["question"], p, pages.bodies)
             for path, led in changed:
                 led.save(path)
             for c in candidates:
                 print(f"errata candidate: {c}", file=sys.stderr)
-            wrote = [
-                d["question"] for p in prints
-                if (d := wanted.get((p.series_id, str(p.period)))) and _first_reading(args.ledger, p) == (p.value, p.void)
-                and proofs.snapshot(args.data, d["turn"], d["question"], p, pages.bodies)
-            ]
+            wrote = [d["question"] for p, d in answers if proofs.snapshot(args.data, d["turn"], d["question"], p, pages.bodies)]
         except (settlement.Refused, OSError, HTTPException, ValueError) as exc:
             print(f"prints poll {name}: {exc}", file=sys.stderr)
             failed = True
@@ -469,8 +472,10 @@ def cmd_prints_poll(args) -> int:
     return 1 if failed else 0
 
 
-def _first_reading(directory: Path, p: Print) -> tuple[float | None, str | None]:
-    first = Ledger.load(ledger.path_for(directory, p.series_id)).versions[p.period][0]
+def _first_reading(held: dict[str, Ledger], directory: Path, p: Print) -> tuple[float | None, str | None]:
+    """The first Print the ledger holds for `p`'s period: in the ledgers this run changed, else on disk."""
+    led = held.get(p.series_id) or Ledger.load(ledger.path_for(directory, p.series_id))
+    first = led.versions[p.period][0]
     return first.value, first.void
 
 

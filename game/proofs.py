@@ -260,15 +260,20 @@ def upgrade_locks(data: Path, fetch: Fetch = calendar_fetch) -> list[LockResult]
     return results
 
 
-CLIENT_IP = re.compile(rb"""(clientip\\?["']?\s*[:=]\s*\\?["'])[^"'\\]*(\\?["'])""", re.IGNORECASE)
+QUOTE = rb"""(?:\\?["']|&quot;|&apos;|&#0*(?:34|39);|&#x0*(?:22|27);)"""
+SEPARATOR = rb"""(?:[:=]|&#0*(?:58|61);|&#x0*(?:3a|3d);)"""
+CLIENT_IP = re.compile(
+    rb"(client_?ip" + QUOTE + rb"?\s*" + SEPARATOR + rb"\s*" + QUOTE + rb")[^\"'\\&]*(" + QUOTE + rb")", re.IGNORECASE
+)
 CLIENT_IP_LEFT = re.compile(
-    rb"clientip\W{0,8}(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9a-f]*:[0-9a-f:]*:[0-9a-f:]*)", re.IGNORECASE
+    rb"client_?ip(?:[^\w&]|&#?\w+;){0,8}(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9a-f]*:[0-9a-f:]*:[0-9a-f:]*)", re.IGNORECASE
 )
 
 
 def redact(body: bytes) -> bytes:
-    """Empties every `clientip` value, EIA's CDN script that names the requester. Refuses a page
-    that still carries something shaped like one."""
+    """Empties every `clientip` or `client_ip` value, EIA's CDN script that names the requester, as
+    a script variable, a JSON member, escaped JSON or an HTML-entity-escaped attribute. Refuses a
+    page that still carries something shaped like one."""
     out = CLIENT_IP.sub(rb"\1\2", body)
     if CLIENT_IP_LEFT.search(out):
         raise Refused("a page still carries a clientip after stripping it; it is not committed")
@@ -288,14 +293,25 @@ class Recorder:
         return page
 
 
-def snapshot(data: Path, turn: str, question: str, p: Print, bodies: dict[str, bytes]) -> bool:
-    """Writes the Print's snapshot and its page. A Question that has a snapshot keeps it: the
-    first Print is final, and an agency correction goes in errata.json. Returns whether it wrote."""
-    path = print_path(data, turn, question)
-    if path.exists():
+def check_snapshot(data: Path, turn: str, question: str, p: Print, bodies: dict[str, bytes]) -> bool:
+    """Whether `snapshot` would write this Print, raising Refused for a page it cannot commit. A
+    Question with a snapshot keeps it, and a page fetched at or before the Lock is no Print for the
+    Question: `settle` would refuse it for good, so it is not written and the Question waits."""
+    if print_path(data, turn, question).exists():
         return False
     if p.evidence is None or p.evidence.sha256 not in bodies:
         raise Refused(f"{question}: the page behind its Print was not kept")
+    if p.evidence.fetched_at <= lock_at(turn):
+        return False
+    redact(bodies[p.evidence.sha256])
+    return True
+
+
+def snapshot(data: Path, turn: str, question: str, p: Print, bodies: dict[str, bytes]) -> bool:
+    """Writes the Print's snapshot and its page. A Question that has a snapshot keeps it: the
+    first Print is final, and an agency correction goes in errata.json. Returns whether it wrote."""
+    if not check_snapshot(data, turn, question, p, bodies):
+        return False
     stored = redact(bodies[p.evidence.sha256])
     sha = hashlib.sha256(stored).hexdigest()
     write_bytes(turn_dir(data, turn) / "prints" / f"{sha}.gz", gzip.compress(stored, 9, mtime=0))
@@ -308,7 +324,7 @@ def snapshot(data: Path, turn: str, question: str, p: Print, bodies: dict[str, b
         "fetched_sha256": p.evidence.sha256,
     }
     doc |= {"value": p.value} if p.value is not None else {"void": p.void}
-    write_json(path, doc)
+    write_json(print_path(data, turn, question), doc)
     return True
 
 
