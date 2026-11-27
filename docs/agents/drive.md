@@ -97,7 +97,7 @@ The `game` package is the game's pipeline. It uses only the standard library and
 | `python3 -m game backfill <source> [--now <ISO>] [--ledger <dir>] [--offline] [--raw <dir>]` | Records the source's first-Print history at the agency's release times, with the same summary line. It builds the history before launch only. After launch, `fetch` fills a gap. |
 | `python3 -m game schedule <source> [--now <ISO>] [--offline] [--raw <dir>]` | Lists the source's next 5 Releases at or after `--now`, in ET and UTC. Exits 1 when none is scheduled. |
 
-`--now` is an ISO instant with a time zone, such as `2026-12-07T05:00Z`, and defaults to the current time. It is the only way to move the pipeline's clock. `--ledger` defaults to `web/data/game/series`, which holds the committed ledger files, the 19 EIA Series so far.
+`--now` is an ISO instant with a time zone, such as `2026-12-07T05:00Z`, and defaults to the current time. It is the only way to move the pipeline's clock. `--ledger` defaults to `web/data/game/series`, which holds the committed ledger files, one per Series.
 
 A monthly period is written `2026-11`. A weekly period is its week-ending date, such as `2026-11-28`. A weekly Series names the weekday its weeks end on in its ledger header's `week_ends`, and the ledger refuses a period that ends on any other day. EIA weeks end on Monday and claims weeks on Saturday. The ledger and `score` also refuse `nan` and `inf`.
 
