@@ -90,6 +90,85 @@ sqlite3 "$(find /tmp/d1-copy-<lane> -name '*.sqlite' ! -name metadata.sqlite)" .
 
 To start from an empty database, stop the Worker, delete `worker/.wrangler/`, and run `db:local` again. Git ignores `worker/.dev.vars`, any other `worker/.dev.vars.*` file except the example, `worker/.env` and `worker/.wrangler/`.
 
+## Sign in on the Worker
+
+`worker/.dev.vars.example` sets `DEV_AUTH=1`, `DEV_CLOCK=1` and placeholder GitHub values, so a lane never needs a GitHub OAuth app. These two flags live only in `worker/.dev.vars`, never in `wrangler.toml`.
+
+The examples below use the shell variable `port` from the Worker boot, plus these two:
+
+```sh
+base=http://127.0.0.1:$port
+jar=/tmp/cookies-<lane>.txt
+```
+
+1. Sign in with the dev login. `github_id` is any positive integer, and `created_at` is the GitHub account's creation time:
+
+	```sh
+	curl -s -i -c "$jar" "$base/auth/dev?github_id=7&created_at=2020-01-01T00:00:00Z"
+	```
+
+	The answer is a 302 with a `session` cookie. Two optional parameters exist. `name` stands in for the GitHub profile name, and `return` is the path to land on, `/` by default. The redirect adds `signup_name=<name>` only when the GitHub id has no Player yet and the profile has a name. The GitHub login is never sent.
+
+2. Sign up as a human Player:
+
+	```sh
+	curl -s -b "$jar" -X POST -H 'Content-Type: application/json' -H "Origin: $base" \
+		-d '{"display_name":"Ada"}' "$base/api/players"
+	```
+
+	The Worker stores the name with each run of whitespace collapsed to one space and the ends trimmed. It refuses with 422 `invalid_name` a name that is empty or longer than 40 characters. It also refuses U+2800 and any control, format or default-ignorable character, such as U+200B, U+034F or U+3164, with two exceptions for emoji, meaning `Extended_Pictographic` characters. U+FE0F is allowed right after an emoji (`❤️`) or before the keycap U+20E3 (`1️⃣`). U+200D is allowed between two emoji (`👩‍💻`), and the first of them may carry U+FE0F or a skin-tone modifier.
+
+	Two names clash when their `display_key` is equal. The key is the name after NFKC, removing U+FE0E and U+FE0F, collapsing whitespace, trimming, `toUpperCase()` and then `toLowerCase()`, so `Ada ❤` and `Ada ❤️` clash. A clash answers 409 `name_taken`. "Naive", "Spread", "mmf ensemble" and every name whose key starts with "deleted player", such as "Deleted player9", answer 409 `name_reserved`.
+
+3. Read the session:
+
+	```sh
+	curl -s -b "$jar" "$base/api/session"
+	```
+
+4. Delete the account:
+
+	```sh
+	curl -s -i -b "$jar" -X DELETE -H 'Content-Type: application/json' -H "Origin: $base" "$base/api/account"
+	```
+
+`POST /auth/logout` ends one session. Like every write that carries the session cookie, it needs `Content-Type: application/json` and an `Origin` equal to the origin the request went to. Otherwise the Worker answers 403. A browser sends a matching `Origin` on its own. The session cookie is `Secure`, and both curl and Chromium send it to `http://127.0.0.1`.
+
+`GET /api/session` answers one of three shapes:
+
+| State | Body |
+|---|---|
+| Signed out | `{"player":null}` |
+| Signed in, no Player yet | `{"player":null,"signed_in":true}` |
+| Signed in with a Player | `{"player":{"id":"<uuid>","kind":"human","display_name":"Ada"},"has_saved_forecast":false}` |
+
+A refused sign-in also answers 302, with no session cookie. The redirect target carries the reason:
+
+| Reason | Query on the target |
+|---|---|
+| The account is younger than 90 days | `signin_error=account_too_new&joins_at=<created_at + 90 days, ISO 8601>` |
+| The GitHub id belongs to a deleted account | `signin_error=account_deleted` |
+| The visitor denied access on GitHub | `signin_error=access_denied` |
+
+A callback whose `state` differs from the `oauth_state` cookie answers 403 `{"error":"state_mismatch"}`. Other errors are JSON `{"error":"<code>"}` with these codes:
+
+| Status | Codes |
+|---|---|
+| 401 | `no_session` |
+| 403 | `forbidden`, `state_mismatch`, `oauth_failed`, `account_deleted` |
+| 404 | `not_found`, `no_player` |
+| 409 | `name_taken`, `name_reserved`, `already_registered` |
+| 422 | `bad_body`, `invalid_name`, `bad_account`, `bad_callback`, `bad_dev_now` |
+| 500 | `internal` |
+
+`POST /api/players` answers 403 `account_deleted` when the session's GitHub id belongs to a deleted account.
+
+With `DEV_CLOCK=1`, the `X-Dev-Now: <ISO 8601 time>` header sets the Worker's clock for that one request. The account-age check, session expiry and the Lock rule of account deletion read it.
+
+To run the Worker without the dev login, delete the `DEV_AUTH` line from `worker/.dev.vars` and start the Worker again. `/auth/dev` then answers 404.
+
+Sign-in writes `sessions`. Sign-up writes `players`. Account deletion writes `players`, `sessions`, `deleted_github_ids`, `agent_tokens` and `forecast_versions`. Read them with `sqlite3` on the copy of the local D1 file, as the Worker boot shows.
+
 ## Serve pristine usaciv as the baseline
 
 Run these commands to serve the unchanged upstream site on port 8799:
