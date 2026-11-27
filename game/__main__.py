@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import argparse
+import math
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -38,8 +39,18 @@ def _instant(text: str) -> datetime:
     return t.astimezone(UTC)
 
 
+def _finite(text: str) -> float:
+    try:
+        x = float(text)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a number") from exc
+    if not math.isfinite(x):
+        raise argparse.ArgumentTypeError(f"{text!r} is not a finite number")
+    return x
+
+
 def _print_value(text: str) -> float | None:
-    return None if text.lower() == "void" else float(text)
+    return None if text.lower() == "void" else _finite(text)
 
 
 def _fmt(x: float) -> str:
@@ -131,7 +142,7 @@ def cmd_ledger_record(args) -> int:
     p = Print(led.series.id, period, args.value, None, args.release, args.now)
     try:
         added = led.record(p)
-    except Conflict as exc:
+    except (Conflict, ValueError) as exc:
         sys.exit(f"refused: {exc}")
     if added:
         led.save(path)
@@ -156,7 +167,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("score", help="Score and Points for one Forecast")
     for name in ("low", "median", "high", "naive", "scale"):
-        p.add_argument(f"--{name}", type=float, required=True)
+        p.add_argument(f"--{name}", type=_finite, required=True)
     p.add_argument("--print", type=_print_value, required=True, help="the Print, or 'void'")
     p.set_defaults(run=cmd_score)
 
@@ -170,7 +181,7 @@ def main(argv: list[str] | None = None) -> int:
     p = ledger_sub.add_parser("record", help="add a first Print")
     p.add_argument("series_id")
     p.add_argument("period")
-    p.add_argument("value", type=float)
+    p.add_argument("value", type=_finite)
     p.add_argument("--release", default="manual", help="release id, default 'manual'")
     with_clock(p)
     p.set_defaults(run=cmd_ledger_record)

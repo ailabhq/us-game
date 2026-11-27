@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from enum import StrEnum
+
+WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 
 @dataclass(frozen=True, order=True)
@@ -91,6 +94,13 @@ class Series:
     cadence: Cadence
     population: int
     discontinued: str | None = None
+    week_ends: str | None = None
+
+    def __post_init__(self) -> None:
+        if (self.cadence is Cadence.WEEKLY) != (self.week_ends is not None):
+            raise ValueError(f"Series {self.id}: a weekly Series names the weekday its weeks end on, a monthly one does not")
+        if self.week_ends is not None and self.week_ends not in WEEKDAYS:
+            raise ValueError(f"Series {self.id}: week_ends {self.week_ends!r} is not one of {', '.join(WEEKDAYS)}")
 
 
 @dataclass(frozen=True)
@@ -114,6 +124,8 @@ class Print:
     def __post_init__(self) -> None:
         if (self.value is None) == (self.void is None):
             raise ValueError(f"{self.series_id} {self.period}: a Print has a value or a Void reason, not both or neither")
+        if self.value is not None and not math.isfinite(self.value):
+            raise ValueError(f"{self.series_id} {self.period}: a Print's value must be finite, got {self.value}")
         if self.first_seen_at.tzinfo is None:
             raise ValueError(f"{self.series_id} {self.period}: first_seen_at needs a time zone")
 

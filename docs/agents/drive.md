@@ -96,7 +96,7 @@ The `game` package is the game's pipeline. It uses only the standard library and
 
 `--now` is an ISO instant with a time zone, such as `2026-12-07T05:00Z`, and defaults to the current time. It is the only way to move the pipeline's clock. `--ledger` defaults to `web/data/game/series`, which holds no Series until the source PRs add them.
 
-A monthly period is written `2026-11`. A weekly period is its week-ending date, such as `2026-11-28`.
+A monthly period is written `2026-11`. A weekly period is its week-ending date, such as `2026-11-28`. A weekly Series names the weekday its weeks end on in its ledger header's `week_ends`, and the ledger refuses a period that ends on any other day. EIA weeks end on Monday and claims weeks on Saturday. The ledger and `score` also refuse `nan` and `inf`.
 
 ### Fixture ledger
 

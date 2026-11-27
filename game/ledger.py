@@ -10,9 +10,10 @@ import json
 import os
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from itertools import pairwise
 from pathlib import Path
 
-from .model import Adjustment, Cadence, Evidence, Period, Place, Print, Series
+from .model import WEEKDAYS, Adjustment, Cadence, Evidence, Period, Place, Print, Series, Week
 
 LEDGER_DIR = Path(__file__).resolve().parents[1] / "web" / "data" / "game" / "series"
 
@@ -31,13 +32,15 @@ class Ledger:
         return found[-1] if found else None
 
     def record(self, p: Print) -> bool:
-        """Add a first Print. Returns False when the ledger already holds the same value for its period."""
+        """Add a first Print. Returns False when the ledger already holds the same reading for its period."""
         self._own(p)
+        if p.notice is not None:
+            raise ValueError(f"{p.series_id} {p.period}: a first Print carries no notice; only errata() records one")
         current = self.current(p.period)
         if current is None:
             self.versions[p.period] = [p]
             return True
-        if current.value == p.value:
+        if (current.value, current.void) == (p.value, p.void):
             return False
         raise Conflict(
             f"{p.series_id} {p.period}: the ledger holds {_reading(current)}, refusing {_reading(p)}. "
@@ -67,6 +70,11 @@ class Ledger:
             raise ValueError(f"Print for {p.series_id} does not belong in the {self.series.id} ledger")
         if not isinstance(p.period, self.series.cadence.period_type):
             raise ValueError(f"{p.series_id} {p.period}: not a {self.series.cadence} period")
+        if isinstance(p.period, Week) and WEEKDAYS[p.period.ending.weekday()] != self.series.week_ends:
+            raise ValueError(
+                f"{p.series_id} {p.period}: a {WEEKDAYS[p.period.ending.weekday()]} does not end a week of this Series, "
+                f"whose weeks end on {self.series.week_ends}"
+            )
 
     @classmethod
     def load(cls, path: Path) -> Ledger:
@@ -77,11 +85,14 @@ class Ledger:
         ledger = cls(series)
         for raw in doc["prints"]:
             p = _parse_print(raw, series)
+            ledger._own(p)
             ledger.versions.setdefault(p.period, []).append(p)
         for period, versions in ledger.versions.items():
             versions.sort(key=lambda p: p.first_seen_at)
             if versions[0].notice is not None or any(v.notice is None for v in versions[1:]):
                 raise ValueError(f"{path}: {period} needs one first Print, then errata that each cite a notice")
+            if any(a.first_seen_at == b.first_seen_at for a, b in pairwise(versions)):
+                raise ValueError(f"{path}: {period} has two versions first seen at the same instant")
         return ledger
 
     def save(self, path: Path) -> None:
@@ -134,6 +145,8 @@ def _series_json(s: Series) -> dict:
     }
     if s.discontinued is not None:
         out["discontinued"] = s.discontinued
+    if s.week_ends is not None:
+        out["week_ends"] = s.week_ends
     return out
 
 
@@ -148,6 +161,7 @@ def _parse_series(d: dict) -> Series:
         cadence=Cadence(d["cadence"]),
         population=int(d["population"]),
         discontinued=d.get("discontinued"),
+        week_ends=d.get("week_ends"),
     )
 
 

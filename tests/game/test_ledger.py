@@ -2,18 +2,21 @@
 
 import contextlib
 import io
+import math
 import tempfile
 import unittest
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from game.__main__ import main
 from game.ledger import Conflict, Ledger, path_for
-from game.model import Adjustment, Cadence, Month, Place, Print, Series
+from game.model import Adjustment, Cadence, Month, Place, Print, Series, Week
 
 SERIES = Series("LASST390000000000003", "test", Place("state", "39", "Ohio", "OH"), "percent", 1,
                 Adjustment.SA, Cadence.MONTHLY, 11_800_000)
+GAS = Series("EIA-TEST", "test", Place("state", "CA", "California", "CA"), "dollars per gallon", 3,
+             Adjustment.NSA, Cadence.WEEKLY, 39_000_000, week_ends="Monday")
 T0 = datetime(2026, 11, 20, 15, 0, tzinfo=UTC)
 T1 = datetime(2026, 12, 18, 15, 0, tzinfo=UTC)
 
@@ -95,6 +98,82 @@ class LedgerTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             Ledger.load(self.path)
 
+    def test_a_non_finite_value_is_refused(self):
+        for value in (math.nan, math.inf, -math.inf):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                p(Month(2026, 10), value)
+
+    def test_a_first_print_with_a_notice_is_refused(self):
+        ledger = Ledger.load(self.path)
+        with self.assertRaises(ValueError):
+            ledger.record(replace(p(Month(2026, 10), 4.3), notice="https://example.invalid/notice"))
+        self.assertIsNone(ledger.current(Month(2026, 10)))
+
+    def test_a_void_over_a_void_with_another_reason_is_refused(self):
+        ledger = Ledger.load(self.path)
+        ledger.record(p(Month(2025, 10), None, void="footnote X"))
+        self.assertFalse(ledger.record(p(Month(2025, 10), None, seen=T1, void="footnote X")))
+        with self.assertRaises(Conflict):
+            ledger.record(p(Month(2025, 10), None, seen=T1, void="release cancelled"))
+        self.assertEqual(ledger.current(Month(2025, 10)).void, "footnote X")
+
+    def test_load_refuses_an_erratum_seen_at_the_same_instant_as_the_version_before(self):
+        text = self.path.read_text().replace('"prints": []', '"prints": [\n'
+            '{"period": "2026-10", "value": 4.3, "release": "r", "first_seen_at": "2026-11-20T15:00:00Z"},\n'
+            '{"period": "2026-10", "value": 4.4, "release": "r", "first_seen_at": "2026-11-20T15:00:00Z", '
+            '"notice": "https://example.invalid/notice"}]')
+        self.path.write_text(text)
+        with self.assertRaises(ValueError):
+            Ledger.load(self.path)
+
+
+class WeekEndingTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        self.path = path_for(self.dir, GAS.id)
+        Ledger(GAS).save(self.path)
+
+    def gas(self, ending, value=2.445):
+        return Print(GAS.id, Week(ending), value, None, "eia-test", T0)
+
+    def test_a_week_ending_on_the_series_weekday_is_recorded_and_persists(self):
+        ledger = Ledger.load(self.path)
+        self.assertTrue(ledger.record(self.gas(date(2026, 11, 23))))
+        ledger.save(self.path)
+        reloaded = Ledger.load(self.path)
+        self.assertEqual(reloaded.series.week_ends, "Monday")
+        self.assertEqual(reloaded.current(Week(date(2026, 11, 23))).value, 2.445)
+
+    def test_a_week_ending_on_another_weekday_is_refused(self):
+        ledger = Ledger.load(self.path)
+        for ending in (date(2026, 11, 25), date(2026, 11, 28)):
+            with self.subTest(ending=ending), self.assertRaises(ValueError):
+                ledger.record(self.gas(ending))
+        self.assertEqual(ledger.versions, {})
+
+    def test_load_refuses_a_week_ending_on_another_weekday(self):
+        text = self.path.read_text().replace('"prints": []', '"prints": [\n'
+            '{"period": "2026-11-25", "value": 2.445, "release": "r", "first_seen_at": "2026-11-24T15:00:00Z"}]')
+        self.path.write_text(text)
+        with self.assertRaises(ValueError):
+            Ledger.load(self.path)
+
+    def test_a_weekly_series_must_name_its_week_ending_day(self):
+        with self.assertRaises(ValueError):
+            replace(GAS, week_ends=None)
+        with self.assertRaises(ValueError):
+            replace(GAS, week_ends="Funday")
+        with self.assertRaises(ValueError):
+            replace(SERIES, week_ends="Monday")
+
+    def test_the_command_refuses_a_wednesday_and_leaves_the_file(self):
+        before = self.path.read_bytes()
+        argv = ["ledger", "record", GAS.id, "2026-11-25", "2.445", "--ledger", str(self.dir), "--now", "2026-11-25T15:00Z"]
+        with self.assertRaises(SystemExit) as exit_, contextlib.redirect_stdout(io.StringIO()):
+            main(argv)
+        self.assertIn("Monday", str(exit_.exception.code))
+        self.assertEqual(self.path.read_bytes(), before)
+
 
 class LedgerRecordCommandTest(unittest.TestCase):
     def setUp(self):
@@ -119,6 +198,16 @@ class LedgerRecordCommandTest(unittest.TestCase):
         self.run_cli("2026-10", "4.3")
         before = self.path.read_bytes()
         self.assertEqual(self.run_cli("2026-10", "4.3"), 0)
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_a_non_finite_value_exits_non_zero_and_leaves_the_file(self):
+        before = self.path.read_bytes()
+        for value in ("nan", "inf", "Infinity"):
+            err = io.StringIO()
+            with self.subTest(value=value), self.assertRaises(SystemExit) as exit_, contextlib.redirect_stderr(err):
+                self.run_cli("2026-10", value)
+            self.assertNotEqual(exit_.exception.code, 0)
+            self.assertIn("finite", err.getvalue())
         self.assertEqual(self.path.read_bytes(), before)
 
 

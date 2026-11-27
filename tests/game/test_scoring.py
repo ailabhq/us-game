@@ -1,10 +1,13 @@
 """Score and Points against the shared cases in tests/fixtures/game/scoring_cases.json."""
 
+import contextlib
+import io
 import json
 import math
 import unittest
 from pathlib import Path
 
+from game.__main__ import main
 from game.model import Forecast
 from game.scoring import settle, wis
 
@@ -41,6 +44,34 @@ class ScoreTest(unittest.TestCase):
         for low, median, high in [(4.4, 4.3, 4.5), (4.1, 4.5, 4.4), (4.5, 4.3, 4.1), (math.nan, 4.3, 4.4)]:
             with self.subTest(low=low, median=median, high=high), self.assertRaises(ValueError):
                 Forecast(low, median, high)
+
+
+class ScoreCommandTest(unittest.TestCase):
+    ARGS = {"--low": "4.1", "--median": "4.3", "--high": "4.5", "--print": "4.4", "--naive": "4.2", "--scale": "0.15"}
+
+    def run_cli(self, **changes):
+        args = self.ARGS | changes
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                code = main(["score", *[f"{flag}={value}" for flag, value in args.items()]])
+            except SystemExit as exc:
+                code = exc.code
+        return code, out.getvalue(), err.getvalue()
+
+    def test_a_finite_forecast_scores(self):
+        code, out, _ = self.run_cli()
+        self.assertEqual(code, 0)
+        self.assertIn("points:", out)
+
+    def test_a_non_finite_argument_is_refused(self):
+        for flag in self.ARGS:
+            for text in ("nan", "inf", "-inf"):
+                with self.subTest(flag=flag, value=text):
+                    code, out, err = self.run_cli(**{flag: text})
+                    self.assertNotEqual(code, 0)
+                    self.assertEqual(out, "")
+                    self.assertIn("finite", err)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-{"series": {"id": "FX-NSA-W", "source": "fixture", "place": {"kind": "state", "id": "fx-nsa-w", "name": "Fixture State", "state": "OH"}, "unit": "claims", "decimals": 0, "adjustment": "NSA", "cadence": "weekly", "population": 1000000},
+{"series": {"id": "FX-NSA-W", "source": "fixture", "place": {"kind": "state", "id": "fx-nsa-w", "name": "Fixture State", "state": "OH"}, "unit": "claims", "decimals": 0, "adjustment": "NSA", "cadence": "weekly", "population": 1000000, "week_ends": "Saturday"},
  "prints": [
   {"period": "2023-01-07", "value": 6364, "release": "fixture-2023-01-07", "first_seen_at": "2023-01-13T14:00:00Z", "evidence": {"url": "https://example.invalid/fixture/FX-NSA-W/2023-01-07", "sha256": "165103fd58431e97efef084345ceb51aaade8f3429639be74e5f5202732f73c2", "fetched_at": "2023-01-13T14:00:00Z"}},
   {"period": "2023-01-14", "value": 6390, "release": "fixture-2023-01-14", "first_seen_at": "2023-01-20T14:00:00Z", "evidence": {"url": "https://example.invalid/fixture/FX-NSA-W/2023-01-14", "sha256": "03afba33fd4193ef0f5ee4089ed89423d1057e469169a9aa41d75f3fa4989016", "fetched_at": "2023-01-20T14:00:00Z"}},
