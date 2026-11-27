@@ -1193,6 +1193,7 @@ async function main() {
       rebuildMinimap();
       describeCanvas();
       requestDraw();
+      events.emit("lens", lens);
     }
   }
   Object.assign(app, {
