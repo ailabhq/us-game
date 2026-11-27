@@ -329,7 +329,7 @@ A Lock is every Question that shares one `lock_at`. Its name is `lock_at` as `YY
 	curl -s "$base/cdn-cgi/handler/scheduled?cron=*/5+4-6+*+*+1&time=$(( $(date -u -j -f %Y-%m-%dT%H:%M:%SZ 2026-12-07T05:05:00Z +%s) * 1000 ))&format=json"
 	```
 
-	The answer is `{"outcome":"ok","noRetry":false}`. `wrangler dev --test-scheduled` also opens `/__scheduled?cron=…`, which runs at the real clock and ignores `time`. A run takes the dump's sha256, POSTs it to `/digest` on every calendar in parallel, checks that each answer parses as an OpenTimestamps timestamp, and needs at least two. It then stores the digest and the `.ots` file in `lock_stamps`. With fewer than two answers it stores nothing and the run fails, so the next run tries again. A run that finds no Lock to stamp sends no request.
+	The answer is `{"outcome":"ok","noRetry":false}`. `wrangler dev --test-scheduled` also opens `/__scheduled?cron=…`, which runs at the real clock and ignores `time`. A run takes the dump's sha256 and POSTs it to `/digest` on every calendar in parallel. It keeps an answer only when the reference `ots` client would accept it: a reply of at most 16 KiB, operation arguments and results of at most 4,096 bytes, and pending attestations whose URI has at most 1,000 bytes from the client's character set. It needs at least two such answers, then stores the digest and the `.ots` file in `lock_stamps`. With fewer it stores nothing and the run fails, so the next run tries again. A run that finds no Lock to stamp sends no request. The tests pin `OTS_CALENDARS` to the empty string, so a list in `worker/.dev.vars` never reaches them.
 
 	The calendars are `https://a.pool.opentimestamps.org`, `https://ots.btc.catallaxy.com`, `https://b.pool.opentimestamps.org` and `https://a.pool.eternitywall.com`. Set `OTS_CALENDARS` in `worker/.dev.vars` to a comma-separated list of origins to send the digest elsewhere, such as a stub server for a perf probe. A live lane POSTs only digests of its own test dumps.
 
@@ -339,7 +339,7 @@ A Lock is every Question that shares one `lock_at`. Its name is `lock_at` as `YY
 	curl -s -H 'X-Dev-Now: 2026-12-07T05:05:00.000Z' "$base/api/locks/20261207T0500Z/ots" -o dump.json.ots
 	```
 
-	`ots info dump.json.ots` from `pip install opentimestamps-client` in a throwaway venv prints the file's sha256, equal to the dump's, and one `PendingAttestation` per calendar that answered.
+	`ots info dump.json.ots` from `pip install opentimestamps-client` in a throwaway venv prints the file's sha256, equal to the dump's, and one `PendingAttestation` per calendar that answered. It names the calendar servers behind the pools, such as `alice.btc.calendar.opentimestamps.org` and `finney.calendar.eternitywall.com`, not the four origins above.
 
 The stamp writes `lock_stamps`.
 
