@@ -287,6 +287,17 @@ class GovernorTest(unittest.TestCase):
         governors = build([turn], people("ada"), Sanctions(), states).table["governors"]
         self.assertEqual(list(governors), [metro["states"][0]])
 
+    def test_every_source_places_a_metro_in_its_principal_citys_state(self):
+        cities = {c["id"]: c for c in json.loads(
+            (Path(__file__).resolve().parents[2] / "web" / "data" / "cities.json").read_text())}
+        spanning = set()
+        for s in sources.SERIES.values():
+            self.assertRegex(s.place.state or "", "^[A-Z]{2}$", s.id)
+            if s.place.kind in ("metro", "micro") and s.place.id in cities and len(cities[s.place.id]["states"]) > 1:
+                self.assertEqual(s.place.state, cities[s.place.id]["states"][0], s.id)
+                spanning.add(s.source)
+        self.assertEqual(spanning, {"eia", "bls_laus", "census_permits"})
+
 
 class GoldenAgeTest(unittest.TestCase):
     def turns(self, spec, qids=("Q1",), pending=()):
