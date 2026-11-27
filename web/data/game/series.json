@@ -1,0 +1,306 @@
+{
+ "EIA-BOSTON": {
+  "id": "EIA-BOSTON",
+  "source": "eia",
+  "place": {
+   "kind": "metro",
+   "id": "14460",
+   "name": "Boston",
+   "state": "MA"
+  },
+  "unit": "dollars per gallon",
+  "decimals": 3,
+  "adjustment": "NSA",
+  "cadence": "weekly",
+  "population": 5034221,
+  "week_ends": "Monday"
+ },
+ "EIA-CA": {
+  "id": "EIA-CA",
+  "source": "eia",
+  "place": {
+   "kind": "state",
+   "id": "06",
+   "name": "California",
+   "state": "CA"
+  },
+  "unit": "dollars per gallon",
+  "decimals": 3,
+  "adjustment": "NSA",
+  "cadence": "weekly",
+  "population": 39355309,
+  "week_ends": "Monday"
+ },
+ "EIA-CHICAGO": {
+  "id": "EIA-CHICAGO",
+  "source": "eia",
+  "place": {
+   "kind": "metro",
+   "id": "16980",
+   "name": "Chicago",
+   "state": "IL"
+  },
+  "unit": "dollars per gallon",
+  "decimals": 3,
+  "adjustment": "NSA",
+  "cadence": "weekly",
+  "population": 9433437,
+  "week_ends": "Monday"
+ },
+ "EIA-CLEVELAND": {
+  "id": "EIA-CLEVELAND",
+  "source": "eia",
+  "place": {
+   "kind": "metro",
+   "id": "17410",
+   "name": "Cleveland",
+   "state": "OH"
+  },
+  "unit": "dollars per gallon",
+  "decimals": 3,
+  "adjustment": "NSA",
+  "cadence": "weekly",
+  "population": 2165775,
+  "week_ends": "Monday"
+ },
+ "EIA-CO": {
+  "id": "EIA-CO",
+  "source": "eia",
+  "place": {
+   "kind": "state",
+   "id": "08",
+   "name": "Colorado",
+   "state": "CO"
+  },
+  "unit": "dollars per gallon",
+  "decimals": 3,
+  "adjustment": "NSA",
+  "cadence": "weekly",
+  "population": 6012561,
+  "week_ends": "Monday"
+ },
+ "EIA-DENVER": {
+  "id": "EIA-DENVER",
+  "source": "eia",
+  "place": {
+   "kind": "metro",
+   "id": "19740",
+   "name": "Denver",
+   "state": "CO"
+  },
+  "unit": "dollars per gallon",
+  "decimals": 3,
+  "adjustment": "NSA",
+  "cadence": "weekly",
+  "population": 3092665,
+  "week_ends": "Monday"
+ },
+ "EIA-FL": {
+  "id": "EIA-FL",
+  "source": "eia",
+  "place": {
+   "kind": "state",
+   "id": "12",
+   "name": "Florida",
+   "state": "FL"
+  },
+  "unit": "dollars per gallon",
+  "decimals": 3,
+  "adjustment": "NSA",
+  "cadence": "weekly",
+  "population": 23462518,
+  "week_ends": "Monday"
+ },
+ "EIA-HOUSTON": {
+  "id": "EIA-HOUSTON",
+  "source": "eia",
+  "place": {
+   "kind": "metro",
+   "id": "26420",
+   "name": "Houston",
+   "state": "TX"
+  },
+  "unit": "dollars per gallon",
+  "decimals": 3,
+  "adjustment": "NSA",
+  "cadence": "weekly",
+  "population": 7904627,
+  "week_ends": "Monday"
+ },
+ "EIA-LOS-ANGELES": {
+  "id": "EIA-LOS-ANGELES",
+  "source": "eia",
+  "place": {
+   "kind": "metro",
+   "id": "31080",
+   "name": "Los Angeles",
+   "state": "CA"
+  },
+  "unit": "dollars per gallon",
+  "decimals": 3,
+  "adjustment": "NSA",
+  "cadence": "weekly",
+  "population": 12844441,
+  "week_ends": "Monday"
+ },
+ "EIA-MA": {
+  "id": "EIA-MA",
+  "source": "eia",
+  "place": {
+   "kind": "state",
+   "id": "25",
+   "name": "Massachusetts",
+   "state": "MA"
+  },
+  "unit": "dollars per gallon",
+  "decimals": 3,
+  "adjustment": "NSA",
+  "cadence": "weekly",
+  "population": 7154084,
+  "week_ends": "Monday"
+ },
+ "EIA-MIAMI": {
+  "id": "EIA-MIAMI",
+  "source": "eia",
+  "place": {
+   "kind": "metro",
+   "id": "33100",
+   "name": "Miami",
+   "state": "FL"
+  },
+  "unit": "dollars per gallon",
+  "decimals": 3,
+  "adjustment": "NSA",
+  "cadence": "weekly",
+  "population": 6391072,
+  "week_ends": "Monday"
+ },
+ "EIA-MN": {
+  "id": "EIA-MN",
+  "source": "eia",
+  "place": {
+   "kind": "state",
+   "id": "27",
+   "name": "Minnesota",
+   "state": "MN"
+  },
+  "unit": "dollars per gallon",
+  "decimals": 3,
+  "adjustment": "NSA",
+  "cadence": "weekly",
+  "population": 5830405,
+  "week_ends": "Monday"
+ },
+ "EIA-NEW-YORK-CITY": {
+  "id": "EIA-NEW-YORK-CITY",
+  "source": "eia",
+  "place": {
+   "kind": "metro",
+   "id": "35620",
+   "name": "New York",
+   "state": "NY"
+  },
+  "unit": "dollars per gallon",
+  "decimals": 3,
+  "adjustment": "NSA",
+  "cadence": "weekly",
+  "population": 20112448,
+  "week_ends": "Monday"
+ },
+ "EIA-NY": {
+  "id": "EIA-NY",
+  "source": "eia",
+  "place": {
+   "kind": "state",
+   "id": "36",
+   "name": "New York",
+   "state": "NY"
+  },
+  "unit": "dollars per gallon",
+  "decimals": 3,
+  "adjustment": "NSA",
+  "cadence": "weekly",
+  "population": 20002427,
+  "week_ends": "Monday"
+ },
+ "EIA-OH": {
+  "id": "EIA-OH",
+  "source": "eia",
+  "place": {
+   "kind": "state",
+   "id": "39",
+   "name": "Ohio",
+   "state": "OH"
+  },
+  "unit": "dollars per gallon",
+  "decimals": 3,
+  "adjustment": "NSA",
+  "cadence": "weekly",
+  "population": 11900510,
+  "week_ends": "Monday"
+ },
+ "EIA-SAN-FRANCISCO": {
+  "id": "EIA-SAN-FRANCISCO",
+  "source": "eia",
+  "place": {
+   "kind": "metro",
+   "id": "41860",
+   "name": "San Francisco",
+   "state": "CA"
+  },
+  "unit": "dollars per gallon",
+  "decimals": 3,
+  "adjustment": "NSA",
+  "cadence": "weekly",
+  "population": 4630041,
+  "week_ends": "Monday"
+ },
+ "EIA-SEATTLE": {
+  "id": "EIA-SEATTLE",
+  "source": "eia",
+  "place": {
+   "kind": "metro",
+   "id": "42660",
+   "name": "Seattle",
+   "state": "WA"
+  },
+  "unit": "dollars per gallon",
+  "decimals": 3,
+  "adjustment": "NSA",
+  "cadence": "weekly",
+  "population": 4161883,
+  "week_ends": "Monday"
+ },
+ "EIA-TX": {
+  "id": "EIA-TX",
+  "source": "eia",
+  "place": {
+   "kind": "state",
+   "id": "48",
+   "name": "Texas",
+   "state": "TX"
+  },
+  "unit": "dollars per gallon",
+  "decimals": 3,
+  "adjustment": "NSA",
+  "cadence": "weekly",
+  "population": 31709821,
+  "week_ends": "Monday"
+ },
+ "EIA-WA": {
+  "id": "EIA-WA",
+  "source": "eia",
+  "place": {
+   "kind": "state",
+   "id": "53",
+   "name": "Washington",
+   "state": "WA"
+  },
+  "unit": "dollars per gallon",
+  "decimals": 3,
+  "adjustment": "NSA",
+  "cadence": "weekly",
+  "population": 8001020,
+  "week_ends": "Monday"
+ }
+}

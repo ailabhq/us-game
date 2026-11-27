@@ -1,0 +1,351 @@
+"""Turns: open one, refresh its packet while it is open, and write its Baselines at Lock.
+
+A Turn is an ET ISO week (#7 point 1). Turn N holds, per Series, the period whose first scheduled
+Release falls in its week (#24 item 2). It opens at Turn N-1's Lock: `turn_id(now)` names the
+Turn whose week contains `now`, which has already locked, so the open Turn is the one after it.
+
+Files under the data folder, default web/data/game:
+  turns/<turn>/packet.json     the Turn packet (#8 point 6, #24 item 3)
+  turns/<turn>/baselines.json  Naive and Spread as of lock_at (#24 item 3)
+  current.json                 {"open", "previous"} (#24 item 11)
+  series.json                  every Series' metadata and population, which the draw reads
+  featured/<turn>.json         {"featured": [<series id>, ...]}, the operator's swaps (#24 item 9)
+  postponements.json           [{"release", "at", "announced_at"}, ...] (#24 item 10)
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from types import ModuleType
+
+from . import baselines as bl
+from . import draw
+from .clock import lock_at, turn_id
+from .ledger import Ledger, _series_json, path_for
+from .model import Month, Period, Print, Release, Series
+from .raw import Get
+
+DATA_DIR = Path(__file__).resolve().parents[1] / "web" / "data" / "game"
+
+
+class Refused(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Postponement:
+    release: str
+    at: datetime
+    announced_at: datetime
+
+
+@dataclass(frozen=True)
+class Inputs:
+    data: Path
+    ledger: Path
+    sources: Mapping[str, ModuleType]
+
+    @property
+    def series(self) -> dict[str, Series]:
+        return {s.id: s for mod in self.sources.values() for s in mod.SERIES}
+
+
+def next_turn(turn: str) -> str:
+    return turn_id(lock_at(turn) + timedelta(days=7))
+
+
+def previous_turn(turn: str) -> str:
+    return turn_id(lock_at(turn) - timedelta(days=1))
+
+
+def instant(t: datetime) -> str:
+    """ISO 8601 UTC with milliseconds. The Worker compares these as text, so every one has this form."""
+    t = t.astimezone(UTC)
+    return f"{t:%Y-%m-%dT%H:%M:%S}.{t.microsecond // 1000:03d}Z"
+
+
+def calendar(schedules: Iterable[Iterable[Release]], postponed: Mapping[str, Postponement]) -> list[Release]:
+    """Every source's Releases as one calendar. Sources that share a Release (BLS's state release
+    carries state LAUS and CES) list it under one id, whose Series merge."""
+    merged: dict[str, Release] = {}
+    for releases in schedules:
+        for r in releases:
+            seen = merged.get(r.id)
+            if seen is None:
+                merged[r.id] = r
+            elif (seen.at, seen.period) != (r.at, r.period):
+                raise ValueError(f"Release {r.id} is listed at two times or for two periods")
+            else:
+                merged[r.id] = replace(seen, series=tuple(sorted(set(seen.series) | set(r.series))))
+    return sorted(
+        (replace(r, at=postponed[r.id].at) if r.id in postponed else r for r in merged.values()),
+        key=lambda r: (r.at, r.id),
+    )
+
+
+def open(turn: str, now: datetime, inputs: Inputs, get: Callable[[str], Get]) -> tuple[dict, bool]:
+    """Draws Turn `turn`'s slate and writes its packet, current.json and series.json. `get(source)`
+    is the page getter for that source's schedule. A Turn already open keeps its packet. Returns
+    the packet and whether this call drew it."""
+    path = inputs.data / "turns" / turn / "packet.json"
+    drawn = not path.exists()
+    if drawn:
+        postponed = _postponements(inputs.data)
+        releases = calendar((mod.schedule(now, get(name)) for name, mod in inputs.sources.items()), postponed)
+        packet = _draw_packet(turn, now, releases, inputs, _featured(inputs.data, turn), postponed)
+        _write(path, packet)
+    else:
+        packet = _read(path)
+    _write(inputs.data / "current.json", {"open": turn, "previous": previous_turn(turn)})
+    _write(inputs.data / "series.json", {sid: _series_json(s) for sid, s in sorted(inputs.series.items())})
+    return packet, drawn
+
+
+def _draw_packet(
+    turn: str, now: datetime, releases: list[Release], inputs: Inputs, featured: list[str],
+    postponed: Mapping[str, Postponement],
+) -> dict:
+    series = inputs.series
+    ledgers = _Ledgers(inputs.ledger)
+    held = _held(turn, inputs.data, postponed)
+    carried = {rid: h for rid, h in held.items() if _moved_to(rid, h[0], postponed) == turn}
+    pools = []
+    for r in releases:
+        if turn_id(r.at) != turn or r.id in held:
+            continue
+        eligible = []
+        for sid in r.series:
+            try:
+                _ask(series[sid], ledgers.get(sid), r.period, now)
+            except bl.Ineligible:
+                continue
+            eligible.append(series[sid])
+        pools.append(draw.Pool(r, tuple(eligible)))
+    try:
+        slate = draw.draw(turn, pools, featured)
+    except draw.Refused as exc:
+        raise Refused(str(exc)) from exc
+    questions = [
+        _question(p.series, p.release.period, _release_json(p.release), ledgers.get(p.series.id), now)
+        for p in slate.picks
+    ]
+    for release_id, (holder, kept) in carried.items():
+        moved = {"id": release_id, "at": instant(postponed[release_id].at)}
+        for q in kept:
+            s = series[q["series"]["id"]]
+            try:
+                built = _question(s, s.cadence.period(q["period"]), moved, ledgers.get(s.id), now, q["scale"])
+            except bl.Ineligible as exc:
+                raise Refused(f"{q['id']}, carried from {holder}: {exc}") from exc
+            questions.append({**built, "carried_from": q.get("carried_from", holder)})
+    return {
+        "turn": turn,
+        "lock_at": instant(lock_at(turn)),
+        "as_of": instant(now),
+        "seed": slate.seed,
+        "featured": [{"series": s.featured, "replaces": s.replaces} for s in slate.swaps],
+        "releases": [
+            {**_release_json(p.release), "period": str(p.release.period), "questions": n,
+             "eligible": sorted(s.id for s in p.eligible)}
+            for p, n in zip(slate.pools, slate.quotas)
+        ],
+        "questions": sorted(questions, key=lambda q: (q["release"]["at"], q["id"])),
+    }
+
+
+def refresh(turn: str, now: datetime, inputs: Inputs) -> bool:
+    """Rebuilds the open packet's history, provisional Naive and Spread from the ledger as of
+    `now`, and marks Questions whose Release moved out of the Turn. `scale` never changes. Returns
+    whether the packet changed; `as_of` moves only then."""
+    if now >= lock_at(turn):
+        raise Refused(f"{turn} locked at {instant(lock_at(turn))}; its packet no longer changes")
+    path, packet = _packet(inputs.data, turn)
+    postponed = _postponements(inputs.data)
+    series, ledgers = inputs.series, _Ledgers(inputs.ledger)
+    questions = []
+    for q in packet["questions"]:
+        s = series[q["series"]["id"]]
+        try:
+            built = _question(s, s.cadence.period(q["period"]), q["release"], ledgers.get(s.id), now, q["scale"])
+        except bl.Ineligible as exc:
+            raise Refused(f"{q['id']}: {exc}") from exc
+        if "carried_from" in q:
+            built["carried_from"] = q["carried_from"]
+        if moved := _moved_to(q["release"]["id"], turn, postponed):
+            built["moved_to"] = moved
+        questions.append(built)
+    if questions == packet["questions"]:
+        return False
+    _write(path, {**packet, "as_of": instant(now), "questions": questions})
+    return True
+
+
+def baselines(turn: str, inputs: Inputs) -> dict:
+    """Writes turns/<turn>/baselines.json: Naive and Spread for every Question that closes with
+    this Turn, rebuilt from the ledger as of lock_at."""
+    _, packet = _packet(inputs.data, turn)
+    postponed = _postponements(inputs.data)
+    locked = lock_at(turn)
+    series, ledgers = inputs.series, _Ledgers(inputs.ledger)
+    out = []
+    for q in packet["questions"]:
+        if _moved_to(q["release"]["id"], turn, postponed):
+            continue
+        s = series[q["series"]["id"]]
+        target = s.cadence.period(q["period"])
+        led = ledgers.get(s.id)
+        try:
+            b = bl.baselines(s, led.as_of(locked) if led else [], target)
+        except bl.Ineligible as exc:
+            raise Refused(f"{q['id']}: no Baselines at lock: {exc}") from exc
+        out.append({"id": q["id"], **_baselines_json(b, s.decimals), "scale": q["scale"]})
+    doc = {"turn": turn, "lock_at": instant(locked), "questions": out}
+    _write(inputs.data / "turns" / turn / "baselines.json", doc)
+    return doc
+
+
+def _packet(data: Path, turn: str) -> tuple[Path, dict]:
+    path = data / "turns" / turn / "packet.json"
+    if not path.exists():
+        raise Refused(f"{turn} has no packet; run turn open first")
+    return path, _read(path)
+
+
+def _postponements(data: Path) -> dict[str, Postponement]:
+    path = data / "postponements.json"
+    if not path.exists():
+        return {}
+    found = {}
+    for d in _read(path):
+        p = Postponement(d["release"], _instant(d["at"]), _instant(d["announced_at"]))
+        if p.release in found:
+            raise ValueError(f"{path}: Release {p.release} is postponed twice; keep its latest date only")
+        found[p.release] = p
+    return found
+
+
+def _featured(data: Path, turn: str) -> list[str]:
+    path = data / "featured" / f"{turn}.json"
+    return list(_read(path)["featured"]) if path.exists() else []
+
+
+def _ask(s: Series, led: Ledger | None, target: Period, now: datetime) -> tuple[list[Print], bl.Baselines]:
+    prints = led.as_of(now) if led else []
+    if any(p.period >= target for p in prints):
+        raise bl.Ineligible(f"{target} is already printed")
+    return prints, bl.baselines(s, prints, target)
+
+
+def _question(s: Series, target: Period, release: dict, led: Ledger | None, now: datetime,
+              scale: float | None = None) -> dict:
+    prints, b = _ask(s, led, target, now)
+    return {
+        "id": f"{s.id}/{target}",
+        "series": _series_json(s),
+        "period": str(target),
+        "release": release,
+        "scale": b.scale if scale is None else scale,
+        **_baselines_json(b, s.decimals),
+        "history": _history(prints, target, s.decimals),
+    }
+
+
+def _history(prints: list[Print], target: Period, decimals: int) -> list[dict]:
+    """The Prints from 3 years before the target on, reaching back further until 36 hold a value."""
+    start = next((i for i, p in enumerate(prints) if p.period >= target.back(bl.YEARS_BACK)), len(prints))
+    valued = [i for i, p in enumerate(prints) if p.value is not None]
+    if len(valued) >= bl.WINDOW:
+        start = min(start, valued[-bl.WINDOW])
+    return [
+        {"period": str(p.period), "value": _number(p.value, decimals)} if p.value is not None
+        else {"period": str(p.period), "void": p.void}
+        for p in prints[start:]
+    ]
+
+
+def _number(x: float, decimals: int) -> float | int:
+    return int(x) if decimals == 0 and x == int(x) else x
+
+
+def _baselines_json(b: bl.Baselines, decimals: int) -> dict:
+    """Naive with period L and where its seasonal change comes from (#14 point 6), and Spread.
+    Compare `years_back`, not `seasonal_year`, to 1: a week ending 30 or 31 December takes its
+    year-ago stretch from the same calendar year. Spread's percentiles fall halfway between two
+    misses, so `decimals + 1` places hold them exactly."""
+    n, target = b.naive, b.target
+    years_back = None
+    if n.stretch is not None:
+        end = n.stretch[1]
+        years_back = target.year - end.year if isinstance(target, Month) else (target.ending - end.ending).days // 364
+    naive = {"value": _number(n.value, decimals), "period": str(n.period), "seasonal_year": n.seasonal_year,
+             "years_back": years_back}
+    spread = {k: round(getattr(b.spread, k), decimals + 1) for k in ("low", "median", "high")}
+    return {"naive": naive, "spread": spread}
+
+
+def _release_json(r: Release) -> dict:
+    return {"id": r.id, "at": instant(r.at)}
+
+
+def _moved_to(release_id: str, holder: str, postponed: Mapping[str, Postponement]) -> str | None:
+    """The Turn a Release moved to, when its postponement was announced before `holder` locked
+    and its new date falls outside `holder`'s week. A delay announced after Lock leaves it (#7)."""
+    p = postponed.get(release_id)
+    if p is None or p.announced_at >= lock_at(holder):
+        return None
+    moved = turn_id(p.at)
+    return moved if moved != holder else None
+
+
+def _held(turn: str, data: Path, postponed: Mapping[str, Postponement]) -> dict[str, tuple[str, list[dict]]]:
+    """Questions an earlier packet already holds for a Release postponed into `turn`, by Release
+    id, with the Turn whose packet held them last. Only a postponed Release can reach a later
+    week. It is never drawn again: its Questions carry over, or stay locked in their Turn."""
+    out = {}
+    packets = sorted((p for p in (data / "turns").glob("*/packet.json") if p.parent.name < turn), reverse=True)
+    for release_id, p in postponed.items():
+        if turn_id(p.at) != turn:
+            continue
+        for path in packets:
+            if questions := [q for q in _read(path)["questions"] if q["release"]["id"] == release_id]:
+                out[release_id] = (path.parent.name, questions)
+                break
+    return out
+
+
+class _Ledgers:
+    def __init__(self, directory: Path) -> None:
+        self.directory = directory
+        self.loaded: dict[str, Ledger | None] = {}
+
+    def get(self, series_id: str) -> Ledger | None:
+        if series_id not in self.loaded:
+            path = path_for(self.directory, series_id)
+            self.loaded[series_id] = Ledger.load(path) if path.exists() else None
+        return self.loaded[series_id]
+
+
+def _instant(text: str) -> datetime:
+    t = datetime.fromisoformat(text)
+    if t.tzinfo is None:
+        raise ValueError(f"instant {text!r} needs a time zone")
+    return t
+
+
+def _read(path: Path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _write(path: Path, doc) -> None:
+    text = json.dumps(doc, indent=1, ensure_ascii=False) + "\n"
+    if path.exists() and path.read_text(encoding="utf-8") == text:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)

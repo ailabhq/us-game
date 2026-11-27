@@ -15,11 +15,18 @@
       Record the source's first-Print history.
   schedule <source> [--now ISO] [--offline] [--raw DIR]
       The source's next 5 Releases at or after --now.
+  turn open [--now ISO] [--ledger DIR] [--data DIR] [--offline] [--raw DIR]
+      Open the Turn after the one whose week holds --now: draw its slate, write its packet,
+      current.json and series.json. A Turn already open keeps its packet.
+  turn refresh [--now ISO] [--ledger DIR] [--data DIR]
+      Rebuild the open packet's history, provisional Naive and Spread. scale never changes.
+  turn baselines [--now ISO] [--ledger DIR] [--data DIR]
+      Write Naive and Spread as of lock_at for the Turn whose week holds --now, which has locked.
 
---ledger defaults to web/data/game/series. --now is an ISO instant with a time zone, such as
-2026-12-07T05:00Z, and defaults to the current time. A live run saves every page it downloads
-under --raw, default data/raw/game/<source>. --offline makes no request and reads the pages
-saved under --raw instead, default tests/fixtures/game/raw/<source>.
+--ledger defaults to web/data/game/series and --data to web/data/game. --now is an ISO instant
+with a time zone, such as 2026-12-07T05:00Z, and defaults to the current time. A live run saves
+every page it downloads under --raw, default data/raw/game/<source>. --offline makes no request
+and reads the pages saved under --raw instead, default tests/fixtures/game/raw/<source>.
 """
 
 from __future__ import annotations
@@ -34,7 +41,7 @@ from http.client import HTTPException
 from pathlib import Path
 from types import ModuleType
 
-from . import ledger, raw
+from . import ledger, raw, turns
 from .baselines import WINDOW, Baselines, Ineligible, baselines, printed
 from .clock import ET, lock_at, turn_id
 from .ledger import Conflict, Ledger
@@ -89,10 +96,14 @@ def _load(directory: Path, series_id: str) -> tuple[Path, Ledger]:
 
 
 def _next_question(led: Ledger, now: datetime) -> tuple[dict[Period, float], Baselines]:
+    """Eligibility reads the Series from the source registry, which a ledger header can lag."""
+    from . import sources
+
     prints = led.as_of(now)
     if not prints:
         raise Ineligible(f"0 of {WINDOW} printed periods with a Naive")
-    return printed(prints), baselines(led.series, prints, max(p.period for p in prints).next())
+    s = sources.SERIES.get(led.series.id, led.series)
+    return printed(prints), baselines(s, prints, max(p.period for p in prints).next())
 
 
 def cmd_baselines(args) -> int:
@@ -178,10 +189,10 @@ def _source(name: str) -> ModuleType:
     return sources.SOURCES[name]
 
 
-def _getter(args) -> raw.Get:
+def _getter(args, source: str) -> raw.Get:
     if args.offline:
-        return raw.offline((args.raw or OFFLINE_RAW_DIR) / args.source)
-    return raw.Live((args.raw or LIVE_RAW_DIR) / args.source)
+        return raw.offline((args.raw or OFFLINE_RAW_DIR) / source)
+    return raw.Live((args.raw or LIVE_RAW_DIR) / source)
 
 
 def _record_all(
@@ -228,7 +239,7 @@ def _seen_since_the_last_lock(p: Print, now: datetime) -> Print:
 def _collect(args, step: str) -> int:
     mod = _source(args.source)
     try:
-        prints = getattr(mod, step)(args.now, _getter(args))
+        prints = getattr(mod, step)(args.now, _getter(args, args.source))
         if step == "fetch_latest":
             prints = [_seen_since_the_last_lock(p, args.now) for p in prints]
         changed, new, candidates = _record_all(args.ledger, mod.SERIES, prints)
@@ -254,7 +265,7 @@ def cmd_backfill(args) -> int:
 def cmd_schedule(args) -> int:
     mod = _source(args.source)
     try:
-        releases = mod.schedule(args.now, _getter(args))
+        releases = mod.schedule(args.now, _getter(args, args.source))
     except (OSError, HTTPException, ValueError) as exc:
         sys.exit(f"{args.source} schedule: {exc}")
     upcoming = sorted((r for r in releases if r.at >= args.now), key=lambda r: r.at)[:UPCOMING]
@@ -265,6 +276,63 @@ def cmd_schedule(args) -> int:
     print(f"{args.source}: next Releases at or after {now}")
     for r in upcoming:
         print(f"{r.id}: {r.at.astimezone(ET):%a %d %b %Y %H:%M} ET ({ledger.instant_text(r.at)})")
+    return 0
+
+
+def _turn_inputs(args) -> turns.Inputs:
+    from . import sources
+
+    return turns.Inputs(args.data, args.ledger, sources.SOURCES)
+
+
+def _when(t: str) -> str:
+    return f"{datetime.fromisoformat(t).astimezone(ET):%a %d %b %Y %H:%M} ET"
+
+
+def cmd_turn_open(args) -> int:
+    turn = turns.next_turn(turn_id(args.now))
+    try:
+        packet, drawn = turns.open(turn, args.now, _turn_inputs(args), lambda source: _getter(args, source))
+    except (turns.Refused, OSError, HTTPException, ValueError) as exc:
+        sys.exit(f"turn open {turn}: {exc}")
+    if not drawn:
+        print(f"{turn}: already open as of {packet['as_of']}; the packet is kept")
+        return 0
+    print(f"{turn}: opened as of {packet['as_of']}, locks {packet['lock_at']} ({_when(packet['lock_at'])})")
+    print(f"seed: {packet['seed']}")
+    for r in packet["releases"]:
+        print(f"{r['id']} ({_when(r['at'])}), period {r['period']}: {r['questions']} of {len(r['eligible'])} eligible Series")
+    for f in packet["featured"]:
+        print(f"featured: {f['series']} replaces {f['replaces']}")
+    for q in packet["questions"]:
+        carried = f", carried from {q['carried_from']}" if "carried_from" in q else ""
+        print(f"  {q['id']}: naive {_fmt(q['naive']['value'])}, scale {_fmt(q['scale'])}{carried}")
+    print(f"{len(packet['questions'])} Questions; current.json: open {turn}, previous {turns.previous_turn(turn)}")
+    return 0
+
+
+def cmd_turn_refresh(args) -> int:
+    turn = turns.next_turn(turn_id(args.now))
+    try:
+        changed = turns.refresh(turn, args.now, _turn_inputs(args))
+    except (turns.Refused, OSError, ValueError) as exc:
+        sys.exit(f"turn refresh {turn}: {exc}")
+    print(f"{turn}: " + (f"packet rebuilt as of {turns.instant(args.now)}" if changed else "no new Print; packet unchanged"))
+    return 0
+
+
+def cmd_turn_baselines(args) -> int:
+    turn = turn_id(args.now)
+    try:
+        doc = turns.baselines(turn, _turn_inputs(args))
+    except (turns.Refused, OSError, ValueError) as exc:
+        sys.exit(f"turn baselines {turn}: {exc}")
+    print(f"{turn}: Baselines as of lock_at {doc['lock_at']}")
+    for q in doc["questions"]:
+        n, s = q["naive"], q["spread"]
+        season = f", seasonal year {n['seasonal_year']} ({n['years_back']} back)" if n["seasonal_year"] else ""
+        print(f"  {q['id']}: naive {_fmt(n['value'])} from period L {n['period']}{season}; "
+              f"spread {_fmt(s['low'])} to {_fmt(s['high'])}")
     return 0
 
 
@@ -320,6 +388,18 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--now", type=_instant, default=datetime.now(UTC), help="ISO instant, default now")
     with_pages(p)
     p.set_defaults(run=cmd_schedule)
+
+    p = sub.add_parser("turn", help="open a Turn, refresh its packet, write its Baselines")
+    turn_sub = p.add_subparsers(dest="turn_command", required=True)
+    for name, run, what in (("open", cmd_turn_open, "draw the next Turn's slate and write its packet"),
+                            ("refresh", cmd_turn_refresh, "rebuild the open packet from new Prints"),
+                            ("baselines", cmd_turn_baselines, "write Naive and Spread as of the passed Lock")):
+        p = turn_sub.add_parser(name, help=what)
+        with_clock(p)
+        p.add_argument("--data", type=Path, default=turns.DATA_DIR, help="game data directory, default web/data/game")
+        if name == "open":
+            with_pages(p)
+        p.set_defaults(run=run)
 
     args = parser.parse_args(argv)
     return args.run(args)

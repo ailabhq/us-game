@@ -91,7 +91,7 @@ The `game` package is the game's pipeline. It uses only the standard library and
 |---|---|
 | `python3 -m game baselines <series_id> --now <ISO> [--ledger <dir>]` | Prints Naive with its period L and seasonal year, Spread's low and high, and `scale` for the period after the latest Print seen at `--now`. Exits 1 with an `ineligible:` line when the Series can't be asked. |
 | `python3 -m game score --low <l> --median <m> --high <h> --print <y> --naive <n> --scale <s>` | Prints the Score, Naive's Score and the Points for one Forecast. `--print void` scores a Void Print, which earns 0 Points. |
-| `python3 -m game eligible [--source <name>] [--now <ISO>] [--ledger <dir>]` | Prints one line per Series in the ledger, eligible or the reason it isn't, then a count. |
+| `python3 -m game eligible [--source <name>] [--now <ISO>] [--ledger <dir>]` | Prints one line per Series in the ledger, eligible or the reason it isn't, then a count. A registered Series takes `discontinued` from its source module, not from its ledger header, which can lag. `baselines` and the `turn` commands read it the same way. |
 | `python3 -m game ledger record <series_id> <period> <value> [--now <ISO>] [--release <id>] [--ledger <dir>]` | Adds a first Print with `first_seen_at` set to `--now`. A different value for a recorded period exits 1 and leaves the file unchanged. The same value again changes nothing. |
 | `python3 -m game fetch <source> [--now <ISO>] [--ledger <dir>] [--offline] [--raw <dir>]` | Records the Prints on the source's latest pages and prints `<source>: <n> Series, <k> new Prints`. A Print the ledger already holds is not recorded again. A Print keeps its release time as `first_seen_at` only when no Lock, a Monday 00:00 ET, passed between that release and the fetch. Otherwise it is first seen at the fetch time. A late fetch then never changes what the ledger held at a passed Lock, so the Baselines frozen at that Lock still rebuild from the ledger (#24 item 3). |
 | `python3 -m game backfill <source> [--now <ISO>] [--ledger <dir>] [--offline] [--raw <dir>]` | Records the source's first-Print history at the agency's release times, with the same summary line. It builds the history before launch only. After launch, `fetch` fills a gap. |
@@ -181,6 +181,36 @@ EIA's no-value symbols, `NA`, `W`, `-` and `--`, become Void Prints whose reason
 ```sh
 cp -R tests/fixtures/game/ledger /tmp/<lane>-ledger
 ```
+
+### Turns
+
+A Turn is an ET ISO week, such as `2026-W50`, and locks at its Monday 00:00 ET. `game.clock.turn_id(t)` names the Turn whose week holds `t`. That Turn has already locked, so the open Turn is the one after it. At `--now 2026-11-30T05:00Z`, the Lock of 2026-W49, the open Turn is 2026-W50.
+
+| Command | What it does |
+|---|---|
+| `python3 -m game turn open [--now <ISO>] [--ledger <dir>] [--data <dir>] [--offline] [--raw <dir>]` | Reads every source's `schedule()` into one Release calendar and draws the open Turn's slate from the Releases due in its week. Writes `turns/<turn>/packet.json`, `current.json` and `series.json` under `--data`. Prints the seed, each Release with its share of the 10 Questions, and each Question's Naive and `scale`. A Turn that already has a packet keeps it and prints `<turn>: already open as of <as_of>; the packet is kept`. |
+| `python3 -m game turn refresh [--now <ISO>] [--ledger <dir>] [--data <dir>]` | Rebuilds the open packet's history, provisional Naive and Spread from the Prints seen at `--now`, and moves `as_of` to `--now`. `scale` never changes. With no new Print it prints `no new Print; packet unchanged` and writes nothing. It exits 1 at or after the Turn's Lock. |
+| `python3 -m game turn baselines [--now <ISO>] [--ledger <dir>] [--data <dir>]` | For the Turn whose week holds `--now`, which has locked, writes `turns/<turn>/baselines.json` with Naive, its period L, seasonal year and `years_back`, Spread and `scale` for each Question, rebuilt from the ledger as of `lock_at`. |
+
+`--data` defaults to `web/data/game`. A lane copies it and points `--data` at the copy, so the committed files stay as they are:
+
+```sh
+cp -R web/data/game /tmp/<lane>-game
+python3 -m game turn open --now 2026-11-30T05:00Z --offline --data /tmp/<lane>-game
+```
+
+`--ledger` still defaults to the committed ledger, which `turn` commands only read. To record a Print first, as for a refresh, copy `web/data/game/series` too and pass both folders. Running any `turn` command twice at the same `--now` changes no file. Every instant in a Turn file is UTC with milliseconds, such as `2026-12-07T05:00:00.000Z`, because the Worker compares these as text.
+
+A Question's id is `<series id>/<period>`, such as `EIA-CA/2026-12-07`. It asks the period that its Release first publishes. The packet holds `turn`, `lock_at`, `as_of`, `seed`, `featured`, `releases` and `questions`. Each Release lists its id, time, period, number of Questions and its eligible Series. Each Question holds the Series header, the period, its Release's id and time, `scale`, `naive`, `spread` and `history`. `history` lists the first Prints from 3 years before the period on, and at least 36 with a value. `naive.years_back` is 1 when the seasonal change comes from last year. Compare it, not `seasonal_year`, because a week ending 30 or 31 December takes its year-ago stretch from its own calendar year.
+
+The draw follows #24 items 7 and 8. A Series is eligible when the source registry does not mark it discontinued, the ledger has not printed the period, and it has Baselines for the period from the Prints seen at `--now`. A Series with population 0 is not on the map and is never drawn. With k Releases in the week, each gets `10 // k` Questions and the earliest ones get one more each until the slate holds 10. A Release with fewer eligible Series than its share passes the rest to the others, earliest first. With more than 5 Releases, the 5 whose ids have the highest `u` from the seed stay. Within a Release the highest keys win, where `key = u ** (1 / population)` and `u = int(sha256(seed + id)[:13], 16) / 16**13`. `web/data/game/series.json` holds each Series' population, so a script can rerun the draw from the packet's seed and its Releases' eligible lists.
+
+An operator file changes a Turn only when it is committed before the command runs:
+
+- `featured/<turn>.json` is `{"featured": [<series id>, ...]}`, at most 2. Each featured Series replaces the drawn Series with the lowest key in its own Release, and the packet's `featured` lists `{"series", "replaces"}`. A third entry, a Series that is not eligible this Turn, or one the draw already picked exits 1 and writes nothing.
+- `postponements.json` lists `{"release", "at", "announced_at"}`. The Release moves to `at` in the calendar. When it was announced before the Lock of the Turn whose packet holds the Release, its Questions leave that Turn. `turn refresh` marks them `moved_to`, and `turn baselines` skips them. The Turn whose week holds `at` carries them on top of its 10, with `carried_from`, the same `scale`, and Naive at its own Lock. A delay announced after the Lock leaves the Questions in their Turn.
+
+`tests/fixtures/game/turns/` holds operator files for 2026-W50 on the committed EIA ledger. `featured-two/2026-W50.json` swaps in EIA-TX and EIA-WA, which the draw does not pick. `featured-three/2026-W50.json` lists three. `postponements.json` moves `eia-2026-12-08` to Wednesday 16 December, announced on 3 December. Copy one into the `--data` copy before `turn open`.
 
 ### Run a command in tmux
 
