@@ -558,6 +558,44 @@ The order of a week on the local stack:
 4. `lock commit`, then `turn baselines`, then `turn open` for the next Turn.
 5. `prints poll` on each Release day. `--offline --raw <dir>` reads saved pages, where the page's `.meta.json` `fetched_at` is the fetch time. Then `players export`, so `settle` knows every retirement, then `settle`. `settle` runs after every poll, and `lock upgrade` runs hourly.
 
+The committed EIA pages end on 23 November 2026, so no Question of 2026-W50 has a Print in them. `python3 -m tests.game.make_raw <dir>` writes a copy in `<dir>/eia` whose latest week is 7 December 2026, Release Date 8 December, fetched at `2026-12-08T16:00Z`. Four of its weeks hold the values the committed ledger holds, and the added two are the last value plus 1% and 2%. Pass `<dir>` to `prints poll --offline --raw`.
+
+To run 2026-W50 from the repo on the local Worker, start the Worker on port `$port` with `OTS_CALENDARS` set in `worker/.dev.vars` to the two prefixes of the stub calendar below, and start the stub calendar on `$calport` with `--confirm-file "$work/confirm.flag"`, where `$work` is the folder the script below sets. Then run these in order. They copy the committed data, so no tracked file changes:
+
+```sh
+work=/tmp/<lane> port=8801 calport=9511
+data=$work/game ledger=$work/game/series raw=$work/raw base=http://127.0.0.1:$port jar=$work/cookies.txt
+mkdir -p "$work" && cp -R web/data/game "$data"
+export WORKER_ORIGIN=$base OPS_TOKEN=dev-ops-token GAME_ALLOW_LOOPBACK_CALENDARS=1
+
+python3 -m game turn open --now 2026-11-30T05:00Z --offline --data "$data" --ledger "$ledger"
+python3 -m game questions sync --now 2026-11-30T05:00Z --data "$data"
+
+curl -s -c "$jar" -o /dev/null "$base/auth/dev?github_id=7&created_at=2020-01-01T00:00:00Z"
+curl -s -b "$jar" -X POST -H 'Content-Type: application/json' -H "Origin: $base" -d '{"display_name":"Ada"}' "$base/api/players"
+token=$(curl -s -b "$jar" -X POST -H 'Content-Type: application/json' -H "Origin: $base" -d '{"name":"Bot","attested":true}' "$base/api/agents" | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')
+python3 -c 'import json,sys; [print(q["id"], q["naive"]["value"], q["scale"]) for q in json.load(open(sys.argv[1]))["questions"]]' "$data/turns/2026-W50/packet.json" |
+while read -r q naive scale; do
+	body=$(python3 -c 'import json,sys; n, s = float(sys.argv[1]), float(sys.argv[2]); print(json.dumps({"low": n - s, "median": n, "high": n + s, "model": "naive-band"}))' "$naive" "$scale")
+	curl -s -X PUT -H "Authorization: Bearer $token" -H 'X-Dev-Now: 2026-12-02T12:00:00.000Z' -H 'Content-Type: application/json' -d "$body" "$base/api/forecasts/$q"; echo
+done
+
+curl -s "$base/cdn-cgi/handler/scheduled?cron=*/5+4-6+*+*+1&time=$(( $(date -u -j -f %Y-%m-%dT%H:%M:%SZ 2026-12-07T05:05:00Z +%s) * 1000 ))&format=json"
+python3 -m game lock commit --now 2026-12-07T05:05Z --data "$data"
+python3 -m game turn baselines --now 2026-12-07T05:05Z --offline --data "$data" --ledger "$ledger"
+python3 -m game turn open --now 2026-12-07T05:05Z --offline --data "$data" --ledger "$ledger"
+python3 -m game questions sync --now 2026-12-07T05:05Z --data "$data"
+
+python3 -m tests.game.make_raw "$raw"
+python3 -m game prints poll --now 2026-12-09T05:00Z --offline --raw "$raw" --data "$data" --ledger "$ledger"
+python3 -m game players export --data "$data"
+python3 -m game settle --now 2026-12-09T05:00Z --data "$data" --ledger "$ledger"
+touch "$work/confirm.flag"
+python3 -m game lock upgrade --data "$data"
+```
+
+`settle` then prints `2026-W50: 10 settled, 0 Void, 0 pending; 1 Players; scores.json written`, the Agent scores against Naive, and `turns/2026-W50/dump-20261207T0500Z.json.ots` holds a Bitcoin attestation. Every command writes under `$work`, and `git status` of the checkout stays clean. `date -u -j -f` is the BSD form. On Linux, use `date -u -d 2026-12-07T05:05:00Z +%s`.
+
 Evidence a Print leaves, under `turns/<turn>/prints/`: `<series>-<period>.json` holds `question`, `release`, `url`, `fetched_at`, `sha256`, `fetched_sha256` and `value`, or `void` with the agency's reason. `<sha256>.gz` is the page, gzipped with a zero timestamp so the same page always gives the same bytes. EIA's CDN puts the requesting machine's IP into its pages as `clientip`, so the command empties that value before it writes the page, whether the page spells it `clientip` or `client_ip`, as a script variable, a JSON member, escaped JSON, or HTML-entity-escaped as `clientip&quot;:&quot;…&quot;`. `sha256` names the committed page, which can differ from `fetched_sha256`, the one the ledger's evidence cites for the page as fetched. A page that still carries an IP after stripping is refused. A snapshot is final. An agency correction goes in `errata.json`.
 
 `scores.json` holds `turn`, `lock_at`, `questions` and `players`. A Question lists `id`, `series`, `period`, `scale`, `status` (`settled`, `void` or `pending`), `print` when settled, `void` with its reason when Void, `errata` with the notice when `errata.json` re-settled it, and `naive` and `spread`. `naive` is `{"value", "score", "points"}` with `points` 0, and `spread` is `{"low", "median", "high", "score", "points"}`. Both are rebuilt from the ledger as of the Lock and refused when `baselines.json` differs, because a monthly NSA Series' backtest reads about 48 months and the packet's 36 cannot rebuild it. A Player lists `n`, `points`, `forecasts` by Question as `{"low", "median", "high", "score", "points"}`, and `skips`, the Question ids it did not forecast. `score` and `points` come from `game.scoring`, and a Void entry has a null `score` and 0 `points`. `n` counts settled Forecasts and skips and never a Void or pending Question.
