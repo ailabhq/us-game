@@ -119,9 +119,10 @@ def due(week: date, moved: dict[date, datetime] | None = None) -> datetime:
 def first_seen(week: date) -> datetime:
     """The first release that posts the week's page 8, the next release after its own.
 
-    ar539.csv can carry a week on its due day, but it has lagged by up to 4 weeks (2016-17 and
-    July 2026 Wayback copies), and DOL's due-day release shows the advance figure, which differs
-    from the 539 figure. The release that posts page 8 is the first document known to show it.
+    ar539.csv sometimes carried a week before then, even on the evening of its own release, but
+    Wayback copies from 2016-17 and July 2026 lack up to 3 weeks whose due time had passed, and
+    DOL's due-day release shows the advance figure, which differs from the 539 figure. The release
+    that posts page 8 is the first document that reliably shows the 539 figure.
     """
     posting = week + timedelta(weeks=1)
     while posting + timedelta(days=5) in CANCELLED:
