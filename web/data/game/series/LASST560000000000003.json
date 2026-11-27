@@ -292,7 +292,7 @@
   {"period": "2013-03", "value": 4.9, "release": "bls-state-2013-03", "first_seen_at": "2013-04-19T14:00:00Z", "evidence": "55b0e6fac07608534909b68c3e74cb6da5c171b82ca400d73c2f3f0e2d9baabe"},
   {"period": "2013-04", "value": 4.8, "release": "bls-state-2013-04", "first_seen_at": "2013-05-17T14:00:00Z", "evidence": "055430c773c2fca7ac1b3312f07f426531e95f47c576779bde3a48383f79512d"},
   {"period": "2013-05", "value": 4.6, "release": "bls-state-2013-05", "first_seen_at": "2013-06-21T14:00:00Z", "evidence": "36b2117881c55f54cd54abb1287ad36f0bf0ed33e5a853629465fbb9724f6463"},
-  {"period": "2013-06", "value": 4.6, "release": "bls-state-2013-06", "first_seen_at": "2013-07-18T14:00:00Z", "evidence": "55cb7605a7ed6b63531af8e8afadc206c94e18af4ce126e632b53c6316b324f2"},
+  {"period": "2013-06", "value": 4.6, "release": "bls-state-2013-06", "first_seen_at": "2013-07-18T19:00:00Z", "evidence": "55cb7605a7ed6b63531af8e8afadc206c94e18af4ce126e632b53c6316b324f2"},
   {"period": "2013-07", "value": 4.6, "release": "bls-state-2013-07", "first_seen_at": "2013-08-19T14:00:00Z", "evidence": "e3aa6dff071d01546da60e3ef12b3ff01c42c56d943f3efb1cc83d1a48cf9931"},
   {"period": "2013-08", "value": 4.6, "release": "bls-state-2013-08", "first_seen_at": "2013-09-20T14:00:00Z", "evidence": "5de50d5e6dcf7a25648fa794ff3ec274f5f80ec64d3e2ade08672600219f5218"},
   {"period": "2013-09", "value": 4.5, "release": "bls-state-2013-10", "first_seen_at": "2013-11-22T15:00:00Z", "evidence": "2b91c7ecee492e7ecb9ddd3419581e5397d281b52812eaffa1f5fa2e53ed4a00"},
