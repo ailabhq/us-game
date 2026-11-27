@@ -406,7 +406,8 @@ def _read(path: Path):
 
 
 def _write(path: Path, doc) -> None:
-    text = json.dumps(doc, indent=1, ensure_ascii=False) + "\n"
+    """Compact JSON, because the browser and every Agent download the packet."""
+    text = json.dumps(doc, separators=(",", ":"), ensure_ascii=False) + "\n"
     if path.exists() and path.read_text(encoding="utf-8") == text:
         return
     path.parent.mkdir(parents=True, exist_ok=True)
