@@ -168,10 +168,13 @@ def _draw_packet(
         moved = {"id": release_id, "at": instant(postponed[release_id].at)}
         for q in kept:
             s = series[q["series"]["id"]]
-            try:
-                built = _question(s, s.cadence.period(q["period"]), moved, ledgers.get(s.id), now, q["scale"])
-            except bl.Ineligible as exc:
-                raise Refused(f"{q['id']}, carried from {holder}: {exc}") from exc
+            if s.discontinued is not None:
+                built = _void(q, s) | {"release": moved}
+            else:
+                try:
+                    built = _question(s, s.cadence.period(q["period"]), moved, ledgers.get(s.id), now, q["scale"])
+                except bl.Ineligible as exc:
+                    raise Refused(f"{q['id']}, carried from {holder}: {exc}") from exc
             questions.append({**built, "carried_from": q.get("carried_from", holder)})
     return {
         "turn": turn,
@@ -200,12 +203,15 @@ def refresh(turn: str, now: datetime, inputs: Inputs) -> bool:
     questions = []
     for q in packet["questions"]:
         s = series[q["series"]["id"]]
-        try:
-            built = _question(s, s.cadence.period(q["period"]), q["release"], ledgers.get(s.id), now, q["scale"])
-        except bl.Ineligible as exc:
-            raise Refused(f"{q['id']}: {exc}") from exc
-        if "carried_from" in q:
-            built["carried_from"] = q["carried_from"]
+        if s.discontinued is not None:
+            built = _void(q, s)
+        else:
+            try:
+                built = _question(s, s.cadence.period(q["period"]), q["release"], ledgers.get(s.id), now, q["scale"])
+            except bl.Ineligible as exc:
+                raise Refused(f"{q['id']}: {exc}") from exc
+            if "carried_from" in q:
+                built["carried_from"] = q["carried_from"]
         if moved := _moved_to(q["release"]["id"], turn, postponed):
             built["moved_to"] = moved
         questions.append(built)
@@ -227,6 +233,9 @@ def baselines(turn: str, inputs: Inputs) -> dict:
         if _moved_to(q["release"]["id"], turn, postponed):
             continue
         s = series[q["series"]["id"]]
+        if s.discontinued is not None:
+            out.append({"id": q["id"], "void": _discontinued(s), "scale": q["scale"]})
+            continue
         target = s.cadence.period(q["period"])
         led = ledgers.get(s.id)
         try:
@@ -244,6 +253,16 @@ def _packet(data: Path, turn: str) -> tuple[Path, dict]:
     if not path.exists():
         raise Refused(f"{turn} has no packet; run turn open first")
     return path, _read(path)
+
+
+def _discontinued(s: Series) -> str:
+    """A Series discontinued while its Question is open makes that Question Void (#6 points 4 and
+    5), for every Player and Baseline. The packet keeps the Question's last entry."""
+    return f"discontinued ({s.discontinued})"
+
+
+def _void(q: dict, s: Series) -> dict:
+    return {k: v for k, v in q.items() if k != "moved_to"} | {"void": _discontinued(s)}
 
 
 def _postponements(data: Path, now: datetime) -> dict[str, Postponement]:

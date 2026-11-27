@@ -254,6 +254,21 @@ class RefreshTest(TurnCase):
         with self.assertRaisesRegex(turns.Refused, "locked at 2026-12-07T05:00:00.000Z"):
             turns.refresh("2026-W50", W50_LOCK, self.inputs())
 
+    def test_a_series_discontinued_mid_turn_voids_its_question_and_keeps_the_rest(self):
+        p = self.open("2026-W50", W49_LOCK)
+        sid = next(q["series"]["id"] for q in p["questions"] if q["series"]["id"] in self.gas)
+        self.gas[sid] = gas_series(sid, discontinued="replaced by a new id")
+        self.sources["gas"].SERIES = tuple(self.gas.values())
+        qid = f"{sid}/2026-12-07"
+        self.assertTrue(turns.refresh("2026-W50", datetime(2026, 12, 3, tzinfo=UTC), self.inputs()))
+        after = {q["id"]: q for q in self.packet("2026-W50")["questions"]}
+        before = {q["id"]: q for q in p["questions"]}
+        self.assertEqual(after[qid], {**before[qid], "void": "discontinued (replaced by a new id)"})
+        doc = {q["id"]: q for q in turns.baselines("2026-W50", self.inputs())["questions"]}
+        self.assertEqual(len(doc), 10)
+        self.assertEqual(doc[qid], {"id": qid, "void": "discontinued (replaced by a new id)", "scale": before[qid]["scale"]})
+        self.assertTrue(all("naive" in q for k, q in doc.items() if k != qid))
+
 
 class BaselinesTest(TurnCase):
     def test_baselines_are_rebuilt_from_the_ledger_as_of_lock_at(self):
