@@ -14,7 +14,7 @@
   backfill <source> [--now ISO] [--ledger DIR] [--offline] [--raw DIR]
       Record the source's first-Print history.
   schedule <source> [--now ISO] [--offline] [--raw DIR]
-      The source's next Releases after --now.
+      The source's next 5 Releases at or after --now.
 
 --ledger defaults to web/data/game/series. --now is an ISO instant with a time zone, such as
 2026-12-07T05:00Z, and defaults to the current time. A live run saves every page it downloads
@@ -247,9 +247,9 @@ def cmd_schedule(args) -> int:
     upcoming = sorted((r for r in releases if r.at >= args.now), key=lambda r: r.at)[:UPCOMING]
     now = ledger.instant_text(args.now)
     if not upcoming:
-        print(f"{args.source}: no Release scheduled after {now}")
+        print(f"{args.source}: no Release scheduled at or after {now}")
         return 1
-    print(f"{args.source}: next Releases after {now}")
+    print(f"{args.source}: next Releases at or after {now}")
     for r in upcoming:
         print(f"{r.id}: {r.at.astimezone(ET):%a %d %b %Y %H:%M} ET ({ledger.instant_text(r.at)})")
     return 0

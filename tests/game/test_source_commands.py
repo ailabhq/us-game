@@ -144,7 +144,7 @@ class SourceCommandTest(unittest.TestCase):
         code, out, _ = self.run_cli("schedule", "fake", "--offline")
         self.assertEqual(code, 0)
         self.assertEqual(out.splitlines(), [
-            "fake: next Releases after 2026-11-24T16:00:00Z",
+            "fake: next Releases at or after 2026-11-24T16:00:00Z",
             "fake-2026-12-01: Tue 01 Dec 2026 10:00 ET (2026-12-01T15:00:00Z)",
         ])
 
