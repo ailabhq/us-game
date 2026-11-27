@@ -94,10 +94,10 @@ The `game` package is the game's pipeline. It uses only the standard library and
 | `python3 -m game eligible [--source <name>] [--now <ISO>] [--ledger <dir>]` | Prints one line per Series in the ledger, eligible or the reason it isn't, then a count. |
 | `python3 -m game ledger record <series_id> <period> <value> [--now <ISO>] [--release <id>] [--ledger <dir>]` | Adds a first Print with `first_seen_at` set to `--now`. A different value for a recorded period exits 1 and leaves the file unchanged. The same value again changes nothing. |
 | `python3 -m game fetch <source> [--now <ISO>] [--ledger <dir>] [--offline] [--raw <dir>]` | Records the Prints on the source's latest pages and prints `<source>: <n> Series, <k> new Prints`. A Print the ledger already holds is not recorded again. A Print keeps its release time as `first_seen_at` only when no Lock, a Monday 00:00 ET, passed between that release and the fetch. Otherwise it is first seen at the fetch time. A late fetch then never changes what the ledger held at a passed Lock, so the Baselines frozen at that Lock still rebuild from the ledger (#24 item 3). |
-| `python3 -m game backfill <source> [--now <ISO>] [--ledger <dir>] [--offline] [--raw <dir>]` | Records the source's first-Print history at the agency's release times, with the same summary line. It builds the history before launch only. After launch, `fetch` fills a gap. |
+| `python3 -m game backfill <source> [--now <ISO>] [--ledger <dir>] [--offline] [--raw <dir>]` | Records the source's first-Print history at the agency's release times, with the same summary line. It builds the history before launch only. After launch, `fetch` fills a gap, as far back as its source re-reads, such as the last 3 months for `census_permits`. |
 | `python3 -m game schedule <source> [--now <ISO>] [--offline] [--raw <dir>]` | Lists the source's next 5 Releases at or after `--now`, in ET and UTC. Exits 1 when none is scheduled. |
 
-`--now` is an ISO instant with a time zone, such as `2026-12-07T05:00Z`, and defaults to the current time. It is the only way to move the pipeline's clock. `--ledger` defaults to `web/data/game/series`, which holds the committed ledger files, the 19 EIA Series so far.
+`--now` is an ISO instant with a time zone, such as `2026-12-07T05:00Z`, and defaults to the current time. It is the only way to move the pipeline's clock. `--ledger` defaults to `web/data/game/series`, which holds the committed ledger files, one per Series.
 
 A monthly period is written `2026-11`. A weekly period is its week-ending date, such as `2026-11-28`. A weekly Series names the weekday its weeks end on in its ledger header's `week_ends`, and the ledger refuses a period that ends on any other day. EIA weeks end on Monday and claims weeks on Saturday. The ledger and `score` also refuse `nan` and `inf`.
 
@@ -165,26 +165,30 @@ EIA's no-value symbols, `NA`, `W`, `-` and `--`, become Void Prints whose reason
 
 ### Census building permits
 
-Source `census_permits` reads Census's monthly `c` files for counties (`County/coYYMMc.txt`), states (`State/stYYMMc.txt`) and CBSAs (`CBSA (beginning Jan 2024)/cbsaYYMMc.txt`) under `https://www2.census.gov/econ/bps/`. A Print is the month's permitted housing units with imputation, summed over all building sizes. The files also carry a "reported only" estimate, which the game never uses.
+Source `census_permits` reads Census's monthly `c` files for counties (`County/coYYMMc.txt`), states (`State/stYYMMc.txt`) and metros, under `https://www2.census.gov/econ/bps/`. Metro files sit in `Metro (ending 2023)/maYYMMc.txt` up to December 2023 and in `CBSA (beginning Jan 2024)/cbsaYYMMc.txt` after. A Print is the month's permitted housing units with imputation, summed over all building sizes. The files also carry a "reported only" estimate, which the game never uses.
 
 | Series | Places | History from |
 |---|---|---|
-| `BPS-CO-<5-digit FIPS>` | The counties on usaciv's map that Census lists. | January 2000 for about 750 counties, January 2022 for most others |
+| `BPS-CO-<5-digit FIPS>` | The 3,010 counties on usaciv's map that a county file lists. | January 2000 for about 750 counties, January 2022 for most others |
 | `BPS-ST-<2-digit FIPS>` | The 50 states and DC. Alaska and Hawaii are off the map and carry population 0. | January 2000 |
-| `BPS-CBSA-<CBSA code>` | The metros and micros on usaciv's map, place kind `metro` or `micro`. | January 2024 |
+| `BPS-CBSA-<CBSA code>` | The 383 metros and 141 micros on usaciv's map, place kind `metro` or `micro`. | January 2004 for 375 metros under the same CBSA code, January 2024 for the rest |
 
-Census releases a month's files at 08:00 ET on the day the schedule page `https://www.census.gov/construction/bps/schedule.html` lists. For months the page no longer lists, the Release is the day a government shutdown moved it to in 2013, 2018-19 and 2025-26, or else the 17th workday of the next month. `schedule` prints the page's dates.
+A place that a released file leaves out, after the place has printed, gets a Void Print whose reason names the file, such as `not in co2610c.txt` (#6 point 4). Census stopped listing 11 counties in Michigan, New Mexico and Oregon and now counts them in its "Balance of State" rows. Those Series are `discontinued` and get no Voids.
 
-`fetch` records the latest month released by `--now`, 3 requests plus the schedule page. `backfill` records every month from the first file. Either way a Print is first seen at its Release, as for EIA. July 2018 county Prints are the exception. They date from the county file's reissue on 20 September 2018, because Census never said which counties the first file had missed. Backfilled Prints carry no evidence, because their release id, `bps-YYYY-MM`, names the file.
+A month's Release is at 08:00 ET on the day the schedule page `https://www.census.gov/construction/bps/schedule.html` lists. For a month the page no longer lists, the day comes from Census's `historic_release_dates.xls`, copied into the source as `RELEASE_DAYS` for January 2000 to November 2027. Past that table, the Release is the 17th workday of the next month. `schedule` prints the page's dates.
 
-The saved fixtures in `tests/fixtures/game/raw/census_permits/` hold the schedule table and the October 2026 files, cut to a few places. These commands run offline on them:
+`fetch` records the last 3 months released by `--now`, which takes 9 requests plus the schedule page. It catches a missed run and two months released on one day, as on 13 January 2026. A fetched Print is first seen at its Release, unless the fetch came first. The command also uses the fetch time when a Lock passed between the Release and the fetch. `backfill` records every month from the first file, each first seen at its Release.
+
+Census re-posted two files, so their Prints date from the time its directory listing gives. The July 2018 county file was replaced at 16:13 ET on 20 September 2018 to add counties the first file missed, and Census never said which. The September 2006 state file gained the District of Columbia's row at 15:24 ET on 23 May 2018. Backfilled Prints carry no evidence, because their release id, `bps-YYYY-MM`, names the file.
+
+The saved fixtures in `tests/fixtures/game/raw/census_permits/` hold the schedule table, the full county, state and CBSA files for August to October 2026, and the July 2018 county file cut to a few places. These commands run offline on them:
 
 ```sh
 python3 -m game schedule census_permits --offline --now 2027-07-19T12:00Z
 python3 -m game fetch census_permits --offline --now 2026-11-27T18:00Z --ledger /tmp/<lane>-ledger
 ```
 
-A live `backfill census_permits` makes 679 requests and saves about 55 MB under `data/raw/game/census_permits/`. To rebuild the committed ledger from those saved files without a request, run `python3 -m game backfill census_permits --offline --raw data/raw/game`.
+A live `backfill census_permits` makes 919 requests and saves about 66 MB under `data/raw/game/census_permits/`. To rebuild the committed ledger from those saved files without a request, run `python3 -m game backfill census_permits --offline --raw data/raw/game`.
 
 Census's firewall answers "Request Rejected" with status 200 for `State/st0811c.txt`, so the source requests that file as `State/st0811%63.txt`. The run fails on any other page that is not a permits file.
 
