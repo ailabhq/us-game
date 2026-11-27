@@ -77,3 +77,21 @@ export async function requireSession(request, env, nowMs) {
   if (!session) throw new HttpError(401, "no_session");
   return session;
 }
+
+export async function requireAgent(request, env) {
+  const [scheme, token] = (request.headers.get("Authorization") ?? "").split(" ");
+  if (scheme !== "Bearer" || !token) throw new HttpError(401, "bad_token");
+  const row = await env.DB.prepare(
+    `SELECT p.id, p.kind, p.display_name,
+       EXISTS (SELECT 1 FROM forecast_versions f WHERE f.player_id = p.id) AS has_saved_forecast
+     FROM agent_tokens t JOIN players p ON p.id = t.player_id
+     WHERE t.token_sha256 = ? AND t.revoked_at IS NULL AND p.kind = 'agent' AND p.retired_at IS NULL`,
+  )
+    .bind(hex(await sha256(token)))
+    .first();
+  if (!row) throw new HttpError(401, "bad_token");
+  return {
+    player: { id: row.id, kind: row.kind, display_name: row.display_name },
+    hasSavedForecast: row.has_saved_forecast === 1,
+  };
+}

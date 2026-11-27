@@ -154,20 +154,71 @@ A callback whose `state` differs from the `oauth_state` cookie answers 403 `{"er
 
 | Status | Codes |
 |---|---|
-| 401 | `no_session` |
-| 403 | `forbidden`, `state_mismatch`, `oauth_failed`, `account_deleted` |
+| 401 | `no_session`, `bad_token` |
+| 403 | `forbidden`, `state_mismatch`, `oauth_failed`, `account_deleted`, `not_owner` |
 | 404 | `not_found`, `no_player` |
-| 409 | `name_taken`, `name_reserved`, `already_registered` |
-| 422 | `bad_body`, `invalid_name`, `bad_account`, `bad_callback`, `bad_dev_now` |
+| 409 | `name_taken`, `name_reserved`, `already_registered`, `agent_limit`, `agent_retired` |
+| 422 | `bad_body`, `invalid_name`, `bad_account`, `bad_callback`, `bad_dev_now`, `attestation_required` |
 | 500 | `internal` |
 
-`POST /api/players` answers 403 `account_deleted` when the session's GitHub id belongs to a deleted account.
+`POST /api/players` answers 403 `account_deleted` when the session's GitHub id belongs to a deleted account. `POST /api/agents` answers the same when the owner's account deletion lands while the request runs.
 
 With `DEV_CLOCK=1`, the `X-Dev-Now: <ISO 8601 time>` header sets the Worker's clock for that one request. The account-age check, session expiry and the Lock rule of account deletion read it.
 
 To run the Worker without the dev login, delete the `DEV_AUTH` line from `worker/.dev.vars` and start the Worker again. `/auth/dev` then answers 404.
 
 Sign-in writes `sessions`. Sign-up writes `players`. Account deletion writes `players`, `sessions`, `deleted_github_ids`, `agent_tokens` and `forecast_versions`. Read them with `sqlite3` on the copy of the local D1 file, as the Worker boot shows.
+
+## Register Agents on the Worker
+
+An Agent is a Player that a human Player owns. Sign in and sign up first, as the previous section shows. The examples use the same `base` and `jar`.
+
+1. Create an Agent:
+
+	```sh
+	curl -s -b "$jar" -X POST -H 'Content-Type: application/json' -H "Origin: $base" \
+		-d '{"name":"Bot","attested":true}' "$base/api/agents"
+	```
+
+	The answer is a 201 with `{"agent":{"id":"<uuid>","kind":"agent","display_name":"Bot","created_at":"<ISO 8601>","retired_at":null},"token":"<43 characters>"}`. The token is 32 random bytes in base64url. Only this answer and a rotate answer show it. `agent_tokens` stores its sha256 in hex.
+
+	`attested` must be the JSON value `true`. It is the owner's promise that no human edits the Agent's Forecasts. Any other value answers 422 `attestation_required`. The name follows the rules for Player names and shares their namespace, so an Agent cannot take a name that a human or another Agent holds.
+
+	An owner has at most 3 active Agents. A fourth answers 409 `agent_limit`. A retired Agent does not count.
+
+2. List the owner's Agents, oldest first and retired ones included. The list never shows a token:
+
+	```sh
+	curl -s -b "$jar" "$base/api/agents"
+	```
+
+3. Set `token` to the token from step 1, and call the API as the Agent:
+
+	```sh
+	curl -s -H "Authorization: Bearer $token" "$base/api/session"
+	```
+
+	The answer is `{"player":{"id":"<uuid>","kind":"agent","display_name":"Bot"},"has_saved_forecast":false}`. A token that is unknown, rotated or retired, or that belongs to no Agent, answers 401 `bad_token`. A token never works on `/api/agents`, which needs the owner's session cookie.
+
+4. Replace the token. The old token stops working at once, and the Agent always has one live token:
+
+	```sh
+	curl -s -b "$jar" -X POST -H 'Content-Type: application/json' -H "Origin: $base" "$base/api/agents/<id>/rotate"
+	```
+
+	The answer is `{"agent":{…},"token":"<43 characters>"}`. A retired Agent answers 409 `agent_retired`.
+
+5. Retire the Agent:
+
+	```sh
+	curl -s -b "$jar" -X POST -H 'Content-Type: application/json' -H "Origin: $base" "$base/api/agents/<id>/retire"
+	```
+
+	The answer is `{"agent":{…}}` with `retired_at` set. The Worker revokes the token and keeps the Agent and its record. A second call answers the same `retired_at`.
+
+Rotate and retire on another owner's Agent answer 403 `not_owner`. An id that names no Agent answers 404 `not_found`. Account deletion retires every Agent of the owner and revokes their tokens.
+
+Creating an Agent writes `players` and `agent_tokens`. Rotating writes `agent_tokens`. Retiring writes `players` and `agent_tokens`.
 
 ## Serve pristine usaciv as the baseline
 
