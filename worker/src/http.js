@@ -55,13 +55,34 @@ function checkCookieWrite(request) {
   }
 }
 
+function matchPath(pattern, pathname) {
+  const want = pattern.split("/");
+  const parts = pathname.split("/");
+  if (want.length !== parts.length) return null;
+  const params = {};
+  for (const [i, segment] of want.entries()) {
+    if (segment.startsWith(":") && parts[i]) params[segment.slice(1)] = parts[i];
+    else if (segment !== parts[i]) return null;
+  }
+  return params;
+}
+
+function findRoute(routes, method, pathname) {
+  for (const [key, handler] of Object.entries(routes)) {
+    const [verb, pattern] = key.split(" ");
+    const params = verb === method ? matchPath(pattern, pathname) : null;
+    if (params) return { handler, params };
+  }
+  return null;
+}
+
 export async function route(request, env, routes) {
   const { pathname } = new URL(request.url);
-  const handler = routes[`${request.method} ${pathname}`];
+  const found = findRoute(routes, request.method, pathname);
   try {
-    if (!handler) throw new HttpError(404, "not_found");
+    if (!found) throw new HttpError(404, "not_found");
     checkCookieWrite(request);
-    return await handler(request, env);
+    return await found.handler(request, env, found.params);
   } catch (error) {
     if (error instanceof HttpError) {
       return Response.json({ error: error.code, ...error.extra }, { status: error.status });

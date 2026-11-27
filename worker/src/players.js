@@ -1,6 +1,6 @@
 import { githubIdHash } from "./auth.js";
 import { HttpError, iso, now, readJson } from "./http.js";
-import { readSession, requireSession } from "./session.js";
+import { readSession, requireAgent, requireSession } from "./session.js";
 
 const maxNameLength = 40;
 const reservedKeys = new Set(["naive", "spread", "mmf ensemble"]);
@@ -23,8 +23,8 @@ export function deletedName(playerId) {
   return `Deleted player ${playerId}`;
 }
 
-function parseName(body) {
-  const name = typeof body?.display_name === "string" ? collapseSpaces(body.display_name) : "";
+export function parseName(raw) {
+  const name = typeof raw === "string" ? collapseSpaces(raw) : "";
   const key = displayKey(name);
   if (!key || [...name].length > maxNameLength || hiddenCharacters.test(name.replace(emojiJoiners, ""))) {
     throw new HttpError(422, "invalid_name");
@@ -36,6 +36,10 @@ function parseName(body) {
 }
 
 async function getSession(request, env) {
+  if (request.headers.has("Authorization")) {
+    const agent = await requireAgent(request, env);
+    return Response.json({ player: agent.player, has_saved_forecast: agent.hasSavedForecast });
+  }
   const session = await readSession(request, env, now(request, env));
   if (!session) return Response.json({ player: null });
   if (!session.player) return Response.json({ player: null, signed_in: true });
@@ -46,7 +50,7 @@ async function register(request, env) {
   const nowMs = now(request, env);
   const session = await requireSession(request, env, nowMs);
   if (session.player) throw new HttpError(409, "already_registered");
-  const { name, key } = parseName(await readJson(request));
+  const { name, key } = parseName((await readJson(request))?.display_name);
   const player = { id: crypto.randomUUID(), kind: "human", display_name: name };
   let inserted;
   try {
