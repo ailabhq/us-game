@@ -3,17 +3,20 @@ per ADR 0001, #9 point 5 and #22."""
 
 import gzip
 import hashlib
+import http.client
 import http.server
 import json
+import os
 import shutil
 import tempfile
 import threading
 import unittest
 import unittest.mock
+import urllib.error
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from game import proofs, raw, settlement, worker_client
+from game import ots, proofs, raw, settlement, worker_client
 from game.clock import lock_at
 from game.model import Evidence, Print, Week
 from game.turns import instant
@@ -32,8 +35,8 @@ def dump_bytes(extra: str = "") -> bytes:
 
 
 def ots_bytes(dump: bytes, uri: str = "http://calendar.invalid/a") -> bytes:
-    step = proofs.Step(0xF0, b"\x01\x02\x03", (proofs.pending(uri),))
-    return proofs.proof_bytes(proofs.Proof(hashlib.sha256(dump).digest(), (step,)))
+    step = ots.Step(0xF0, b"\x01\x02\x03", (ots.pending(uri),))
+    return ots.proof_bytes(ots.Proof(hashlib.sha256(dump).digest(), (step,)))
 
 
 class FakeWorker:
@@ -97,9 +100,10 @@ class CommitTest(DataCase):
         self.assertEqual([r.status for r in results], ["refused"])
         self.assertEqual(self.files(), ["packet.json"])
 
-    def test_an_existing_dump_is_never_overwritten_or_even_fetched(self):
+    def test_a_committed_pair_is_never_fetched_or_overwritten(self):
         original = dump_bytes()
         self.dump_file.write_bytes(original)
+        self.ots_file.write_bytes(ots_bytes(original))
         changed = dump_bytes(" ")
         worker = FakeWorker(changed, ots_bytes(changed))
         self.assertEqual(self.commit(worker), [])
@@ -109,9 +113,84 @@ class CommitTest(DataCase):
             proofs._create(self.dump_file, changed)
         self.assertEqual(self.dump_file.read_bytes(), original)
 
+    def test_a_committed_pair_that_does_not_match_is_reported_and_left_alone(self):
+        edited = dump_bytes(" ")
+        self.dump_file.write_bytes(edited)
+        self.ots_file.write_bytes(ots_bytes(dump_bytes()))
+        stamp = self.ots_file.read_bytes()
+        worker = FakeWorker(dump_bytes(), ots_bytes(dump_bytes()))
+        results = self.commit(worker)
+        self.assertEqual([r.status for r in results], ["refused"])
+        self.assertIn("differs from the digest", results[0].detail)
+        self.assertEqual(worker.asked, [])
+        self.assertEqual((self.dump_file.read_bytes(), self.ots_file.read_bytes()), (edited, stamp))
+
+    def test_a_dump_without_its_ots_gets_the_ots_fetched_and_checked_against_it(self):
+        dump = dump_bytes()
+        self.dump_file.write_bytes(dump)
+        worker = FakeWorker(dump_bytes(" "), ots_bytes(dump))
+        (result,) = self.commit(worker)
+        self.assertEqual(result.status, "repaired")
+        self.assertEqual(worker.asked, [("ots", NAME)])
+        self.assertEqual(self.dump_file.read_bytes(), dump)
+        self.assertEqual(self.ots_file.read_bytes(), ots_bytes(dump))
+
+    def test_an_ots_for_another_digest_is_refused_for_an_existing_dump(self):
+        dump = dump_bytes()
+        self.dump_file.write_bytes(dump)
+        (result,) = self.commit(FakeWorker(None, ots_bytes(dump_bytes(" "))))
+        self.assertEqual(result.status, "refused")
+        self.assertEqual(self.files(), ["dump-20261207T0500Z.json", "packet.json"])
+
+    def test_an_ots_without_its_dump_gets_the_dump_fetched_and_checked_against_it(self):
+        dump = dump_bytes()
+        stamp = ots_bytes(dump)
+        self.ots_file.write_bytes(stamp)
+        worker = FakeWorker(dump, ots_bytes(dump_bytes(" ")))
+        (result,) = self.commit(worker)
+        self.assertEqual(result.status, "repaired")
+        self.assertEqual(worker.asked, [("dump", NAME)])
+        self.assertEqual((self.dump_file.read_bytes(), self.ots_file.read_bytes()), (dump, stamp))
+
+    def test_a_dump_for_another_digest_is_refused_for_an_existing_ots(self):
+        self.ots_file.write_bytes(ots_bytes(dump_bytes()))
+        (result,) = self.commit(FakeWorker(dump_bytes(" "), None))
+        self.assertEqual(result.status, "refused")
+        self.assertEqual(self.files(), ["dump-20261207T0500Z.json.ots", "packet.json"])
+
+    def test_an_upgraded_ots_is_never_replaced_by_the_pending_one_the_worker_serves(self):
+        dump = dump_bytes()
+        pending = ots_bytes(dump)
+        upgraded = ots.proof_bytes(ots.Proof(hashlib.sha256(dump).digest(), answer()))
+        self.ots_file.write_bytes(upgraded)
+        (result,) = self.commit(FakeWorker(dump, pending))
+        self.assertEqual(result.status, "repaired")
+        self.assertEqual(self.ots_file.read_bytes(), upgraded)
+
+    def test_a_full_disk_while_writing_the_dump_leaves_no_dump_and_the_next_run_finishes(self):
+        dump = dump_bytes()
+        worker = FakeWorker(dump, ots_bytes(dump))
+        real_fsync, calls = os.fsync, []
+
+        def flaky(fd):
+            calls.append(fd)
+            if len(calls) == 2:
+                raise OSError(28, "No space left on device")
+            real_fsync(fd)
+
+        with unittest.mock.patch("os.fsync", flaky):
+            (result,) = self.commit(worker)
+        self.assertEqual(result.status, "failed")
+        self.assertIn("No space left", result.detail)
+        self.assertEqual(self.files(), ["dump-20261207T0500Z.json.ots", "packet.json"])
+        (result,) = self.commit(worker)
+        self.assertEqual(result.status, "repaired")
+        self.assertEqual(self.dump_file.read_bytes(), dump)
+        self.assertEqual(self.files(), ["dump-20261207T0500Z.json", "dump-20261207T0500Z.json.ots", "packet.json"])
+
     def test_a_lock_the_worker_has_not_stamped_waits_and_writes_nothing(self):
-        for dump, ots in ((None, None), (dump_bytes(), None)):
-            self.assertEqual([r.status for r in self.commit(FakeWorker(dump, ots))], ["waiting"])
+        for dump, stamp in ((None, None), (dump_bytes(), None)):
+            self.assertEqual([r.status for r in self.commit(FakeWorker(dump, stamp))], ["waiting"])
         self.assertEqual(self.files(), ["packet.json"])
 
     def test_a_lock_that_has_not_passed_is_not_asked_for(self):
@@ -135,11 +214,36 @@ class CommitTest(DataCase):
         self.assertEqual({p: (p.read_bytes(), p.stat().st_mtime_ns) for p in before}, before)
 
 
+def answer(height_payload: bytes | None = None) -> tuple:
+    leaf = ots.bitcoin(HEIGHT) if height_payload is None else ots.Attestation(ots.BITCOIN_TAG, height_payload)
+    return (ots.Step(0xF0, b"\x99", (ots.Step(0x08, b"", (leaf,)),)),)
+
+
+def two_leaf_ots(dump: bytes, a: str, b: str) -> bytes:
+    steps = (ots.Step(0xF0, b"\x01", (ots.pending(a),)), ots.Step(0xF0, b"\x02", (ots.pending(b),)))
+    return ots.proof_bytes(ots.Proof(hashlib.sha256(dump).digest(), steps))
+
+
 class UpgradeTest(DataCase):
+    def setUp(self):
+        super().setUp()
+        patch = unittest.mock.patch.dict(os.environ, {proofs.LOOPBACK_ENV: "1"})
+        patch.start()
+        self.addCleanup(patch.stop)
+
     def commit_with(self, calendar):
         dump = dump_bytes()
         self.commit(FakeWorker(dump, ots_bytes(dump, calendar.origin + "/a")))
         return dump
+
+    def place(self, turn: str, body: bytes) -> Path:
+        """A committed dump and the `.ots` that stamps it, written straight to disk."""
+        dump = settlement.dump_path(self.data, turn)
+        dump.parent.mkdir(parents=True, exist_ok=True)
+        dump.write_bytes(dump_bytes(turn))
+        stamp = settlement.ots_path(self.data, turn)
+        stamp.write_bytes(body)
+        return stamp
 
     def test_an_upgrade_changes_only_the_ots(self):
         with Calendar(lambda: True) as calendar:
@@ -150,9 +254,9 @@ class UpgradeTest(DataCase):
             commitment = hashlib.sha256(dump).digest() + b"\x01\x02\x03"
             self.assertEqual(calendar.requests, [("GET", f"/a/timestamp/{commitment.hex()}")])
         self.assertEqual(self.dump_file.read_bytes(), dump)
-        upgraded = proofs.parse_proof(self.ots_file.read_bytes())
+        upgraded = ots.parse_proof(self.ots_file.read_bytes())
         self.assertNotEqual(self.ots_file.read_bytes(), pending)
-        self.assertTrue(proofs.has_bitcoin(upgraded.timestamp))
+        self.assertTrue(ots.has_bitcoin(upgraded.timestamp))
         self.assertEqual(upgraded.digest, hashlib.sha256(dump).digest())
         self.assertEqual(self.files(), ["dump-20261207T0500Z.json", "dump-20261207T0500Z.json.ots", "packet.json"])
 
@@ -178,31 +282,128 @@ class UpgradeTest(DataCase):
         (result,) = proofs.upgrade_locks(self.data, lambda uri, commitment: self.fail("asked a calendar"))
         self.assertEqual(result.status, "failed")
 
+    def test_a_calendar_that_fails_costs_only_its_own_pending_attestation(self):
+        dump = dump_bytes()
+        self.dump_file.write_bytes(dump)
+        self.ots_file.write_bytes(two_leaf_ots(dump, "https://down.example", "https://up.example"))
 
-class ProofFormatTest(unittest.TestCase):
-    def test_a_worker_shaped_ots_round_trips_byte_for_byte(self):
-        digest = hashlib.sha256(b"dump").digest()
-        a = proofs.Step(0xF0, b"\xaa" * 16, (proofs.Step(0x08, b"", (proofs.pending("https://alice.example/x"),)),))
-        b = proofs.Step(0xF1, b"\xbb", (proofs.pending("https://bob.example"),))
-        body = proofs.proof_bytes(proofs.Proof(digest, (a, b)))
-        self.assertTrue(body.startswith(proofs.MAGIC + b"\x01\x08" + digest))
-        self.assertIn(bytes([proofs.FORK]), body)
-        self.assertEqual(proofs.proof_bytes(proofs.parse_proof(body)), body)
-        self.assertEqual([uri for uri, _ in proofs.pending_leaves((a, b), digest)],
-                         ["https://alice.example/x", "https://bob.example"])
+        def fetch(uri, commitment):
+            if "down" in uri:
+                raise ConnectionRefusedError("connection refused")
+            return answer()
 
-    def test_a_commitment_follows_each_operation_from_the_digest(self):
-        digest = hashlib.sha256(b"x").digest()
-        step = proofs.Step(0xF0, b"\x01", (proofs.Step(0x08, b"", (proofs.Step(0xF1, b"\x02", (proofs.pending("http://c"),)),)),))
-        ((_, commitment),) = proofs.pending_leaves((step,), digest)
-        self.assertEqual(commitment, b"\x02" + hashlib.sha256(digest + b"\x01").digest())
+        results = proofs.upgrade_locks(self.data, fetch)
+        self.assertEqual([r.status for r in results], ["upgraded", "failed"])
+        self.assertIn("https://down.example", results[1].detail)
+        self.assertIn("ConnectionRefusedError", results[1].detail)
+        written = ots.parse_proof(self.ots_file.read_bytes())
+        self.assertEqual([uri for uri, _ in ots.pending_leaves(written.timestamp, written.digest)], ["https://down.example"])
+        self.assertTrue(ots.has_bitcoin(written.timestamp))
 
-    def test_a_truncated_or_trailing_file_does_not_parse(self):
-        body = ots_bytes(b"x")
-        for bad in (body[:-1], body + b"\x00", b"", body[:20]):
-            with self.assertRaises(ValueError):
-                proofs.parse_proof(bad)
+    def test_a_bad_status_line_an_invalid_url_and_a_cut_body_are_failures_not_crashes(self):
+        errors = [http.client.BadStatusLine("garbage"), http.client.InvalidURL("nonnumeric port: 'abc'"),
+                  http.client.IncompleteRead(b"ab", 5), TimeoutError("timed out"), ValueError("truncated timestamp")]
+        for error in errors:
+            with self.subTest(error=type(error).__name__):
+                dump = dump_bytes()
+                self.dump_file.write_bytes(dump)
+                self.ots_file.write_bytes(ots_bytes(dump, "https://down.example"))
 
+                def fetch(uri, commitment, error=error):
+                    raise error
+
+                (result,) = proofs.upgrade_locks(self.data, fetch)
+                self.assertEqual(result.status, "failed")
+                self.assertIn(type(error).__name__, result.detail)
+
+    def test_a_failing_lock_does_not_stop_the_next_lock_and_the_run_reports_every_failure(self):
+        stamp49 = self.place("2026-W49", ots_bytes(dump_bytes("2026-W49"), "https://down.example"))
+        stamp50 = self.place(TURN, ots_bytes(dump_bytes(TURN), "https://up.example"))
+
+        def fetch(uri, commitment):
+            if "down" in uri:
+                raise http.client.BadStatusLine("garbage")
+            return answer()
+
+        results = proofs.upgrade_locks(self.data, fetch)
+        self.assertEqual([(r.turn, r.status) for r in results], [("2026-W49", "failed"), (TURN, "upgraded")])
+        self.assertTrue(ots.has_bitcoin(ots.parse_proof(stamp50.read_bytes()).timestamp))
+        self.assertFalse(ots.has_bitcoin(ots.parse_proof(stamp49.read_bytes()).timestamp))
+
+    def test_a_chain_of_hexlify_steps_is_refused_before_it_grows(self):
+        dump = dump_bytes()
+        self.dump_file.write_bytes(dump)
+        steps: tuple = (ots.pending("https://up.example"),)
+        for _ in range(40):
+            steps = (ots.Step(ots.HEXLIFY_OP, b"", steps),)
+        before = ots.proof_bytes(ots.Proof(hashlib.sha256(dump).digest(), steps))
+        self.ots_file.write_bytes(before)
+        results = proofs.upgrade_locks(self.data, lambda uri, commitment: self.fail("asked a calendar"))
+        self.assertEqual([r.status for r in results], ["failed"])
+        self.assertIn("Message too long; 4096 > 2048", results[0].detail)
+        self.assertEqual(self.ots_file.read_bytes(), before)
+
+    def test_an_answer_whose_bitcoin_attestation_has_no_height_is_not_written(self):
+        dump = dump_bytes()
+        self.dump_file.write_bytes(dump)
+        before = ots_bytes(dump, "https://up.example")
+        self.ots_file.write_bytes(before)
+        for payload in (b"", b"\x01\x02", b"\x80"):
+            with self.subTest(payload=payload):
+                (result,) = proofs.upgrade_locks(self.data, lambda uri, commitment, p=payload: answer(p))
+                self.assertEqual(result.status, "failed")
+                self.assertEqual(self.ots_file.read_bytes(), before)
+
+    def test_a_commit_refuses_a_proof_that_runs_past_the_size_limits(self):
+        dump = dump_bytes()
+        steps: tuple = (ots.pending("https://up.example"),)
+        for _ in range(40):
+            steps = (ots.Step(ots.HEXLIFY_OP, b"", steps),)
+        bomb = ots.proof_bytes(ots.Proof(hashlib.sha256(dump).digest(), steps))
+        self.assertEqual([r.status for r in self.commit(FakeWorker(dump, bomb))], ["refused"])
+        self.assertEqual(self.files(), ["packet.json"])
+
+
+class CalendarUrlTest(unittest.TestCase):
+    def test_only_https_is_contacted(self):
+        with unittest.mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(proofs.calendar_url("https://alice.btc.calendar.opentimestamps.org"),
+                             "https://alice.btc.calendar.opentimestamps.org")
+            for bad in ("http://alice.example", "http://127.0.0.1:9511/a", "ftp://alice.example", "file:///etc/passwd",
+                        "https://", "alice.example"):
+                with self.subTest(uri=bad), self.assertRaises(ValueError):
+                    proofs.calendar_url(bad)
+
+    def test_http_to_loopback_needs_the_environment_variable(self):
+        with unittest.mock.patch.dict(os.environ, {proofs.LOOPBACK_ENV: "1"}, clear=True):
+            self.assertEqual(proofs.calendar_url("http://127.0.0.1:9511/a"), "http://127.0.0.1:9511/a")
+            self.assertEqual(proofs.calendar_url("http://localhost:9511"), "http://localhost:9511")
+            for bad in ("http://calendar.example/a", "http://127.0.0.1.example/a", "http://127.0.0.1:abc/a"):
+                with self.subTest(uri=bad), self.assertRaises(ValueError):
+                    proofs.calendar_url(bad)
+
+    def test_a_redirect_is_not_followed(self):
+        class Redirect(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                self.send_response(302)
+                self.send_header("Location", "https://elsewhere.invalid/")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Redirect)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        with (unittest.mock.patch.dict(os.environ, {proofs.LOOPBACK_ENV: "1"}),
+              self.assertRaises(urllib.error.HTTPError) as caught):
+            proofs.calendar_fetch(f"http://127.0.0.1:{server.server_port}", b"\x00")
+        self.assertEqual(caught.exception.code, 302)
+
+
+class StubCalendarTest(unittest.TestCase):
     def test_the_stub_calendars_salts_differ_so_the_worker_keeps_both(self):
         self.assertNotEqual(salt("/a"), salt("/b"))
         self.assertEqual(HEIGHT, 800_000)

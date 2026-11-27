@@ -18,7 +18,7 @@ from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from game import proofs
+from game import ots
 
 HEIGHT = 800_000
 
@@ -50,16 +50,16 @@ class Calendar:
                 if not self.path.endswith("/digest"):
                     return self._send(404, b"")
                 uri = f"{calendar.origin}{prefix}"
-                step = proofs.Step(0xF0, salt(prefix), (proofs.pending(uri),))
-                self._send(200, proofs.timestamp_bytes((step,)))
+                step = ots.Step(0xF0, salt(prefix), (ots.pending(uri),))
+                self._send(200, ots.timestamp_bytes((step,)))
 
             def do_GET(self) -> None:
                 calendar.requests.append(("GET", self.path))
                 prefix, _, commitment = self.path.rpartition("/timestamp/")
                 if not commitment or not calendar.confirmed():
                     return self._send(404, b"Not found")
-                step = proofs.Step(0xF0, b"\x99", (proofs.Step(0x08, b"", (proofs.bitcoin(HEIGHT),)),))
-                self._send(200, proofs.timestamp_bytes((step,)))
+                step = ots.Step(0xF0, b"\x99", (ots.Step(0x08, b"", (ots.bitcoin(HEIGHT),)),))
+                self._send(200, ots.timestamp_bytes((step,)))
 
         self.server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
         self.origin = f"http://127.0.0.1:{self.server.server_port}"

@@ -26,9 +26,11 @@
       Push the open Turn's Questions to the Worker, and a postponed one under its new Lock.
   lock commit [--now ISO] [--data DIR]
       Copy each passed Lock's dump and .ots from the Worker into turns/<turn>/, once the dump's
-      sha256 equals the digest in the .ots. A committed dump is never rewritten.
+      sha256 equals the digest in the .ots. A Lock holding one half gets the other, checked against
+      it. A committed file is never rewritten, and a pair that does not match exits 1.
   lock upgrade [--data DIR]
-      Replace a pending .ots with the calendars' Bitcoin attestation once one exists.
+      Replace a pending .ots with the calendars' Bitcoin attestation once one exists. Each pending
+      attestation is asked on its own, over https. Exits 1 after every Lock if any calendar failed.
   prints poll [--now ISO] [--ledger DIR] [--data DIR] [--offline] [--raw DIR]
       Fetch the sources of Releases that are due, record their first Prints, snapshot each into
       turns/<turn>/prints/ with its gzipped page, then run turn refresh on the open Turn.
@@ -403,11 +405,12 @@ def cmd_lock_commit(args) -> int:
         results = proofs.commit_locks(args.data, _worker(args, False), args.now)
     except WORKER_ERRORS as exc:
         sys.exit(f"lock commit: {exc}")
+    bad = {"refused", "failed"}
     for r in results:
-        print(f"{r.turn} ({r.lock}): {r.status}, {r.detail}", file=sys.stderr if r.status == "refused" else sys.stdout)
+        print(f"{r.turn} ({r.lock}): {r.status}, {r.detail}", file=sys.stderr if r.status in bad else sys.stdout)
     if not results:
-        print("every passed Lock holds a committed dump")
-    return 1 if any(r.status == "refused" for r in results) else 0
+        print("every passed Lock holds a committed dump and .ots that match")
+    return 1 if any(r.status in bad for r in results) else 0
 
 
 def cmd_lock_upgrade(args) -> int:
