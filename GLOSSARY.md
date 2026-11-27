@@ -91,3 +91,7 @@ _Avoid_: Wonder (usaciv's Wonders are real landmarks), owner, ruler, mayor
 **Golden age**:
 A Player's streak of 3 or more Turns in a row with positive Points, which ends at the first Turn whose Points are zero or less.
 _Avoid_: Streak (as the reward's name), hot hand
+
+**Scenario**:
+A past Turn rebuilt as it stood at its Lock and played for practice by a human Player, settled only on first Prints. Its Points never count toward the League, Standing, Titles, Governors or Golden age.
+_Avoid_: Replay, training, practice, tutorial
