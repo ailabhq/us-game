@@ -1,5 +1,6 @@
 // The Low, Median and High fields under the chart. They hold exact values, such as claims-sized numbers, and serve
-// keyboard and screen-reader use. They stay in sync with the chart both ways and step by the Series' decimals.
+// keyboard and screen-reader use. They hold no copy of the Draft: every paint reads it through `read`, so a Draft that
+// changed anywhere else (the chart, another field) can never leave them stale. They step by the Series' decimals.
 import { roundTo, validDraft, withField } from "./drafts.js";
 
 const FIELDS = [["low", "Low"], ["median", "Median"], ["high", "High"]];
@@ -12,12 +13,38 @@ export function parseField(textValue, decimals) {
 }
 
 /**
- * `onChange(draft | null)` gets each valid edit. Clearing the median clears the Draft. A low above the median, or a
- * high below it, marks the field invalid and changes nothing until the visitor fixes it or leaves the field.
+ * What typing `textValue` into field `name` does to `draft`: `{draft}` to store (null clears the Draft), `{invalid}`
+ * for a value the Draft refuses (a low above the median, a high below it), or `{}` for nothing yet (half-typed text
+ * such as "-" or "3.", or an empty field that has nothing to clear).
  */
-export function createFields({ host, q, draft, onChange }) {
+export function editField(draft, name, textValue, decimals) {
+  const v = parseField(textValue, decimals);
+  if (v === null) {
+    if (textValue.trim() !== "" || !draft) return {};
+    return { draft: name === "median" ? null : validDraft({ ...draft, [name]: null }) };
+  }
+  const next = withField(draft, name, v);
+  return next ? { draft: next } : { invalid: true };
+}
+
+/** What each field shows for `draft`. Low and High wait for a median, and show it as their hint. */
+export function fieldView(draft, decimals) {
+  const text = (v) => (v == null ? "" : v.toFixed(decimals));
+  const hint = draft ? text(draft.median) : "";
+  return {
+    low: { value: text(draft?.low), placeholder: hint, disabled: !draft },
+    median: { value: text(draft?.median), placeholder: "", disabled: false },
+    high: { value: text(draft?.high), placeholder: hint, disabled: !draft },
+  };
+}
+
+/**
+ * `read()` is the Draft now. `onChange(draft | null)` gets each valid edit and keeps it, so that `read` answers with it
+ * afterwards. Clearing the median clears the Draft. A refused value marks the field invalid and changes nothing until
+ * the visitor fixes it or leaves the field.
+ */
+export function createFields({ host, q, read, onChange }) {
   const { decimals } = q.series;
-  let current = draft;
   const root = document.createElement("div");
   root.className = "pr-fields";
   root.dataset.pr = "fields";
@@ -36,21 +63,11 @@ export function createFields({ host, q, draft, onChange }) {
     inputs[name] = input;
 
     input.addEventListener("input", () => {
-      const v = parseField(input.value, decimals);
-      if (v === null) {
-        input.removeAttribute("aria-invalid");
-        if (input.value.trim() !== "" || !current) return; // half-typed text such as "-" or "3."
-        if (name === "median") onChange(null);
-        else onChange(validDraft({ ...current, [name]: null }));
-        return;
-      }
-      const next = withField(current, name, v);
-      if (!next) {
-        input.setAttribute("aria-invalid", "true");
-        return;
-      }
-      input.removeAttribute("aria-invalid");
-      onChange(next);
+      const edit = editField(read(), name, input.value, decimals);
+      if (edit.invalid) input.setAttribute("aria-invalid", "true");
+      else input.removeAttribute("aria-invalid");
+      if (edit.draft !== undefined) onChange(edit.draft);
+      paint();
     });
     input.addEventListener("change", () => {
       input.removeAttribute("aria-invalid");
@@ -59,27 +76,21 @@ export function createFields({ host, q, draft, onChange }) {
   }
   const unit = document.createElement("span");
   unit.className = "pr-unit";
-  unit.textContent = q.series.unit;
   root.appendChild(unit);
 
+  /** Show the Draft. The field being typed in keeps its text, even a refused one, until the visitor leaves it (`force`). */
   function paint(force = false) {
+    const view = fieldView(read(), decimals);
     for (const [name] of FIELDS) {
       const input = inputs[name];
-      if (!force && document.activeElement === input && !input.hasAttribute("aria-invalid")) continue; // the visitor is typing here
-      const v = current?.[name] ?? null;
-      input.value = v === null ? "" : v.toFixed(decimals);
-      input.placeholder = name !== "median" && current ? current.median.toFixed(decimals) : "";
-      if (name !== "median") input.disabled = !current;
+      if (!force && document.activeElement === input) continue;
+      input.value = view[name].value;
+      input.placeholder = view[name].placeholder;
+      if (name !== "median") input.disabled = view[name].disabled;
     }
   }
 
   paint();
   host.appendChild(root);
-  return {
-    root,
-    update(next) {
-      current = next;
-      paint();
-    },
-  };
+  return { root, refresh: () => paint() };
 }

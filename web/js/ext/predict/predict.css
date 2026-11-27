@@ -61,6 +61,8 @@
 .pr-hovertext { fill: var(--gold-bright); font-size: 9.5px; font-variant-numeric: tabular-nums; pointer-events: none; }
 .pr-handle { fill: var(--gold-bright); stroke: #16222f; stroke-width: 1.5; cursor: ns-resize; touch-action: none; }
 .pr-handle-median { fill: #fff3cf; }
+.pr-handle-idle { opacity: .55; }
+.pr-handle-idle:focus-visible { opacity: 1; }
 .pr-handle:focus-visible { outline: none; stroke: #fff; stroke-width: 2.5; }
 .pr-vlabel { fill: var(--pr-ink); font-size: 9.5px; font-variant-numeric: tabular-nums; pointer-events: none; paint-order: stroke; stroke: #16222f; stroke-width: 2.5px; }
 .pr-chart[data-clamped="1"] { outline: 1px dashed rgba(236,208,142,.5); }

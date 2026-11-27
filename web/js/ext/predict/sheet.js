@@ -131,19 +131,19 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
       </nav>`;
     const draft = drafts.get(x.id);
     chart = createChart({ host: body.querySelector(".pr-chartwrap"), q: x, draft, onDraft: (d) => store(x, d, "chart") });
-    fields = createFields({ host: body.querySelector(".pr-fieldswrap"), q: x, draft, onChange: (d) => store(x, d, "fields") });
+    fields = createFields({ host: body.querySelector(".pr-fieldswrap"), q: x, read: () => drafts.get(x.id), onChange: (d) => store(x, d, "fields") });
     syncStatus();
     renderMark();
     addWarmup();
   }
 
-  /** Keep the Draft. `source` is where the edit came from, so the other view can follow. */
+  /** Keep the Draft. `source` is where the edit came from: that view already shows it, the other follows. */
   function store(x, d, source) {
     if (d === null) drafts.clear(x.id);
     else if (!drafts.set(x.id, d)) return;
     else coach.noteDraft();
     if (source !== "chart") chart?.update(d);
-    if (source !== "fields") fields?.update(d);
+    if (source !== "fields") fields?.refresh();
     syncStatus();
     renderMark();
   }

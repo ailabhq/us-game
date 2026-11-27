@@ -1,6 +1,7 @@
 // The Question's chart: 36 periods of history drawn as SVG, with a slot to the right for the next period.
-// A click in the slot sets the median. A drag opens a symmetric range, and once the range exists its low and high
-// handles move on their own. Naive is a dot and Spread a band in the slot, always.
+// A click in the slot sets the median. A drag opens a symmetric range. The low and high handles sit at the median from
+// the moment it exists, so the range can be opened from them or from the Low and High fields, and once the range is
+// open its ends move on their own. Naive is a dot and Spread a band in the slot, always.
 //
 // The y-range comes from the history and the Baselines only (#10 points 2 and 3). The chart reads a Question's
 // history, naive and spread and no other field, so the Print can neither shape the axis nor appear on it.
@@ -191,7 +192,8 @@ export function createChart({ host, q, draft, onDraft }) {
     const hasLow = set && current.low !== null;
     const hasHigh = set && current.high !== null;
     for (const [name, on] of [["low", hasLow], ["high", hasHigh]]) {
-      handles[name].style.display = on ? "" : "none";
+      handles[name].style.display = set ? "" : "none";
+      handles[name].classList.toggle("pr-handle-idle", !on);
       labels[name].style.display = on ? "" : "none";
     }
     range.style.display = hasLow || hasHigh ? "" : "none";
