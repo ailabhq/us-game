@@ -1,0 +1,11 @@
+{"series": {"id": "BPS-CO-54017", "source": "census_permits", "place": {"kind": "county", "id": "54017", "name": "Doddridge County", "state": "WV"}, "unit": "housing units permitted", "decimals": 0, "adjustment": "NSA", "cadence": "monthly", "population": 7711},
+ "evidence": {},
+ "prints": [
+  {"period": "2022-06", "value": 0, "release": "bps-2022-06", "first_seen_at": "2022-07-26T12:00:00Z"},
+  {"period": "2022-07", "value": 0, "release": "bps-2022-07", "first_seen_at": "2022-08-23T12:00:00Z"},
+  {"period": "2022-08", "value": 0, "release": "bps-2022-08", "first_seen_at": "2022-09-26T12:00:00Z"},
+  {"period": "2022-09", "value": 0, "release": "bps-2022-09", "first_seen_at": "2022-10-26T12:00:00Z"},
+  {"period": "2022-10", "value": 0, "release": "bps-2022-10", "first_seen_at": "2022-11-25T13:00:00Z"},
+  {"period": "2022-11", "value": 0, "release": "bps-2022-11", "first_seen_at": "2022-12-23T13:00:00Z"},
+  {"period": "2022-12", "value": 0, "release": "bps-2022-12", "first_seen_at": "2023-01-26T13:00:00Z"}
+ ]}
