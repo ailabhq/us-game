@@ -12,7 +12,8 @@ SEEN = datetime(2020, 1, 1, tzinfo=UTC)
 
 
 def series(adjustment, cadence=Cadence.MONTHLY, decimals=1):
-    return Series("T", "test", Place("state", "t", "Test", "OH"), "percent", decimals, adjustment, cadence, 1)
+    week_ends = "Saturday" if cadence is Cadence.WEEKLY else None
+    return Series("T", "test", Place("state", "t", "Test", "OH"), "percent", decimals, adjustment, cadence, 1, week_ends=week_ends)
 
 
 def prints(values):

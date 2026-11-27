@@ -96,7 +96,8 @@ def scoring_cases() -> dict:
 
 
 def _series(sid: str, kind: str, place: str, state: str, unit: str, decimals: int, adj: Adjustment, cadence: Cadence) -> Series:
-    return Series(sid, "fixture", Place(kind, sid.lower(), place, state), unit, decimals, adj, cadence, 1_000_000)
+    week_ends = "Saturday" if cadence is Cadence.WEEKLY else None
+    return Series(sid, "fixture", Place(kind, sid.lower(), place, state), unit, decimals, adj, cadence, 1_000_000, week_ends=week_ends)
 
 
 def _months(first: Month, last: Month) -> list[Month]:
