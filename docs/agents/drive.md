@@ -163,6 +163,43 @@ EIA's no-value symbols, `NA`, `W`, `-` and `--`, become Void Prints whose reason
 
 `tests/fixtures/game/raw/eia/` holds the area page and the schedule page as fetched on 27 November 2026, with the week of 23 November 2026, and California's history page. `--offline` runs `fetch` and `schedule` from them. `backfill eia --offline` needs all 19 history pages, which a live `backfill eia` saves under `data/raw/game/eia/`. Then `python3 -m game backfill eia --offline --raw data/raw/game --ledger <empty dir>` rebuilds the ledger files that live run wrote, byte for byte. Only the pages the committed files came from rebuild the committed files. A new fetch can return other bytes, so its sha256 and fetch time differ.
 
+### BLS LAUS unemployment
+
+Source `bls_laus` holds the monthly unemployment rate, in percent with 1 decimal, of the 50 states and DC, 387 metros and 3,143 counties. A Series id is BLS's own series id. States are seasonally adjusted, such as Ohio's `LASST390000000000003`. Metros and counties are not seasonally adjusted, such as Columbus's `LAUMT391814000000003` and Franklin County's `LAUCN390490000000003`. The Series are the places on usaciv's map plus Alaska, Hawaii and their metros and counties, which carry population 0. Puerto Rico is left out. The ledger files are `web/data/game/series/LA*.json`.
+
+BLS publishes two LAUS releases a month, both at 10:00 ET. Release `bls-state-2026-09` is the state release for September 2026, and `bls-metro-2026-09` is the metro release. BLS posts the county months to the flat files with the metro release, so a county's Print also belongs to `bls-metro-<month>`. A Print's evidence is the archived release page or the flat file it came from.
+
+| Command | What it does |
+|---|---|
+| `python3 -m game fetch bls_laus` | 12 requests, about 58 MB. For each release it reads the archive index, the schedule page and the 3 newest archived release pages, then the flat file: `la.data.3.AllStatesS` for states and `la.data.0.CurrentU25-29` for metros and counties. The archived pages give states and metros every month of those 3 releases, so a run fills every month that BLS released after the ledger's latest Print, as long as the gap spans at most 3 releases. The flat files give every Series its value for the file's latest month. A second run prints `bls_laus: 3581 Series, 0 new Prints`. |
+| `python3 -m game backfill bls_laus` | 449 requests: the 2 archive indexes and every archived release up to `--now`, 224 state and 223 metro releases from January 2008. It records each month's first Print for every state and metro. Counties have no first-Print history (#23), so `backfill` records none. |
+| `python3 -m game schedule bls_laus --now <ISO>` | 2 requests, one to each schedule page under `https://www.bls.gov/schedule/news_release/`. It prints the next 5 state and metro Releases at or after `--now`. |
+| `python3 -m game.sources._bls check <series_id>...` | Compares up to 25 Series' latest API v1 values with the ledger in one API query. `data/raw/game/bls_api_queries.json` counts the day's queries, and a 26th query in one ET day exits 1 before it is sent. |
+
+A month's first Print is its value in the first release that shows it, normally its own release. An earlier column of a release is a revision, and `fetch` and `backfill` never record one. Two months broke that pattern, and the ledger follows BLS:
+
+- BLS never published a September 2013 release. The October 2013 releases first printed September 2013, on 22 November 2013 for states and 5 December 2013 for metros.
+- BLS never published an October 2025 release because of the 2025 lapse in appropriations. The November 2025 releases show October 2025 as `-`, and the flat files footnote it `X`. Every state and metro has a Void Print for October 2025 with reason `X (Data unavailable due to the 2025 lapse in appropriations.)`.
+
+A Print is first seen at its release: the date in the archived page's name, or for a month the archive index doesn't list yet, the date on the schedule page. If the fetch came first, the fetch time is used instead. A cell holding `-`, `N` or `(D)` is a Void Print whose reason quotes the symbol. A declared Series that printed before and has no row in a release or in a flat file's latest month is a Void Print with reason `Missing (the release has no value for this Series.)`, per #6 point 4. A flat-file row footnoted `C` is a correction. The run prints `errata candidate: <series> <month>: BLS footnote C marks <value> as corrected` to stderr and changes nothing, because only a hand-made erratum changes a Print (#9).
+
+Counties are snapshots. A county's first Print is the flat file's value for the metro release's month, recorded by the first `fetch` after the release. The months before it in the flat file are revisions, so a county month that no `fetch` caught stays out of the ledger. A county becomes eligible only when 36 of its own snapshotted months have a Naive (#23 point 2), so `python3 -m game eligible --source bls_laus` shows every county as ineligible.
+
+Metros keep their history through renames. A row of an archived release belongs to the declared metro whose title starts with the row's first principal city and lists the row's state, or to the metro that `bls_laus.RENAMED` names for it, such as Sarasota-Bradenton-Venice for North Port-Bradenton-Sarasota. Before 2015, BLS published New England's NECTAs, which match today's metros by their first city. 353 metros start in December 2007. The other 34 start with the first month a release listed them for: January 2009 for 3 metros, January 2015 for 19, January 2017 for 1, January 2019 for 1, and January 2025 for 10. Kiryas Joel-Poughkeepsie-Newburgh and Sandusky were not metros from 2015 to 2024, so their 120 months in between are Void with reason `Missing`.
+
+BLS answered 403 to the machine that built this ledger (Akamai "Access Denied"). A 403 exits 1 with `BLS answered 403 Forbidden for <url>. BLS blocks robots whose User-Agent gives no way to contact their owner (https://www.bls.gov/bls/pss.htm, #24 item 26). This run sent User-Agent: <agent>`. The committed ledger comes from Wayback Machine copies instead. `python3 tests/seed_bls_wayback.py <backfill|fetch|schedule> bls_laus [--now <ISO>]` runs a step with a getter that reads each bls.gov URL from its Wayback `id_` capture, which replays the bytes BLS served. It saves each page under its bls.gov URL in `data/raw/game/bls_laus/`, with the capture time as its fetch time and the capture URL as `wayback` in its `.meta.json`. It skips a capture that the crawler cut short. The Wayback Machine's rate limit holds it to about 3 pages a minute, so seeding every release takes hours. The source code itself requests only bls.gov.
+
+To rebuild the committed ledger, run the two steps offline over the saved pages into an empty folder:
+
+```sh
+python3 -m game backfill bls_laus --offline --raw data/raw/game --ledger /tmp/laus --now 2026-11-27T18:00Z
+python3 -m game fetch bls_laus --offline --raw data/raw/game --ledger /tmp/laus --now 2026-11-27T18:00Z
+```
+
+The two runs print `bls_laus: 438 Series, 94655 new Prints` and `bls_laus: 3581 Series, 3530 new Prints`, and `/tmp/laus` then matches `web/data/game/series/LA*.json` byte for byte. Only the pages the committed files came from rebuild them. A Print's evidence holds its page's URL and capture time, so `https://web.archive.org/web/<capture time as YYYYMMDDhhmmss>id_/<url>` returns the page with the same sha256. A new seed can pick newer captures of the archive indexes and the flat files, which add months and change fetch times.
+
+`tests/fixtures/game/raw/bls_laus/` holds both archive indexes, both schedule pages, the 3 newest archived releases of each kind, the state releases for December 2007, September 2025 and November 2025, and the metro releases for December 2007 and November 2025. Its two flat files keep only the declared Series' rows for the files' last 3 months and October 2025, and their `.meta.json` says so. `fetch bls_laus --offline` and `schedule bls_laus --offline` run from them. `python3 tests/make_bls_fixtures.py` copies them from a seeded `data/raw/game/bls_laus`.
+
 ### Fixture ledger
 
 `tests/fixtures/game/ledger` holds six made-up Series from source `fixture`. Each monthly Print is first seen on the 20th of the next month at 15:00Z. Each weekly Print is first seen 6 days after its week ends, at 14:00Z.
