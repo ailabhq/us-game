@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { call, readSession, sessionCookie, sessionCount, signIn, signUp } from "./helpers.js";
+import { call, readSession, register, sessionCookie, sessionCount, signIn, signUp } from "./helpers.js";
 
 const deletedAt = "2026-11-27T12:00:00.000Z";
 
@@ -121,5 +121,57 @@ describe("DELETE /api/account", () => {
     expect(response.status).toBe(404);
     expect(await response.json()).toEqual({ error: "no_player" });
     expect(await readSession(cookie)).toEqual({ player: null, signed_in: true });
+  });
+
+  it("keeps the version saved exactly at Lock and drops one saved a millisecond later", async () => {
+    const { cookie, player } = await signUp(6301, "Somerville");
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO questions (id, turn, lock_at) VALUES ('q-edge', '2026-W48', '2026-11-23T05:00:00.000Z')"),
+      version(player.id, "q-edge", 1, "2026-11-23T05:00:00.000Z"),
+      version(player.id, "q-edge", 2, "2026-11-23T05:00:00.001Z"),
+    ]);
+    await call("/api/account", { method: "DELETE", cookie, headers: { "X-Dev-Now": deletedAt } });
+    const kept = (
+      await env.DB.prepare("SELECT version FROM forecast_versions WHERE player_id = ?").bind(player.id).all()
+    ).results;
+    expect(kept).toEqual([{ version: 1 }]);
+  });
+
+  it("leaves no session and no new Player when a sign-in races the deletion", async () => {
+    for (let round = 0; round < 20; round++) {
+      const githubId = 6400 + round;
+      const { cookie } = await signUp(githubId, `Racer ${githubId}`);
+      const [deleted, signin] = await Promise.all([
+        call("/api/account", { method: "DELETE", cookie }),
+        call(`/auth/dev?github_id=${githubId}&created_at=2020-01-01T00:00:00Z`),
+      ]);
+      expect(deleted.status).toBe(204);
+      const raced = sessionCookie(signin);
+      if (raced) expect((await register(raced, `Reborn ${githubId}`)).status).not.toBe(201);
+      expect(await sessionCount(githubId), `round ${round}`).toBe(0);
+      const players = await env.DB.prepare("SELECT count(*) AS n FROM players WHERE github_id = ?").bind(githubId).first();
+      expect(players.n, `round ${round}`).toBe(0);
+    }
+  });
+
+  it("refuses sign-up from a session that outlived its account's deletion", async () => {
+    const { cookie } = await signUp(6501, "Lamarr");
+    await call("/api/account", { method: "DELETE", cookie });
+    const token = "outlived-session-token";
+    const tokenHash = Array.from(
+      new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token))),
+      (byte) => byte.toString(16).padStart(2, "0"),
+    ).join("");
+    await env.DB.prepare(
+      "INSERT INTO sessions (token_sha256, github_id, created_at, expires_at) VALUES (?, 6501, ?, '2099-01-01T00:00:00.000Z')",
+    )
+      .bind(tokenHash, deletedAt)
+      .run();
+
+    const response = await register(`session=${token}`, "Lamarr Again");
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: "account_deleted" });
+    const players = await env.DB.prepare("SELECT count(*) AS n FROM players WHERE github_id = 6501").first();
+    expect(players.n).toBe(0);
   });
 });

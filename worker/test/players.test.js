@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { call, readSession, register, signIn, signUp } from "./helpers.js";
+import { call, readSession, register, sessionCookie, signIn, signUp } from "./helpers.js";
 
 describe("GET /api/session", () => {
   it("answers a signed-out visitor with a null Player", async () => {
@@ -37,12 +37,25 @@ describe("GET /api/session", () => {
     expect((await readSession(first)).player.id).toBe(player.id);
     expect((await readSession(second)).player.id).toBe(player.id);
   });
+
+  it("keeps a session for 30 days", async () => {
+    const start = Date.parse("2026-11-27T12:00:00.000Z");
+    const at = (ms) => ({ headers: { "X-Dev-Now": new Date(ms).toISOString() } });
+    const response = await call("/auth/dev?github_id=5104&created_at=2020-01-01T00:00:00Z", at(start));
+    const cookie = sessionCookie(response);
+    const thirtyDays = 30 * 86400 * 1000;
+    expect(await (await call("/api/session", { cookie, ...at(start + thirtyDays - 1) })).json()).toEqual({
+      player: null,
+      signed_in: true,
+    });
+    expect(await (await call("/api/session", { cookie, ...at(start + thirtyDays) })).json()).toEqual({ player: null });
+  });
 });
 
 describe("POST /api/players", () => {
-  it("creates a human Player with the name as typed, trimmed", async () => {
+  it("creates a human Player with the name as typed, with runs of spaces collapsed", async () => {
     const cookie = await signIn(5201);
-    const response = await register(cookie, "  Ada Byron  ");
+    const response = await register(cookie, "  Ada   Byron  ");
     expect(response.status).toBe(201);
     const { player } = await response.json();
     expect(player).toMatchObject({ kind: "human", display_name: "Ada Byron" });
@@ -55,12 +68,15 @@ describe("POST /api/players", () => {
   it("refuses a name another Player holds in any case or compatibility form", async () => {
     await signUp(5202, "Turing");
     await signUp(5203, "Straße");
+    await signUp(5210, "Alan Turing");
     const taken = [
       [5204, "turing"],
       [5205, "TURING"],
       [5206, "Ｔｕｒｉｎｇ"],
       [5207, "STRASSE"],
       [5208, "strasse"],
+      [5211, "alan  turing"],
+      [5212, "Alan\u3000Turing"],
     ];
     for (const [githubId, name] of taken) {
       const response = await register(await signIn(githubId), name);
@@ -69,12 +85,59 @@ describe("POST /api/players", () => {
     }
   });
 
+  it("refuses a live Player's name with an invisible character added", async () => {
+    await signUp(5220, "Hypatia");
+    const copies = ["Hypatia\u034f", "Hypatia\ufe0f", "\u3164Hypatia", "Hyp\u200batia", "Hypatia\u2800", "\u2800Hypatia"];
+    for (const name of copies) {
+      const response = await register(await signIn(5221), name);
+      expect(response.status, name).toBe(422);
+      expect(await response.json()).toEqual({ error: "invalid_name" });
+    }
+  });
+
+  it("accepts emoji with their presentation selectors, keycaps and joiners", async () => {
+    const names = ["Ada ❤️", "Ada ☀️", "Ada ✌️", "Ada 1️⃣", "Ada 👩‍💻", "Ada 👩🏽‍💻", "Ada 🏳️‍🌈"];
+    for (const [index, name] of names.entries()) {
+      const response = await register(await signIn(5240 + index), name);
+      expect(response.status, name).toBe(201);
+      expect((await response.json()).player.display_name).toBe(name);
+    }
+  });
+
+  it("treats a name with and without the emoji presentation selector as one name", async () => {
+    await signUp(5250, "Grace ❤️");
+    const response = await register(await signIn(5251), "Grace ❤");
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: "name_taken" });
+  });
+
+  it("refuses joiners and selectors outside an emoji", async () => {
+    const cookie = await signIn(5260);
+    for (const name of ["Ada\u200d", "A\u200dda", "Ada ❤\u200d", "Ada\u200d❤", "Ada ❤\ufe0e", "Naive\ufe0f"]) {
+      expect((await register(cookie, name)).status, name).toBe(422);
+    }
+  });
+
   it("refuses the reserved names in any case", async () => {
     const cookie = await signIn(5301);
-    for (const name of ["Naive", "naive", "SPREAD", "mmf ensemble", "MMF Ensemble", "Deleted player 1"]) {
+    const reserved = [
+      "Naive",
+      "naive",
+      "SPREAD",
+      "mmf ensemble",
+      "MMF  Ensemble",
+      "Deleted player 1",
+      "Deleted  player 1",
+      "Deleted player9",
+      "Deleted playerx",
+    ];
+    for (const name of reserved) {
       const response = await register(cookie, name);
       expect(response.status, name).toBe(409);
       expect(await response.json()).toEqual({ error: "name_reserved" });
+    }
+    for (const name of ["Naive\u034f", "Naive\ufe0f", "\u3164Naive"]) {
+      expect((await register(cookie, name)).status, name).toBe(422);
     }
     expect((await register(cookie, "Naive Bayes")).status).toBe(201);
   });

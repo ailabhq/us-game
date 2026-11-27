@@ -71,6 +71,14 @@ describe("GitHub sign-in", () => {
     expect(await readSession(sessionCookie(response))).toEqual({ player: null, signed_in: true });
   });
 
+  it("prefills only from the GitHub profile name, never the login", async () => {
+    const { state, cookie } = await startOauth("/");
+    mockGithub({ id: 4109, login: "octocat-login", name: null, created_at: "2015-03-01T00:00:00Z" });
+    const response = await call(`/auth/github/callback?code=abc&state=${encodeURIComponent(state)}`, { cookie });
+    expect(response.headers.get("Location")).toBe("/");
+    expect(sessionCookie(response)).toBeDefined();
+  });
+
   it("refuses a state that differs from the cookie's and starts no session", async () => {
     const { cookie } = await startOauth("/");
     const calls = mockGithub({ id: 4102, login: "eve", created_at: "2015-03-01T00:00:00Z" });
@@ -136,11 +144,14 @@ describe("GitHub sign-in", () => {
   });
 
   it("never sends the return target off the site", async () => {
-    for (const target of ["//evil.example/x", "https://evil.example/", "/\\evil.example"]) {
+    const targets = ["//evil.example/x", "https://evil.example/", "/\\evil.example", "/.//evil.example/x", "/./\\evil.example"];
+    for (const target of targets) {
       const response = await call(
         `/auth/dev?github_id=4107&created_at=2020-01-01T00:00:00Z&return=${encodeURIComponent(target)}`,
       );
-      expect(response.headers.get("Location")).toBe("/");
+      expect(response.headers.get("Location"), target).toBe("/");
+      const { state } = await startOauth(target);
+      expect(decodeURIComponent(state.slice(state.indexOf(".") + 1)), target).toBe("/");
     }
   });
 
