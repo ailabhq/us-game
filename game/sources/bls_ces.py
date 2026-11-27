@@ -11,10 +11,12 @@ A Release is one BLS publication for one reference month (#24 item 7). All of a 
 belong to `bls-state-<month>`, the State Employment and Unemployment release. A metro's CES appears
 in BLS's database that day, a week or two before the Metropolitan Area release tables it (#6 point
 2, #7 point 1), and a Print is first seen when it first appeared. The state release page's own text
-says so from the March 2013 release on, "Employment data from the CES program for states and
-metropolitan areas are available online", so from then on a metro's Print is first seen at the
-state release. Earlier metro Prints are first seen at the metro release, because no page says they
-were out before it.
+says so from its release for January 2013, published 18 March 2013, "Employment data from the CES
+program for states and metropolitan areas are available online" (in 2012 it read "available on the
+Internet at www.bls.gov/sae/"), so from then on a metro's Print is first seen at the state release.
+Earlier metro Prints are first seen at the metro release, because no page says they were out before
+it. The state release page sets that time, while the Print's evidence cites the later metro page that
+carries the value.
 
 First Prints come from BLS's archived news releases from January 2008 (#16): the state release's
 seasonally adjusted state table and the metro release's table 3. A month's first Print is its value
