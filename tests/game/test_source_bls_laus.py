@@ -12,6 +12,7 @@ from pathlib import Path
 
 from game import raw
 from game.__main__ import main
+from game.ledger import LEDGER_DIR
 from game.model import Adjustment, Cadence, Month
 from game.sources import _bls, bls_laus
 
@@ -85,6 +86,9 @@ class SeriesTest(unittest.TestCase):
     def test_bls_files_davenport_under_illinois(self):
         davenport = next(m for m in bls_laus.METROS if m.series.place.id == "19340")
         self.assertEqual(davenport.series.id, "LAUMT171934000000003")
+
+    def test_every_declared_series_has_a_committed_ledger_file_and_every_file_is_declared(self):
+        self.assertEqual({p.stem for p in LEDGER_DIR.glob("LA*.json")}, {s.id for s in bls_laus.SERIES})
 
 
 class ArchiveTest(unittest.TestCase):
