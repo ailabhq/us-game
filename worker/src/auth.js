@@ -22,7 +22,8 @@ export async function githubIdHash(env, githubId) {
 function returnTarget(raw, origin) {
   if (!raw?.startsWith("/")) return "/";
   const url = new URL(raw, origin);
-  return url.origin === origin ? url.pathname + url.search + url.hash : "/";
+  const target = url.pathname + url.search + url.hash;
+  return url.origin === origin && !/^\/[/\\]/.test(target) ? target : "/";
 }
 
 function withQuery(target, params, origin) {
@@ -57,14 +58,11 @@ async function signIn(env, nowMs, account, target, origin) {
     const refusal = { signin_error: "account_too_new", joins_at: iso(joinsMs) };
     return redirect(withQuery(target, refusal, origin), clearOauthCookies);
   }
-  const deleted = await env.DB.prepare("SELECT 1 FROM deleted_github_ids WHERE github_id_hash = ?")
-    .bind(await githubIdHash(env, account.githubId))
-    .first();
-  if (deleted) {
-    return redirect(withQuery(target, { signin_error: "account_deleted" }, origin), clearOauthCookies);
-  }
   const player = await env.DB.prepare("SELECT 1 FROM players WHERE github_id = ?").bind(account.githubId).first();
   const sessionCookie = await startSession(env, account.githubId, nowMs);
+  if (!sessionCookie) {
+    return redirect(withQuery(target, { signin_error: "account_deleted" }, origin), clearOauthCookies);
+  }
   const prefill = player || !account.name ? {} : { signup_name: account.name };
   return redirect(withQuery(target, prefill, origin), [sessionCookie, ...clearOauthCookies]);
 }
@@ -112,7 +110,7 @@ async function githubAccount(env, code, verifier, redirectUri) {
   });
   if (!userResponse.ok) throw new HttpError(403, "oauth_failed");
   const user = await userResponse.json();
-  return parseAccount(user.id, user.created_at, user.name || user.login);
+  return parseAccount(user.id, user.created_at, user.name);
 }
 
 async function finishGithubSignIn(request, env) {
