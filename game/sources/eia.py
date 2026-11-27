@@ -6,8 +6,9 @@ never revises these prices (#16), so the dnav history pages are the first-Print 
 Until the week of 31 March 2025 EIA published on the Monday at about 17:00 ET (#16), or on
 Tuesday when the Monday was a government holiday. From the week of 7 April 2025 it publishes on
 Tuesday at about 10:00 ET, or on Wednesday when the Monday or the Tuesday is a holiday. Its
-schedule page lists those holiday dates for the coming year; before that, the federal holiday
-rule rebuilds them. EIA's archived schedule pages from 2003 to 2025 state both rules.
+schedule page lists those holiday dates for the coming year. ARCHIVED_RELEASES holds the dates its
+archived schedule pages listed from 2004 to 2028, closures by executive order and the 2013 shutdown
+among them, and the federal holiday rule rebuilds the weeks neither lists.
 """
 
 from __future__ import annotations
@@ -32,6 +33,46 @@ TUESDAY_RELEASE = time(10, 0)
 VOIDS = {"-": "- (No Data Reported)", "--": "-- (Not Applicable)", "NA": "NA (Not Available)",
          "W": "W (Withheld to avoid disclosure of individual company data)"}
 YEAR_OF_WEEKS = 53
+ARCHIVED_RELEASES = {
+    date.fromisoformat(week): date.fromisoformat(day)
+    for week, day in (pair.split(":") for pair in """
+2004-01-19:2004-01-20 2004-02-16:2004-02-17 2004-05-31:2004-06-01 2004-07-05:2004-07-06
+2004-09-06:2004-09-07 2004-10-11:2004-10-12 2005-01-17:2005-01-18 2005-02-21:2005-02-22
+2005-05-30:2005-05-31 2005-07-04:2005-07-05 2005-09-05:2005-09-06 2005-10-10:2005-10-11
+2005-12-26:2005-12-27 2006-01-02:2006-01-03 2006-01-16:2006-01-17 2006-02-20:2006-02-21
+2006-05-29:2006-05-30 2006-09-04:2006-09-05 2006-10-09:2006-10-10 2006-12-25:2006-12-26
+2007-01-01:2007-01-02 2007-01-15:2007-01-16 2007-02-19:2007-02-20 2007-05-28:2007-05-29
+2007-09-03:2007-09-04 2007-10-08:2007-10-09 2007-11-12:2007-11-13 2007-12-24:2007-12-26
+2009-01-19:2009-01-21 2009-02-16:2009-02-17 2009-05-25:2009-05-26 2009-09-07:2009-09-08
+2009-10-12:2009-10-13 2010-01-18:2010-01-19 2010-02-15:2010-02-16 2010-05-31:2010-06-01
+2010-07-05:2010-07-06 2010-09-06:2010-09-07 2010-10-11:2010-10-12 2011-12-26:2011-12-27
+2012-01-02:2012-01-03 2012-01-16:2012-01-17 2012-02-20:2012-02-21 2012-05-28:2012-05-29
+2012-09-03:2012-09-04 2012-10-08:2012-10-09 2012-11-12:2012-11-13 2013-01-21:2013-01-22
+2013-02-18:2013-02-19 2013-05-27:2013-05-28 2013-09-02:2013-09-03 2013-10-14:2013-10-17
+2013-11-11:2013-11-12 2014-01-20:2014-01-21 2014-02-17:2014-02-18 2014-05-26:2014-05-27
+2014-09-01:2014-09-02 2014-10-13:2014-10-14 2015-10-12:2015-10-13 2016-01-18:2016-01-19
+2016-02-15:2016-02-16 2016-05-30:2016-05-31 2016-07-04:2016-07-05 2016-09-05:2016-09-06
+2016-10-10:2016-10-11 2016-12-26:2016-12-27 2017-01-02:2017-01-03 2017-01-16:2017-01-17
+2017-02-20:2017-02-21 2017-05-29:2017-05-30 2017-09-04:2017-09-05 2017-10-09:2017-10-10
+2017-12-25:2017-12-26 2018-01-01:2018-01-02 2018-01-15:2018-01-16 2018-02-19:2018-02-20
+2018-05-28:2018-05-29 2018-09-03:2018-09-04 2018-10-08:2018-10-09 2018-11-12:2018-11-13
+2018-12-24:2018-12-26 2019-01-21:2019-01-22 2019-02-18:2019-02-19 2019-05-27:2019-05-28
+2019-09-02:2019-09-03 2019-10-14:2019-10-15 2019-11-11:2019-11-12 2020-01-20:2020-01-21
+2020-02-17:2020-02-18 2020-05-25:2020-05-26 2020-09-07:2020-09-08 2020-10-12:2020-10-13
+2021-01-18:2021-01-19 2021-02-15:2021-02-16 2021-05-31:2021-06-01 2021-07-05:2021-07-06
+2021-09-06:2021-09-07 2021-10-11:2021-10-12 2022-01-17:2022-01-18 2022-02-21:2022-02-22
+2022-05-30:2022-05-31 2022-06-20:2022-06-21 2022-09-05:2022-09-06 2022-10-10:2022-10-11
+2022-12-26:2022-12-27 2023-01-02:2023-01-03 2023-01-16:2023-01-17 2023-02-20:2023-02-21
+2023-05-29:2023-05-30 2023-06-19:2023-06-20 2023-09-04:2023-09-05 2023-10-09:2023-10-10
+2023-12-25:2023-12-26 2024-01-01:2024-01-02 2024-01-15:2024-01-16 2024-02-19:2024-02-20
+2024-05-27:2024-05-28 2024-09-02:2024-09-03 2024-10-14:2024-10-15 2024-11-11:2024-11-12
+2025-01-20:2025-01-21 2025-02-17:2025-02-18 2025-05-26:2025-05-28 2025-09-01:2025-09-03
+2025-10-13:2025-10-15 2025-11-10:2025-11-12 2026-01-19:2026-01-21 2026-02-16:2026-02-18
+2026-05-25:2026-05-27 2026-09-07:2026-09-09 2026-10-12:2026-10-14 2027-01-18:2027-01-20
+2027-02-15:2027-02-17 2027-05-31:2027-06-02 2027-07-05:2027-07-07 2027-09-06:2027-09-08
+2027-10-11:2027-10-13 2028-01-17:2028-01-19
+""".split())
+}
 
 WEB_DATA = Path(__file__).resolve().parents[2] / "web" / "data"
 
@@ -88,11 +129,13 @@ SERIES = _series()
 
 
 def release_for(week: date, listed: dict[date, date]) -> Release:
-    """`listed` is the schedule page's holiday table. It decides every week in its span, and the
-    federal holiday rule decides the weeks outside it."""
+    """`listed` is the schedule page's holiday table. It decides every week in its span. Outside it,
+    ARCHIVED_RELEASES decides the weeks it lists and the federal holiday rule decides the rest."""
     usual = week if week < TUESDAY_FROM else week + timedelta(days=1)
     if listed and min(listed) <= week <= max(listed):
         day = listed.get(week, usual)
+    elif week in ARCHIVED_RELEASES:
+        day = ARCHIVED_RELEASES[week]
     else:
         day = usual + timedelta(days=1) if is_federal_holiday(week) else usual
         while is_federal_holiday(day):

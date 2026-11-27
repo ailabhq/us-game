@@ -153,7 +153,11 @@ Source `eia` holds the weekly retail price of regular gasoline, all formulations
 | `python3 -m game backfill eia` | 20 requests, about a minute. It reads the holiday schedule and each Series' dnav history page, and records every week since 2000 or 2003. `first_seen_at` is the agency's release time, by the rule below. |
 | `python3 -m game schedule eia --now <ISO>` | One request to `https://www.eia.gov/petroleum/gasdiesel/schedule.php`. It prints the next 5 Releases at or after `--now`, by the rule below. |
 
-EIA's release time follows two rules. Up to the week of 31 March 2025, EIA released a week on its Monday at 17:00 ET, or on Tuesday at 17:00 ET when the Monday was a federal holiday. From the week of 7 April 2025, EIA releases on Tuesday at 10:00 ET, or on Wednesday when the Monday or the Tuesday is a federal holiday. `game.clock.federal_holidays()` computes the holidays OPM observes, with Juneteenth from 2021 and a weekend holiday on the nearest weekday. For the weeks that the schedule page's holiday table spans, the table decides the release date.
+EIA's release time follows two rules. Up to the week of 31 March 2025, EIA released a week on its Monday at 17:00 ET, or on Tuesday at 17:00 ET when the Monday was a federal holiday. From the week of 7 April 2025, EIA releases on Tuesday at 10:00 ET, or on Wednesday when the Monday or the Tuesday is a federal holiday. `game.clock.federal_holidays()` computes the holidays OPM observes in the Washington, DC area. That includes Juneteenth from 2021, Inauguration Day, and a weekend holiday on the nearest weekday. Three sources decide a week's release date, in this order:
+
+1. The holiday table on the schedule page decides the weeks it spans.
+2. `eia.ARCHIVED_RELEASES` decides the weeks it lists. It holds the 138 holiday rows from 2004 to 2028 in EIA's archived schedule pages, and `tests/fixtures/game/eia_archived_releases.tsv` cites the Wayback copy behind each row. The holiday rule misses three of the rows. Executive orders closed the government on 24 December 2007 and 24 December 2018, and the 2013 shutdown held the week of 14 October to Thursday 17 October.
+3. The holiday rule decides every other week.
 
 EIA's no-value symbols, `NA`, `W`, `-` and `--`, become Void Prints whose reason quotes the symbol. Houston's week of 8 July 2024 and Miami's week of 11 September 2017 are `NA`.
 

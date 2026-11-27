@@ -39,8 +39,10 @@ def _observed(d: date) -> date:
 
 @cache
 def federal_holidays(year: int) -> frozenset[date]:
-    """The days OPM observes as federal holidays for `year`. A Saturday holiday is observed on the
-    Friday before, so New Year's Day can fall on 31 December of the year before."""
+    """The days OPM observes as federal holidays for `year` in the Washington, DC area, where EIA and
+    BLS work. A Saturday holiday is observed on the Friday before, so New Year's Day can fall on 31
+    December of the year before. Inauguration Day, 20 January after a presidential election, is a
+    holiday only in that area, moves to the 21st from a Sunday and is not observed on a Saturday."""
     fixed = [date(year, 1, 1), date(year, 7, 4), date(year, 11, 11), date(year, 12, 25)]
     if year >= 2021:
         fixed.append(date(year, 6, 19))
@@ -52,6 +54,9 @@ def federal_holidays(year: int) -> frozenset[date]:
         _nth_weekday(year, 10, 0, 2),
         _nth_weekday(year, 11, 3, 4),
     ]
+    inauguration = date(year, 1, 20)
+    if year % 4 == 1 and inauguration.weekday() != 5:
+        by_rule.append(inauguration + timedelta(days=1) if inauguration.weekday() == 6 else inauguration)
     return frozenset({_observed(d) for d in fixed} | set(by_rule))
 
 

@@ -1,6 +1,7 @@
 """The EIA gasoline source, on the pages saved in tests/fixtures/game/raw/eia."""
 
 import contextlib
+import csv
 import hashlib
 import io
 import json
@@ -8,6 +9,7 @@ import tempfile
 import unittest
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
+from unittest import mock
 
 from game import raw
 from game.__main__ import main
@@ -17,6 +19,7 @@ from game.model import Adjustment, Cadence, Week
 from game.sources import eia
 
 PAGES = Path(__file__).parents[1] / "fixtures" / "game" / "raw"
+ARCHIVED = Path(__file__).parents[1] / "fixtures" / "game" / "eia_archived_releases.tsv"
 WEB_DATA = Path(__file__).parents[2] / "web" / "data"
 FIXTURE_WEEK = Week(date(2026, 11, 23))
 NOW = datetime(2026, 11, 27, 18, 0, tzinfo=UTC)
@@ -150,6 +153,26 @@ class ReleaseTimeTest(unittest.TestCase):
         self.assertEqual(eia.release_for(date(2026, 1, 19), listed).id, "eia-2026-01-21")
         self.assertEqual(eia.release_for(date(2026, 5, 25), listed).id, "eia-2026-05-26")
         self.assertEqual(eia.release_for(date(2026, 11, 23), listed).id, "eia-2026-11-24")
+        self.assertEqual(eia.release_for(date(2013, 10, 14), {date(2013, 10, 14): date(2013, 10, 15)}).id, "eia-2013-10-15")
+
+    def test_eia_s_archived_schedule_pages_decide_the_weeks_they_list(self):
+        with ARCHIVED.open(encoding="utf-8") as f:
+            rows = list(csv.DictReader(f, delimiter="\t"))
+        self.assertEqual(eia.ARCHIVED_RELEASES,
+                         {date.fromisoformat(r["week"]): date.fromisoformat(r["release"]) for r in rows})
+        self.assertTrue(all(r["archived_page"].startswith("https://web.archive.org/web/") for r in rows))
+        for week, day in ((date(2007, 12, 24), date(2007, 12, 26)), (date(2009, 1, 19), date(2009, 1, 21)),
+                          (date(2013, 10, 14), date(2013, 10, 17)), (date(2018, 12, 24), date(2018, 12, 26))):
+            with self.subTest(week=week):
+                r = eia.release_for(week, {})
+                self.assertEqual((r.id, r.at.astimezone(ET)), (f"eia-{day}", datetime.combine(day, time(17), tzinfo=ET)))
+
+    def test_the_holiday_rule_agrees_with_every_archived_week_but_three_closures(self):
+        archived = dict(eia.ARCHIVED_RELEASES)
+        with mock.patch.dict(eia.ARCHIVED_RELEASES, clear=True):
+            differ = {w for w, day in archived.items() if eia.release_for(w, {}).id != f"eia-{day}"}
+        self.assertEqual(differ, {date(2007, 12, 24), date(2013, 10, 14), date(2018, 12, 24)})
+        self.assertEqual(eia.release_for(date(2011, 1, 17), {}).id, "eia-2011-01-18")
 
     def test_backfill_rebuilds_first_seen_at_from_the_release_time(self):
         prints = {(p.series_id, p.period): p for p in self.backfilled}

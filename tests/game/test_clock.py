@@ -62,6 +62,17 @@ class FederalHolidayTest(unittest.TestCase):
         self.assertFalse(is_federal_holiday(date(2020, 6, 19)))
         self.assertTrue(is_federal_holiday(date(2021, 6, 18)))
 
+    def test_inauguration_day_follows_a_presidential_election(self):
+        self.assertTrue(is_federal_holiday(date(2009, 1, 20)))
+        self.assertTrue(is_federal_holiday(date(2021, 1, 20)))
+        self.assertFalse(is_federal_holiday(date(2022, 1, 20)))
+        self.assertEqual(len(federal_holidays(2021)), 12)
+
+    def test_inauguration_day_moves_from_a_sunday_but_not_from_a_saturday(self):
+        self.assertTrue(is_federal_holiday(date(1985, 1, 21)))
+        self.assertFalse(is_federal_holiday(date(2029, 1, 19)))
+        self.assertFalse(is_federal_holiday(date(2029, 1, 22)))
+
 
 if __name__ == "__main__":
     unittest.main()
