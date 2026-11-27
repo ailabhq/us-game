@@ -9,3 +9,9 @@ __pycache__/
 out/
 dist/
 usaciv.zip
+worker/.dev.vars
+worker/.dev.vars.*
+!worker/.dev.vars.example
+worker/.env
+worker/.wrangler/
+worker/node_modules/

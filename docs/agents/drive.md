@@ -7,6 +7,7 @@ A live lane boots the site from a checkout of the PR head and drives it with Pla
 | Port | Server |
 |---|---|
 | 8765 | The site from `web/`, run by `python3 -m pipeline serve`. |
+| 8787 | The site and the API from one Worker, run by `npm run --prefix worker dev`. |
 | 8799 | Pristine usaciv `web/`, the baseline for regression and perf lanes. |
 
 ## Boot the site
@@ -28,6 +29,66 @@ Start tmux on a private socket with `tmux -L <lane>`, where `<lane>` is a name n
 	```
 
 3. When the lane is done, stop the server with `tmux -L <lane> kill-server`.
+
+## Boot the site with the Worker
+
+The Worker in `worker/` serves `web/` as static assets and answers the four prefixes `/api/`, `/auth/`, `/t/` and `/r/` on the same origin. It runs locally under `wrangler dev` with a local D1 database. No command in this section needs a Cloudflare login. If one asks for it, stop and report.
+
+1. From the checkout root, install wrangler, copy the dev variables, and apply the migrations to the local D1 database:
+
+	```sh
+	npm ci --prefix worker
+	cp worker/.dev.vars.example worker/.dev.vars
+	npm run --prefix worker db:local
+	```
+
+	`db:local` applies every migration in `worker/migrations/` that the local database lacks. A second run prints "No migrations to apply!".
+
+2. Choose the two ports for this lane, and check that both are free. `wrangler.toml` sets port 8787 and inspector port 9229. A lane that runs alone uses those. If other lanes run a Worker at the same time, give each lane its own pair away from the defaults, such as 8801 and 9301 for lane 1 and 8802 and 9302 for lane 2:
+
+	```sh
+	port=8801 inspector=9301
+	lsof -nP -iTCP:$port -sTCP:LISTEN
+	lsof -nP -iTCP:$inspector -sTCP:LISTEN
+	```
+
+	If either `lsof` prints a line, another server holds that port. Choose another pair and check again. Never go on against a port that is taken, because the lane would drive that other server.
+
+3. Start the Worker in tmux on those ports, and copy its output to a log file of this lane:
+
+	```sh
+	log=/tmp/worker-<lane>.log
+	rm -f "$log"
+	tmux -L <lane> new-session -d -s worker -c "$PWD" "npm run --prefix worker dev -- --port $port --inspector-port $inspector 2>&1 | tee $log"
+	```
+
+	When `wrangler dev` exits, the tmux session ends with it. The log file stays.
+
+4. Wait until this lane's Worker is ready, or until it fails:
+
+	```sh
+	until grep -sqE "Ready on http://localhost:$port|ERROR" "$log" || ! tmux -L <lane> has-session -t worker 2>/dev/null; do sleep 0.5; done
+	grep "Ready on http://localhost:$port" "$log" && curl -s "http://127.0.0.1:$port/api/x"
+	```
+
+	Go on only when the second command prints the "Ready on" line and then `{"error":"not_found"}`. Otherwise read the log with `cat "$log"`, stop the lane with `tmux -L <lane> kill-server`, and start again at step 2 with another pair. "Address already in use" in the log means that another server took one of the ports.
+
+5. When the lane is done, stop the Worker with `tmux -L <lane> kill-server`.
+
+The local D1 database is one SQLite file under `worker/.wrangler/state/v3/d1/`. Read it with `sqlite3` for diagnostics only:
+
+```sh
+sqlite3 "$(find worker/.wrangler/state/v3/d1 -name '*.sqlite' ! -name metadata.sqlite)" .tables
+```
+
+In an ovnfs checkout, `sqlite3` fails on that file with "unable to open database file". Copy the folder with its `-wal` file to a path of your own lane first, then read the copy. The `-X` flag skips extended attributes, which can make a plain `cp -R` fail with "Attribute not found" and exit 1:
+
+```sh
+rm -rf /tmp/d1-copy-<lane> && cp -RX worker/.wrangler/state/v3/d1/miniflare-D1DatabaseObject /tmp/d1-copy-<lane>
+sqlite3 "$(find /tmp/d1-copy-<lane> -name '*.sqlite' ! -name metadata.sqlite)" .tables
+```
+
+To start from an empty database, stop the Worker, delete `worker/.wrangler/`, and run `db:local` again. Git ignores `worker/.dev.vars`, any other `worker/.dev.vars.*` file except the example, `worker/.env` and `worker/.wrangler/`.
 
 ## Serve pristine usaciv as the baseline
 
