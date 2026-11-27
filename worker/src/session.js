@@ -1,3 +1,4 @@
+import { githubIdHash } from "./auth.js";
 import { HttpError, cookies, iso, sessionCookieName, setCookie } from "./http.js";
 
 const sessionMaxAge = 30 * 86400;
@@ -25,12 +26,20 @@ export async function sha256(text) {
 
 export async function startSession(env, githubId, nowMs) {
   const token = randomToken(32);
-  await env.DB.batch([
+  const [, inserted] = await env.DB.batch([
     env.DB.prepare("DELETE FROM sessions WHERE github_id = ? AND expires_at <= ?").bind(githubId, iso(nowMs)),
     env.DB.prepare(
-      "INSERT INTO sessions (token_sha256, github_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
-    ).bind(hex(await sha256(token)), githubId, iso(nowMs), iso(nowMs + sessionMaxAge * 1000)),
+      `INSERT INTO sessions (token_sha256, github_id, created_at, expires_at)
+       SELECT ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM deleted_github_ids WHERE github_id_hash = ?)`,
+    ).bind(
+      hex(await sha256(token)),
+      githubId,
+      iso(nowMs),
+      iso(nowMs + sessionMaxAge * 1000),
+      await githubIdHash(env, githubId),
+    ),
   ]);
+  if (inserted.meta.changes === 0) return null;
   return setCookie(sessionCookieName, token, { maxAge: sessionMaxAge });
 }
 
