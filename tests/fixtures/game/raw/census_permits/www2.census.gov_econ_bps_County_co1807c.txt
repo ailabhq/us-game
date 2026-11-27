@@ -1,0 +1,5 @@
+Survey,FIPS,FIPS,Region,Division,County,,1-unit,,,2-units,,,3-4 units,,,5+ units,,,1-unit rep,,,2-units rep,,,3-4 units rep,,, 5+units rep
+Date,State,County,Code,Code,Name,Bldgs,Units,Value,Bldgs,Units,Value,Bldgs,Units,Value,Bldgs,Units,Value,Bldgs,Units,Value,Bldgs,Units,Value,Bldgs,Units,Value,Bldgs,Units,Value
+ 
+201807,04,013,4,8,Maricopa County               ,1674,1674,488796725,10,20,3653772,3,12,1306113,43,1410,145615822,1452,1452,423085044,10,20,3653772,3,12,1306113,39,1368,139639785
+201807,06,037,4,9,Los Angeles County            ,475,475,201366791,29,58,11152641,5,15,3485352,27,611,108705652,379,379,146942779,29,58,11152641,3,9,1911000,20,559,97730209
