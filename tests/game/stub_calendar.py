@@ -4,7 +4,7 @@ POST <prefix>/digest answers a timestamp that appends a per-prefix salt and ends
 attestation naming <origin><prefix>. GET <prefix>/timestamp/<commitment> answers 404 until the
 calendar is confirmed, then a timestamp that ends in a Bitcoin attestation.
 
-As a script, `python3 tests/game/stub_calendar.py --port 9511 --confirm-file /path/to/flag` serves
+As a script, from the repo root, `python3 -m tests.game.stub_calendar --port 9511 --confirm-file /path/to/flag` serves
 the prefixes /a and /b, so a Worker with OTS_CALENDARS=http://127.0.0.1:9511/a,http://127.0.0.1:9511/b
 gets two replies whose leading operations differ. Creating the flag file confirms every commitment.
 """

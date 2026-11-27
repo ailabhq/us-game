@@ -569,7 +569,7 @@ The rules `settle` applies:
 - A Print settles on its snapshot. The ledger must hold the same first Print and cite its evidence. Both fetches must come after the Lock, and `first_seen_at` must be what `fetch` writes for that fetch. A `first_seen_at` before a Lock that passed between the fetch and the release, which `ledger record --now` can write, makes `settle` exit 1.
 - `voids.json` is `[{"question", "reason"}]`. `errata.json` is `[{"question", "notice", "value" | "void"}]`, where `notice` is a non-empty citation of the agency's notice, normally its URL. A missing file reads as empty, and an entry that names a Question no packet holds exits 1. A discontinued Series, `voids.json`, an erratum, the agency's own Void and the Print apply in that order.
 
-`tests/game/stub_calendar.py` serves two stub OpenTimestamps calendars for a lane. Run `python3 tests/game/stub_calendar.py --port 9511 --confirm-file <path>` and set `OTS_CALENDARS=http://127.0.0.1:9511/a,http://127.0.0.1:9511/b` in `worker/.dev.vars`. A stamp then stores a pending `.ots`, and `lock upgrade` finds a Bitcoin attestation once the confirm file exists.
+`tests/game/stub_calendar.py` serves two stub OpenTimestamps calendars for a lane. From the repo root, run `python3 -m tests.game.stub_calendar --port 9511 --confirm-file <path>` and set `OTS_CALENDARS=http://127.0.0.1:9511/a,http://127.0.0.1:9511/b` in `worker/.dev.vars`. A stamp then stores a pending `.ots`, and `lock upgrade` finds a Bitcoin attestation once the confirm file exists.
 
 ### Run a command in tmux
 
