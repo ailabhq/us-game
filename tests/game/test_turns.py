@@ -24,7 +24,7 @@ from game.model import Adjustment, Cadence, Place, Print, Release, Series, Week
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "game" / "turns"
 RAW_DIR = FIXTURES.parent / "raw"
 REGENERATE_SERIES = ('d=$(mktemp -d) && python3 -m game turn open --now 2026-11-30T05:00Z --offline --data "$d" '
-                     '&& cp "$d/series.json" web/data/game/series.json && rm -r "$d"')
+                     '&& cat "$d/series.json" > web/data/game/series.json && rm -r "$d"')
 GAS = tuple(f"GAS-{c}" for c in "ABCDEFGHIJKL")
 W49_LOCK = datetime(2026, 11, 30, 5, tzinfo=UTC)
 W50_LOCK = datetime(2026, 12, 7, 5, tzinfo=UTC)

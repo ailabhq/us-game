@@ -204,7 +204,7 @@ python3 -m game turn open --now 2026-11-30T05:00Z --offline --data /tmp/<lane>-g
 `web/data/game/series.json` holds every registered source's Series, so a PR that adds a source regenerates it and commits the result. `tests/game/test_turns.py` fails with this command when the committed file differs from what `turn open` writes:
 
 ```sh
-d=$(mktemp -d) && python3 -m game turn open --now 2026-11-30T05:00Z --offline --data "$d" && cp "$d/series.json" web/data/game/series.json && rm -r "$d"
+d=$(mktemp -d) && python3 -m game turn open --now 2026-11-30T05:00Z --offline --data "$d" && cat "$d/series.json" > web/data/game/series.json && rm -r "$d"
 ```
 
 A Question's id is `<series id>/<period>`, such as `EIA-CA/2026-12-07`. It asks the period that its Release first publishes. The packet holds `turn`, `lock_at`, `as_of`, `seed`, `featured`, `releases` and `questions`. Each Release lists its id, time, period, every Series it publishes, number of Questions and its eligible Series. Each Question holds the Series header, the period, its Release's id and time, `scale`, `naive`, `spread` and `history`. `history` lists each period's first Print seen at `--now`, from 3 years before the period on, and at least 36 with a value. An erratum does not replace a first Print there, though Naive and Spread read the corrected value. `naive.years_back` is 1 when the seasonal change comes from last year. Compare it, not `seasonal_year`, because a week ending 30 or 31 December takes its year-ago stretch from its own calendar year.
