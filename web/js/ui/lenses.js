@@ -83,14 +83,17 @@ export function initLensDock(opts) {
   const legend = document.getElementById("legend");
   let active = null;
   let band = null;
-  // The saved ids stay as saved: an extension lens registers after this runs, so its id must survive until it exists.
-  let saved = (loadRecent() || DEFAULT_RECENT).slice(0, 3);
+  // The saved ids stay as saved until the extensions have installed: an extension lens registers after this runs, so its
+  // id must survive until it exists. After that an id that is still unknown is dropped on the next write, as before.
+  let saved = loadRecent() || DEFAULT_RECENT;
+  let settled = false;
   const recent = () => {
     const row = saved.filter((id) => byId.has(id));
     for (const l of lenses) if (row.length < 3 && !row.includes(l.id)) row.push(l.id);
-    return row;
+    return row.slice(0, 3);
   };
   const remember = (id) => {
+    if (settled) saved = recent();
     saved = [id, ...saved.filter((x) => x !== id)].slice(0, 3);
     saveRecent(saved);
   };
@@ -460,6 +463,8 @@ export function initLensDock(opts) {
       renderLegend();
       showBand();
     },
+    /** The extensions have installed: a saved recent id that is not registered by now is dropped on the next write. */
+    settle() { settled = true; },
     remember(id) {
       if (!byId.has(id) || recent().includes(id)) return;
       remember(id);

@@ -838,8 +838,10 @@ the ticks, so keep `unit` a plain phrase ("adherents per 100 residents"), not pa
 Registering an id again replaces that lens and clears its legend histogram. If the replaced lens is active, the map and
 the legend redraw with the new lens and keep the highlighted band, and the `"lens"` event fires with the new object, so a
 listener that compares lenses by identity follows the replacement. A saved recent lens that is not registered yet keeps
-its place in `civusa.recentLenses` and returns to the quick row when it registers. `group` is a lenses.json
-group entry `{id, name, icon?}`. `registerLens` sets `lens.group` to its id, and `app.data.lenses.groups` gets the entry
+its place in `civusa.recentLenses` until the `"extensions"` event and returns to the quick row when it registers. A saved
+id that is still not registered after that event is dropped the next time the list is written, as without extensions.
+`group` is a lenses.json group entry `{id, name, icon?}`. `registerLens` sets `lens.group` to its id, and
+`app.data.lenses.groups` gets the entry
 when no group has that id. Without `group`, an unknown `lens.group` becomes a new group named after its id. The legend's
 source line names the sources.json entry for `lens.source`, or `lens.source` itself, with that entry's vintage or else
 the optional `lens.vintage`. The line never shows the lenses.json vintage. A link whose `#lens=` names a lens that is not
