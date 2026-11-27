@@ -145,7 +145,8 @@ def release_for(week: date, listed: dict[date, date]) -> Release:
 
 def _release(week: date, day: date) -> Release:
     at = MONDAY_RELEASE if week < TUESDAY_FROM else TUESDAY_RELEASE
-    return Release(f"eia-{day}", datetime.combine(day, at, tzinfo=ET).astimezone(UTC))
+    when = datetime.combine(day, at, tzinfo=ET).astimezone(UTC)
+    return Release(f"eia-{day}", when, Week(week), tuple(a.series_id for a in AREAS))
 
 
 def schedule(now: datetime, get: Get) -> list[Release]:

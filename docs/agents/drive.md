@@ -137,7 +137,7 @@ A source module exports four names, and the commands call them like this:
 | `SERIES` | A sequence of `Series`, each naming the module as its source. |
 | `fetch_latest(now, get)` | Returns the Prints on the latest pages as a list of `Print`. |
 | `backfill(now, get)` | Returns the first-Print history as a list of `Print`. |
-| `schedule(now, get)` | Returns a list of `Release(id, at)`. The command keeps those at or after `now` and sorts them. |
+| `schedule(now, get)` | Returns a list of `Release(id, at, period, series)`. `period` is the reference period that the Release first publishes, and `series` is the tuple of Series ids it covers, at least one. A Turn asks each Series for the period whose first scheduled Release falls in its week (#24 item 2). The command keeps the Releases at or after `now` and sorts them. |
 
 `now` is the `--now` instant in UTC. `get(url)` returns a `game.raw.Raw` with `url`, `body` bytes and `fetched_at`, and `raw.evidence` is the Print's evidence. The command records the returned Prints into the ledger, so a source never writes a file. It also rewrites a ledger's header when the module's `Series` changed.
 

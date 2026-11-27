@@ -10,7 +10,7 @@ import tempfile
 import threading
 import unittest
 import urllib.error
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -40,9 +40,9 @@ def _prints(now, get):
 
 
 def _schedule(now, get):
-    return [Release("fake-2026-11-17", datetime(2026, 11, 17, 15, tzinfo=UTC)),
-            Release("fake-2026-12-01", datetime(2026, 12, 1, 15, tzinfo=UTC)),
-            Release("fake-2026-11-24", datetime(2026, 11, 24, 15, tzinfo=UTC))]
+    return [Release(f"fake-{day}", datetime.combine(day, time(15), tzinfo=UTC), Week(day - timedelta(days=1)),
+                    ("FAKE-A", "FAKE-B"))
+            for day in (date(2026, 11, 17), date(2026, 12, 1), date(2026, 11, 24))]
 
 
 FAKE = SimpleNamespace(SERIES=(_series("FAKE-A"), _series("FAKE-B")), fetch_latest=_prints, backfill=_prints,
@@ -154,6 +154,10 @@ class SourceCommandTest(unittest.TestCase):
             code, out, _ = self.run_cli("schedule", "fake", "--offline")
         self.assertEqual(code, 1)
         self.assertIn("no Release scheduled", out)
+
+    def test_a_release_names_at_least_one_series(self):
+        with self.assertRaisesRegex(ValueError, "names no Series"):
+            Release("fake-2026-12-01", datetime(2026, 12, 1, 15, tzinfo=UTC), Week(date(2026, 11, 30)), ())
 
 
 class _Recorder(http.server.BaseHTTPRequestHandler):

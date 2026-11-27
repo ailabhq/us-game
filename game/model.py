@@ -114,10 +114,14 @@ class Evidence:
 class Release:
     id: str
     at: datetime
+    period: Period
+    series: tuple[str, ...]
 
     def __post_init__(self) -> None:
         if self.at.tzinfo is None:
             raise ValueError(f"Release {self.id}: its time needs a time zone")
+        if not self.series:
+            raise ValueError(f"Release {self.id}: it names no Series")
 
 
 @dataclass(frozen=True)

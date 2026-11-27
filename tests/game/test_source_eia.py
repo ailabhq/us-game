@@ -209,6 +209,12 @@ class ScheduleTest(unittest.TestCase):
         upcoming = [r for r in eia.schedule(now, fixture_page) if r.at >= now]
         self.assertEqual([r.id for r in upcoming[:2]], ["eia-2028-05-23", "eia-2028-05-31"])
 
+    def test_each_release_names_the_week_it_first_publishes_and_the_19_series(self):
+        releases = {r.id: r for r in eia.schedule(NOW, fixture_page)}
+        self.assertEqual((releases["eia-2026-12-01"].period, releases["eia-2027-01-20"].period),
+                         (Week(date(2026, 11, 30)), Week(date(2027, 1, 18))))
+        self.assertEqual({r.series for r in releases.values()}, {tuple(s.id for s in eia.SERIES)})
+
 
 class FetchCommandTest(unittest.TestCase):
     def setUp(self):
