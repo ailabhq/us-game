@@ -39,6 +39,7 @@ API_QUERIES_PER_DAY = 25
 API_COUNTER = Path(__file__).resolve().parents[2] / "data" / "raw" / "game" / "bls_api_queries.json"
 UA_RULE = ("BLS blocks robots whose User-Agent gives no way to contact their owner "
            "(https://www.bls.gov/bls/pss.htm, #24 item 26)")
+BLOCKED = "A 403 to a User-Agent that does give a contact means BLS blocks this host or network"
 
 MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 LAPSE = "X (Data unavailable due to the 2025 lapse in appropriations.)"
@@ -55,8 +56,17 @@ def release_id(kind: str, month: Month) -> str:
     return f"bls-{kind}-{month}"
 
 
-def release_at(day: date) -> datetime:
-    return datetime.combine(day, RELEASE_TIME, tzinfo=ET).astimezone(UTC)
+RELEASE_LINE = re.compile(r"For\s+release:?\s+(\d{1,2}):(\d\d)\s*([ap])\.?m\.?", re.I)
+
+
+def release_at(day: date, body: bytes = b"") -> datetime:
+    """When BLS released the archived page `body` on `day`: the clock of its "For release 3:00 p.m.
+    (EDT) Thursday, July 18, 2013" line, which a page of 18 July 2013 gives because BLS moved that
+    release up by a day after posting state tables early. A page without the line, or no page,
+    gives 10:00 ET, the hour of every other release."""
+    line = RELEASE_LINE.search(re.sub(r"<[^>]+>", " ", page_text(body)))
+    clock = time(int(line[1]) % 12 + (12 if line[3].lower() == "p" else 0), int(line[2])) if line else RELEASE_TIME
+    return datetime.combine(day, clock, tzinfo=ET).astimezone(UTC)
 
 
 def fetch(get: Get, url: str) -> Raw:
@@ -66,7 +76,7 @@ def fetch(get: Get, url: str) -> Raw:
     except urllib.error.HTTPError as exc:
         if exc.code == 403:
             raise PermissionError(f"BLS answered 403 Forbidden for {url}. {UA_RULE}. "
-                                  f"This run sent User-Agent: {user_agent()}") from exc
+                                  f"This run sent User-Agent: {user_agent()}. {BLOCKED}.") from exc
         raise
 
 
@@ -318,7 +328,9 @@ NUMBER = r"c?(?:-|\(D\)|N|-?[\d,]+(?:\.\d+)?)"
 
 def _text_table(block: str) -> TextTable:
     lines = block.splitlines()
-    years_at = next(i for i, line in enumerate(lines) if re.fullmatch(r"(\s+\d{4}p?)+\s*", line))
+    years_at = next((i for i, line in enumerate(lines) if re.fullmatch(r"(\s+\d{4}p?)+\s*", line)), None)
+    if years_at is None:
+        raise ValueError("the preformatted table has no line of column years")
     month_line = next(line for line in reversed(lines[:years_at]) if re.search(r"[A-Za-z]{3}", line))
     months = [(m.start(), m.end(), m[0]) for m in re.finditer(r"[A-Z][a-z]+\.?", month_line)]
     columns = []
@@ -406,7 +418,10 @@ def check(argv: list[str] | None = None) -> int:
         path = path_for(args.ledger, sid)
         held = Ledger.load(path).current(latest[sid].month) if sid in latest and path.exists() else None
         api = latest.get(sid)
-        api_text = f"{api.month} {api.value}" + (f" ({api.footnotes})" if api and api.footnotes else "") if api else "none"
+        if api is None:
+            print(f"{sid}: API has no data for it")
+            continue
+        api_text = f"{api.month} {api.value}" + (f" ({api.footnotes})" if api.footnotes else "")
         if held is None:
             print(f"{sid}: API {api_text}, ledger has no Print for it")
             continue

@@ -9,6 +9,7 @@ import unittest
 import urllib.error
 from datetime import UTC, date, datetime
 from pathlib import Path
+from unittest import mock
 
 from game import raw
 from game.__main__ import main
@@ -20,6 +21,7 @@ PAGES = Path(__file__).parents[1] / "fixtures" / "game" / "raw" / "bls_laus"
 WEB_DATA = Path(__file__).parents[2] / "web" / "data"
 NOW = datetime(2026, 11, 27, 18, 0, tzinfo=UTC)
 OHIO, COLUMBUS, FRANKLIN = "LASST390000000000003", "LAUMT391814000000003", "LAUCN390490000000003"
+SANDUSKY = "LAUMT394178000000003"
 UNADJUSTED = _bls.FLAT_URL.format("la", "la.data.0.CurrentU25-29")
 
 
@@ -31,20 +33,50 @@ def release(month, name, day):
     return _bls.Archived(month, _bls.ARCHIVE_URL + name, day)
 
 
-def edited_flat_files(edit):
-    """The fixture flat files with `edit` applied to each line after the header."""
+def edited_flat_files(edit, fetched_at=None):
+    """The fixture flat files with `edit` applied to each line after the header: it returns the
+    line's new text, which may hold several lines, or None to drop the line. `fetched_at` replaces
+    the files' capture time."""
     def get(url):
         page = fixture_page(url)
         if "/pub/time.series/" not in url:
             return page
         header, *lines = page.body.decode().splitlines(keepends=True)
         kept = [e for e in (edit(line) for line in lines) if e is not None]
-        return raw.Raw(url, (header + "".join(kept)).encode(), page.fetched_at)
+        return raw.Raw(url, (header + "".join(kept)).encode(), fetched_at or page.fetched_at)
     return get
+
+
+def renamed_columbus(get):
+    """`get`, with Columbus, OH named Dublin-Columbus in the newest metro release, as BLS would if its
+    first principal city changed."""
+    def renamed(url):
+        page = get(url)
+        if not url.endswith("metro_09302026.htm"):
+            return page
+        ohio = page.body.index(b'class="sub0">Ohio')
+        body = page.body[:ohio] + page.body[ohio:].replace(b'class="sub1">Columbus</p>',
+                                                           b'class="sub1">Dublin-Columbus</p>', 1)
+        assert body != page.body
+        return raw.Raw(url, body, page.fetched_at)
+    return renamed
 
 
 def by_key(prints):
     return {(p.series_id, p.period): p for p in prints}
+
+
+def shown(p):
+    return p.value, p.void, p.release_id, p.first_seen_at
+
+
+def september_as_october(line):
+    """A flat file line, followed by the same reading for October 2026 if it is September's."""
+    return line + line.replace("M09", "M10") if "\t2026\tM09\t" in line else line
+
+
+def metro_october_release():
+    return {r.id: r.at for r in bls_laus.schedule(NOW, fixture_page)}["bls-metro-2026-10"]
 
 
 def metro_page(url, months, rows):
@@ -100,6 +132,25 @@ class ArchiveTest(unittest.TestCase):
         self.assertNotIn(Month(2025, 10), months)
         self.assertIn(Month(2021, 7), months)
 
+    def test_a_release_takes_its_hour_from_the_for_release_line_of_its_page(self):
+        prints = by_key(bls_laus.first_prints(
+            "state", [release(Month(2013, 6), "laus_07182013.htm", date(2013, 7, 18))], fixture_page))
+        ohio = prints[(OHIO, Month(2013, 6))]
+        self.assertEqual((ohio.release_id, ohio.first_seen_at),
+                         ("bls-state-2013-06", datetime(2013, 7, 18, 19, 0, tzinfo=UTC)))
+
+    def test_the_hour_defaults_to_10_et_for_a_page_without_the_line(self):
+        self.assertEqual(_bls.release_at(date(2008, 3, 11), b"<html>No line</html>"),
+                         datetime(2008, 3, 11, 14, 0, tzinfo=UTC))
+        self.assertEqual(_bls.release_at(date(2008, 3, 11)), datetime(2008, 3, 11, 14, 0, tzinfo=UTC))
+        self.assertEqual(_bls.release_at(date(2008, 1, 18), b"<p>For release: 10:00 A.M. EST</p>"),
+                         datetime(2008, 1, 18, 15, 0, tzinfo=UTC))
+
+    def test_a_release_moved_to_the_afternoon_is_not_out_before_its_page_says(self):
+        july = release(Month(2013, 6), "laus_07182013.htm", date(2013, 7, 18))
+        self.assertEqual(bls_laus._released([july], datetime(2013, 7, 18, 15, 0, tzinfo=UTC), fixture_page), [])
+        self.assertEqual(bls_laus._released([july], datetime(2013, 7, 18, 19, 0, tzinfo=UTC), fixture_page), [july])
+
     def test_a_state_release_table_gives_every_state_its_first_print(self):
         prints = bls_laus.first_prints("state", [release(Month(2025, 11), "laus_01072026.htm", date(2026, 1, 7))],
                                        fixture_page)
@@ -145,7 +196,23 @@ class ArchiveTest(unittest.TestCase):
         sacramento = bls_laus.match_metro("California", "Sacramento\u2013Arden-Arcade\u2013Roseville")
         self.assertEqual(sacramento.series.place.id, "40900")
 
-    def test_a_metro_missing_from_a_later_release_is_void_for_the_months_it_prints(self):
+    def test_a_metro_that_bls_did_not_table_from_2015_to_2024_is_void_for_those_months(self):
+        december = release(Month(2014, 12), "metro_01302015.htm", date(2015, 1, 30))
+        january = release(Month(2015, 1), "metro_03202015.htm", date(2015, 3, 20))
+        pages = {
+            december.url: metro_page(december.url, ("Dec<br />2013", "Nov<br />2014", "Dec<br />2014"), [
+                ("sub0", "Ohio", ("6.0", "5.0", "5.2")), ("sub1", "Columbus", ("4.0", "3.1", "4.2")),
+                ("sub1", "Sandusky", ("6.0", "5.5", "5.0"))]),
+            january.url: metro_page(january.url, ("Jan<br />2014", "Dec<br />2014", "Jan<br />2015"), [
+                ("sub0", "Ohio", ("6.0", "5.2", "5.5")), ("sub1", "Columbus", ("4.0", "4.2", "4.5"))]),
+        }
+        prints = by_key(bls_laus.first_prints("metro", [december, january], pages.__getitem__))
+        self.assertEqual(prints[(SANDUSKY, Month(2014, 12))].value, 5.0)
+        void = prints[(SANDUSKY, Month(2015, 1))]
+        self.assertEqual((void.value, void.void, void.release_id), (None, _bls.MISSING, "bls-metro-2015-01"))
+        self.assertEqual(prints[(COLUMBUS, Month(2015, 1))].value, 4.5)
+
+    def test_a_metro_with_no_row_stops_the_run_unless_the_flat_file_has_its_value(self):
         january = release(Month(2026, 1), "metro_04162026.htm", date(2026, 4, 16))
         february = release(Month(2026, 2), "metro_04292026.htm", date(2026, 4, 29))
         cleveland = ("sub1", "Cleveland-Elyria", ("4.4", "4.0", "5.1"))
@@ -153,13 +220,25 @@ class ArchiveTest(unittest.TestCase):
             january.url: metro_page(january.url, ("Jan<br />2025", "Dec<br />2025", "Jan<br />2026"), [
                 ("sub0", "Ohio", ("4.0", "3.9", "4.6")), ("sub1", "Columbus", ("3.6", "3.1", "4.2")), cleveland]),
             february.url: metro_page(february.url, ("Feb<br />2025", "Jan<br />2026", "Feb<br />2026"), [
-                ("sub0", "Ohio", ("4.0", "4.6", "4.5")), cleveland]),
+                ("sub0", "Ohio", ("4.0", "4.6", "4.5")), ("sub1", "Dublin-Columbus", ("3.7", "4.2", "4.4")),
+                cleveland]),
         }
-        prints = by_key(bls_laus.first_prints("metro", [january, february], pages.__getitem__))
-        self.assertEqual(prints[(COLUMBUS, Month(2026, 1))].value, 4.2)
-        void = prints[(COLUMBUS, Month(2026, 2))]
-        self.assertEqual((void.value, void.void, void.release_id), (None, _bls.MISSING, "bls-metro-2026-02"))
-        self.assertEqual(prints[("LAUMT391741000000003", Month(2026, 2))].value, 5.1)
+        with self.assertRaises(ValueError) as stopped:
+            bls_laus.first_prints("metro", [january, february], pages.__getitem__)
+        for part in ("metro_04292026.htm", "Columbus, OH (LAUMT391814000000003)", "Dublin-Columbus, Ohio", "RENAMED"):
+            self.assertIn(part, str(stopped.exception))
+        flat = raw.Raw(UNADJUSTED, b"", datetime(2026, 5, 1, tzinfo=UTC))
+        prints = by_key(bls_laus.first_prints(
+            "metro", [january, february], pages.__getitem__,
+            flat=(flat, {COLUMBUS: [_bls.Observation(Month(2026, 2), "4.4", "")]})))
+        found = prints[(COLUMBUS, Month(2026, 2))]
+        self.assertEqual((found.value, found.void, found.release_id, found.evidence), (4.4, None, "bls-metro-2026-02",
+                                                                                         flat.evidence))
+
+    def test_a_preformatted_table_without_a_line_of_years_is_an_error(self):
+        body = b"<PRE>\nTable 1.  Civilian labor force and unemployment by state and metropolitan area\nOhio  1.0\n</PRE>"
+        with self.assertRaisesRegex(ValueError, "no line of column years"):
+            _bls.text_table(body, "Table 1")
 
     def test_a_preformatted_table_reads_leader_dots_run_into_numbers_footnote_digits_and_corrected_cells(self):
         def columns(texts):
@@ -202,13 +281,66 @@ class FetchLatestTest(unittest.TestCase):
         self.assertNotIn((OHIO, Month(2026, 6)), prints)
         self.assertNotIn((FRANKLIN, Month(2026, 8)), prints)
 
-    def test_a_series_missing_from_the_flat_file_is_void_for_its_month(self):
-        def without_franklin_in_september(line):
-            return None if line.startswith(FRANKLIN) and "\t2026\tM09\t" in line else line
+    def test_a_month_in_the_flat_file_before_its_metro_release_is_not_recorded(self):
+        def columbus_a_month_early(line):
+            return line + line.replace("M09", "M10") if line.startswith(COLUMBUS) and "\t2026\tM09\t" in line else line
 
-        prints = by_key(bls_laus.fetch_latest(NOW, edited_flat_files(without_franklin_in_september)))
-        void = prints[(FRANKLIN, Month(2026, 9))]
-        self.assertEqual((void.value, void.void, void.release_id), (None, _bls.MISSING, "bls-metro-2026-09"))
+        early = by_key(bls_laus.fetch_latest(NOW, edited_flat_files(columbus_a_month_early)))
+        plain = by_key(bls_laus.fetch_latest(NOW, fixture_page))
+        self.assertNotIn((COLUMBUS, Month(2026, 10)), early)
+        self.assertEqual({k: shown(p) for k, p in early.items()}, {k: shown(p) for k, p in plain.items()})
+        self.assertIsNotNone(plain[(FRANKLIN, Month(2026, 9))].value)
+
+    def test_a_month_in_the_flat_file_is_recorded_once_its_metro_release_is_out(self):
+        out = metro_october_release()
+        prints = by_key(bls_laus.fetch_latest(out, edited_flat_files(september_as_october, fetched_at=out)))
+        franklin = prints[(FRANKLIN, Month(2026, 10))]
+        self.assertEqual((franklin.value, franklin.release_id, franklin.first_seen_at),
+                         (3.4, "bls-metro-2026-10", out))
+        self.assertEqual([p for p in prints.values() if p.period == Month(2026, 10) and p.void], [])
+        self.assertNotIn((FRANKLIN, Month(2026, 9)), prints)
+
+    def test_a_series_missing_from_the_flat_file_after_its_metro_release_is_void(self):
+        def without_franklin_in_october(line):
+            return None if line.startswith(FRANKLIN) and "\t2026\tM09\t" in line else september_as_october(line)
+
+        out = metro_october_release()
+        prints = by_key(bls_laus.fetch_latest(out, edited_flat_files(without_franklin_in_october, fetched_at=out)))
+        void = prints[(FRANKLIN, Month(2026, 10))]
+        self.assertEqual((void.value, void.void, void.release_id, void.first_seen_at),
+                         (None, _bls.MISSING, "bls-metro-2026-10", out))
+        self.assertEqual(prints[(COLUMBUS, Month(2026, 10))].value, 3.3)
+
+    def test_a_flat_file_read_before_the_metro_release_says_nothing_about_it(self):
+        prints = by_key(bls_laus.fetch_latest(metro_october_release(), edited_flat_files(september_as_october)))
+        self.assertEqual([p for p in prints.values() if p.period == Month(2026, 10)], [])
+
+    def test_a_renamed_metro_takes_its_value_from_the_flat_file_not_a_void(self):
+        prints = by_key(bls_laus.fetch_latest(NOW, renamed_columbus(fixture_page)))
+        columbus = prints[(COLUMBUS, Month(2026, 8))]
+        self.assertEqual((columbus.value, columbus.void, columbus.release_id), (3.3, None, "bls-metro-2026-08"))
+        self.assertEqual([p for p in prints.values() if p.void == _bls.MISSING], [])
+
+    def test_a_renamed_metro_that_the_flat_file_lacks_exits_1_naming_the_unmatched_row(self):
+        def without_columbus_in_august(line):
+            return None if line.startswith(COLUMBUS) and "\t2026\tM08\t" in line else line
+
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        ledger, pages = root / "ledger", root / "raw" / "bls_laus"
+        shutil.copytree(PAGES, pages)
+        page = pages / raw.file_name(_bls.ARCHIVE_URL + "metro_09302026.htm")
+        body = renamed_columbus(fixture_page)(_bls.ARCHIVE_URL + "metro_09302026.htm").body
+        page.write_bytes(body)
+        flat = pages / raw.file_name(UNADJUSTED)
+        flat.write_text("".join(e for e in map(without_columbus_in_august, flat.read_text().splitlines(keepends=True))
+                                if e is not None))
+        with self.assertRaises(SystemExit) as stopped:
+            fetch(ledger, pages.parent)
+        message = str(stopped.exception.code)
+        self.assertIn("Dublin-Columbus, Ohio", message)
+        self.assertIn("LAUMT391814000000003", message)
+        self.assertFalse(ledger.exists())
 
     def test_footnote_x_in_october_2025_records_a_void(self):
         def through_october_2025(line):
@@ -268,13 +400,41 @@ class ScheduleTest(unittest.TestCase):
         self.assertIn(FRANKLIN, metro.series)
 
 
+class FixtureTest(unittest.TestCase):
+    def test_a_cut_flat_file_fixture_names_the_months_it_holds(self):
+        for flat in (bls_laus.STATES_FILE, bls_laus.unadjusted_file(2026)):
+            name = raw.file_name(_bls.FLAT_URL.format("la", flat))
+            held = sorted({tuple(f.strip() for f in line.split("\t")[1:3])
+                           for line in (PAGES / name).read_text().splitlines()[1:]})
+            cut = json.loads((PAGES / f"{name}.meta.json").read_text(encoding="utf-8"))["cut"]
+            self.assertEqual(cut, "only the declared Series' rows for " + ", ".join(f"{y}-{p[1:]}" for y, p in held))
+
+
 class AgencyRulesTest(unittest.TestCase):
     def test_a_403_names_the_user_agent_rule(self):
         def forbidden(url):
             raise urllib.error.HTTPError(url, 403, "Forbidden", None, None)
 
-        with self.assertRaisesRegex(PermissionError, r"403 Forbidden.*User-Agent.*pss\.htm.*us-game/0"):
+        with self.assertRaisesRegex(PermissionError, r"403 Forbidden.*User-Agent.*pss\.htm.*us-game/0.*"
+                                                     r"403 to a User-Agent that does give a contact means BLS blocks "
+                                                     r"this host or network"):
             bls_laus.fetch_latest(NOW, forbidden)
+
+    def test_the_check_says_the_api_has_no_data_when_it_returned_no_row(self):
+        real = _bls.APICounter
+        counter_file = Path(tempfile.mkdtemp()) / "q.json"
+
+        def no_rows(series_ids, now, counter):
+            counter.spend(now)
+            return {}
+
+        out = io.StringIO()
+        with (mock.patch.object(_bls, "APICounter", lambda: real(counter_file)),
+              mock.patch.object(_bls, "api_latest", no_rows), contextlib.redirect_stdout(out)):
+            code = _bls.check([OHIO, "--ledger", str(LEDGER_DIR)])
+        self.assertEqual(code, 1)
+        self.assertIn(f"{OHIO}: API has no data for it", out.getvalue())
+        self.assertNotIn("ledger has no Print", out.getvalue())
 
     def test_the_api_budget_refuses_a_26th_query_in_a_day(self):
         counter = _bls.APICounter(Path(tempfile.mkdtemp()) / "queries.json")
