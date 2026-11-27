@@ -396,3 +396,47 @@ The page is ready when `#loading` is gone and `window.__app.extensions` is set. 
 | `__app.state.lens?.id` | The id of the active lens, or `undefined` for terrain. |
 | `l` key | Cycles through terrain and every lens, registered lenses included. Shift+`l` goes back. |
 | `canvas#map` | The map. |
+
+## Run the game pipeline
+
+The `game` package is the game's pipeline. It uses only the standard library and needs no server. Run every command from the checkout root. `python3 -m game --help` lists the commands.
+
+| Command | What it does |
+|---|---|
+| `python3 -m game baselines <series_id> --now <ISO> [--ledger <dir>]` | Prints Naive with its period L and seasonal year, Spread's low and high, and `scale` for the period after the latest Print seen at `--now`. Exits 1 with an `ineligible:` line when the Series can't be asked. |
+| `python3 -m game score --low <l> --median <m> --high <h> --print <y> --naive <n> --scale <s>` | Prints the Score, Naive's Score and the Points for one Forecast. `--print void` scores a Void Print, which earns 0 Points. |
+| `python3 -m game eligible [--source <name>] [--now <ISO>] [--ledger <dir>]` | Prints one line per Series in the ledger, eligible or the reason it isn't, then a count. |
+| `python3 -m game ledger record <series_id> <period> <value> [--now <ISO>] [--release <id>] [--ledger <dir>]` | Adds a first Print with `first_seen_at` set to `--now`. A different value for a recorded period exits 1 and leaves the file unchanged. The same value again changes nothing. |
+
+`--now` is an ISO instant with a time zone, such as `2026-12-07T05:00Z`, and defaults to the current time. It is the only way to move the pipeline's clock. `--ledger` defaults to `web/data/game/series`, which holds no Series until the source PRs add them.
+
+A monthly period is written `2026-11`. A weekly period is its week-ending date, such as `2026-11-28`.
+
+### Fixture ledger
+
+`tests/fixtures/game/ledger` holds six made-up Series from source `fixture`. Each monthly Print is first seen on the 20th of the next month at 15:00Z. Each weekly Print is first seen 6 days after its week ends, at 14:00Z.
+
+| Series | Shape | Use it for |
+|---|---|---|
+| `FX-NSA-M` | NSA monthly, 1 decimal, January 2019 to November 2026. October 2025 is Void with footnote X. | The seasonal term and the October 2025 gap. At `--now 2026-12-07T05:00Z` the target is 2026-11 and the seasonal year is 2024. |
+| `FX-SA-M` | SA monthly, 1 decimal. | Naive equal to the latest Print. |
+| `FX-NSA-W` | NSA weekly claims, whole numbers, week ending 7 Jan 2023 to 28 Nov 2026. | The year-ago stretch 364 days back. |
+| `FX-SA-SHORT` | SA monthly, 36 Prints from November 2023. | `ineligible: 35 of 36 printed periods with a Naive`. |
+| `FX-SA-UP` | SA monthly, rises every month. | Spread's low clamped to its median. |
+| `FX-SA-FLAT` | SA monthly, 1 decimal, always 3.5. | `scale` at its floor of 0.1. |
+
+`python3 tests/make_game_fixtures.py` rewrites these files and `tests/fixtures/game/scoring_cases.json`. Before a lane records into a ledger, copy the fixture folder and point `--ledger` at the copy:
+
+```sh
+cp -R tests/fixtures/game/ledger /tmp/<lane>-ledger
+```
+
+### Run a command in tmux
+
+Run each command in its own tmux window, then save the pane:
+
+```sh
+tmux -L <lane> new-session -d -s game -c "$PWD"
+tmux -L <lane> send-keys -t game 'python3 -m game baselines FX-NSA-M --now 2026-12-07T05:00Z --ledger tests/fixtures/game/ledger; echo "exit $?"' Enter
+tmux -L <lane> capture-pane -p -t game > /tmp/swarm-<pr-id>/worker-<n>/<slug>.txt
+```
