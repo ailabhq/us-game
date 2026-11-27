@@ -287,7 +287,13 @@ def _postponements(data: Path, now: datetime) -> dict[str, Postponement]:
 
 def _featured(data: Path, turn: str) -> list[str]:
     path = data / "featured" / f"{turn}.json"
-    return list(_read(path)["featured"]) if path.exists() else []
+    if not path.exists():
+        return []
+    doc = _read(path)
+    if not (isinstance(doc, dict) and set(doc) == {"featured"} and isinstance(doc["featured"], list)
+            and all(isinstance(sid, str) for sid in doc["featured"])):
+        raise Refused(f'{path}: expected {{"featured": [<series id>, ...]}}')
+    return doc["featured"]
 
 
 def _ask(s: Series, led: Ledger | None, target: Period, now: datetime) -> bl.Baselines:

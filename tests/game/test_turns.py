@@ -407,6 +407,16 @@ class CommandTest(unittest.TestCase):
         self.assertEqual(code, "turn open 2026-W50: 3 featured Series; a Turn swaps at most 2")
         self.assertEqual([f.name for f in self.data.rglob("*") if f.is_file()], ["2026-W50.json"])
 
+    def test_a_malformed_featured_file_exits_1_and_writes_nothing(self):
+        (self.data / "featured").mkdir()
+        for text in ('["EIA-TX"]', '{"featured": "EIA-TX"}', '{"swap": ["EIA-TX"]}', "{"):
+            (self.data / "featured" / "2026-W50.json").write_text(text)
+            code, _, err = self.run_cli("open", "--now", "2026-11-30T05:00Z", "--offline")
+            self.assertIsInstance(code, str, text)
+            self.assertIn("turn open 2026-W50: ", code)
+            self.assertEqual(err, "")
+            self.assertEqual([f.name for f in self.data.rglob("*") if f.is_file()], ["2026-W50.json"])
+
     def test_baselines_before_any_packet_exits_1(self):
         code, _, _ = self.run_cli("baselines", "--now", "2026-12-07T05:00Z")
         self.assertEqual(code, "turn baselines 2026-W50: 2026-W50 has no packet; run turn open first")
