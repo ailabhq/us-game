@@ -11,7 +11,7 @@
   {"period": "2024-08", "value": 20, "release": "bps-2024-08", "first_seen_at": "2024-09-25T12:00:00Z"},
   {"period": "2024-09", "value": 22, "release": "bps-2024-09", "first_seen_at": "2024-10-24T12:00:00Z"},
   {"period": "2024-10", "value": 20, "release": "bps-2024-10", "first_seen_at": "2024-11-26T13:00:00Z"},
-  {"period": "2024-11", "value": 19, "release": "bps-2024-11", "first_seen_at": "2024-12-24T13:00:00Z"},
+  {"period": "2024-11", "value": 19, "release": "bps-2024-11", "first_seen_at": "2024-12-23T13:00:00Z"},
   {"period": "2024-12", "value": 10, "release": "bps-2024-12", "first_seen_at": "2025-01-27T13:00:00Z"},
   {"period": "2025-01", "value": 17, "release": "bps-2025-01", "first_seen_at": "2025-02-26T13:00:00Z"},
   {"period": "2025-02", "value": 17, "release": "bps-2025-02", "first_seen_at": "2025-03-25T12:00:00Z"},
