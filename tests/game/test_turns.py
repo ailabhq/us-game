@@ -291,7 +291,7 @@ class RefreshTest(TurnCase):
 
     def test_a_locked_turn_is_not_refreshed(self):
         self.open("2026-W50", W49_LOCK)
-        with self.assertRaisesRegex(turns.Refused, "locked at 2026-12-07T05:00:00.000Z"):
+        with self.assertRaisesRegex(turns.Refused, "locked at 2026-12-07T05:00:00.000Z; turn refresh no longer runs on it"):
             turns.refresh("2026-W50", W50_LOCK, self.inputs())
 
     def test_a_series_discontinued_mid_turn_voids_its_question_and_keeps_the_rest(self):

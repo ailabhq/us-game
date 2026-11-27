@@ -237,7 +237,7 @@ def refresh(turn: str, now: datetime, inputs: Inputs) -> bool:
     `now`, and marks Questions whose Release moved out of the Turn. `scale` never changes. Returns
     whether the packet changed; `as_of` moves only then."""
     if now >= lock_at(turn):
-        raise Refused(f"{turn} locked at {instant(lock_at(turn))}; its packet no longer changes")
+        raise Refused(f"{turn} locked at {instant(lock_at(turn))}; turn refresh no longer runs on it")
     path, packet = _packet(inputs.data, turn)
     scheduled = inputs.scheduled()
     postponed, recorded = _checked_postponements(inputs, scheduled, now)
