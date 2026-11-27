@@ -26,7 +26,20 @@ PAGE8_YEAR_URL = "https://oui.doleta.gov/unemploy/page8/{year}/"
 FIRST_YEAR = 2003
 RELEASE_TIME = time(8, 30)
 HORIZON_WEEKS = 8
+FILL_WEEKS = 8
 MISFILED = {date(2012, 7, 7): "a byte-for-byte copy of the page for the week ending 14 July 2012"}
+KNOWN_MOVES = {
+    date(2020, 12, 24): datetime(2020, 12, 23, 8, 30, tzinfo=ET),
+    date(2025, 1, 9): datetime(2025, 1, 8, 8, 30, tzinfo=ET),
+}
+TIMELY_CSV_FROM = date(2020, 10, 10)
+"""The first week ar539.csv is known to carry the day after DOL's release.
+
+Wayback copies of ar539.csv from 24 Dec 2016 and 18 Feb 2017 end 3 to 4 weeks before their capture
+date, and the copy from 19 Oct 2020 already holds the week ending 10 Oct 2020. No copy in between
+shows when the CSV became timely, so a week before this one is first seen when its own page 8
+posted, with the next week's release, and never at the earlier due time.
+"""
 
 
 @dataclass(frozen=True)
@@ -93,8 +106,9 @@ def release_id(week: date) -> str:
 
 def dol_release(week: date, moved: dict[date, datetime] | None = None) -> datetime:
     thursday = week + timedelta(days=5)
-    if moved and thursday in moved:
-        return moved[thursday]
+    listed = KNOWN_MOVES | (moved or {})
+    if thursday in listed:
+        return listed[thursday]
     day = thursday - timedelta(days=1) if is_federal_holiday(thursday) else thursday
     return datetime.combine(day, RELEASE_TIME, tzinfo=ET)
 
@@ -102,6 +116,10 @@ def dol_release(week: date, moved: dict[date, datetime] | None = None) -> dateti
 def due(week: date, moved: dict[date, datetime] | None = None) -> datetime:
     """The game's Release is due the day after DOL's release, in the same ET week (#18 point 4)."""
     return dol_release(week, moved) + timedelta(days=1)
+
+
+def first_seen(week: date) -> datetime:
+    return due(week) if week >= TIMELY_CSV_FROM else dol_release(week + timedelta(weeks=1))
 
 
 class _Table(HTMLParser):
@@ -183,10 +201,14 @@ def parse_csv(text: str) -> dict[date, dict[str, int]]:
     out: dict[date, dict[str, int]] = {}
     for row in reader:
         if row["st"] in BY_CODE:
-            out.setdefault(date.fromisoformat(row["rptdate"]), {})[row["st"]] = int(row["c3"]) + int(row["c7"])
+            out.setdefault(_rptdate(row["rptdate"]), {})[row["st"]] = int(row["c3"]) + int(row["c7"])
     if not out:
         raise ValueError("ar539.csv: no state rows")
     return out
+
+
+def _rptdate(text: str) -> date:
+    return datetime.strptime(text, "%m/%d/%Y").date() if "/" in text else date.fromisoformat(text)
 
 
 def parse_schedule(html: str) -> dict[date, datetime]:
@@ -228,28 +250,28 @@ def _posted(get: Get, year: int) -> list[date]:
 
 
 def fetch_latest(now: datetime, get: Get) -> list[Print]:
-    """The newest week in ar539.csv, plus the newest posted page 8 for the states and weeks the CSV snapshot lacks."""
+    """The newest week in ar539.csv, plus every page 8 posted in the FILL_WEEKS before it, for the states and weeks the CSV snapshot lacks."""
     csv_raw = get(CSV_URL)
     weeks = parse_csv(csv_raw.body.decode("utf-8"))
     newest = max(weeks)
     out = _prints(newest, weeks[newest], csv_raw, csv_raw.fetched_at)
-    posted = [w for year in (newest.year - 1, newest.year) for w in _posted(get, year) if w <= newest]
-    if posted:
-        page, values = _page8(get, posted[-1])
-        if posted[-1] == newest:
+    oldest = newest - timedelta(weeks=FILL_WEEKS)
+    for week in (w for year in (newest.year - 1, newest.year) for w in _posted(get, year) if oldest < w <= newest):
+        page, values = _page8(get, week)
+        if week == newest:
             values = {code: v for code, v in values.items() if code not in weeks[newest]}
-        out += _prints(posted[-1], values, page, page.fetched_at)
+        out += _prints(week, values, page, page.fetched_at)
     return out
 
 
 def backfill(now: datetime, get: Get) -> list[Print]:
-    """Every page-8 week from 2003 to now as posted, first seen when its Release was due."""
+    """Every page-8 week from 2003 to now as posted, first seen when its Release was due, or when its page 8 posted before TIMELY_CSV_FROM."""
     out: list[Print] = []
     for year in range(FIRST_YEAR, now.astimezone(ET).year + 1):
         for week in _posted(get, year):
-            if due(week) <= now and week not in MISFILED:
+            if first_seen(week) <= now and week not in MISFILED:
                 page, values = _page8(get, week)
-                out += _prints(week, values, page, due(week))
+                out += _prints(week, values, page, first_seen(week))
     return out
 
 

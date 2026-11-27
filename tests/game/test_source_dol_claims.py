@@ -69,6 +69,13 @@ class Page8Test(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "(?i)week ended november 14"):
             dol_claims.parse_page8(html, date(2026, 11, 21))
 
+    def test_a_blank_cell_records_no_print_for_that_state(self):
+        html = get(dol_claims.page8_url(date(2026, 11, 14))).body.decode("latin-1")
+        blank = html.replace('state_initial_claims">1,147<', 'state_initial_claims"><')
+        values = dol_claims.parse_page8(blank, date(2026, 11, 14))
+        self.assertNotIn("KS", values)
+        self.assertEqual(len(values), 51)
+
     def test_the_year_listing_names_each_posted_week(self):
         listing = get(dol_claims.PAGE8_YEAR_URL.format(year=2026)).body.decode("latin-1")
         self.assertEqual(dol_claims.parse_page8_listing(listing, 2026)[-1], date(2026, 11, 14))
@@ -87,6 +94,10 @@ class CsvTest(unittest.TestCase):
     def test_the_virgin_islands_are_not_a_series(self):
         self.assertNotIn("VI", self.weeks[date(2026, 11, 14)])
 
+    def test_the_month_day_year_dates_dol_used_before_2026_parse(self):
+        weeks = dol_claims.parse_csv('"st","rptdate","c3","c7"\n"KS","10/4/2025","900","12"\n')
+        self.assertEqual(weeks, {date(2025, 10, 4): {"KS": 912}})
+
 
 class DueTest(unittest.TestCase):
     def test_a_thursday_release_is_due_friday(self):
@@ -101,6 +112,14 @@ class DueTest(unittest.TestCase):
         self.assertEqual(dol_claims.dol_release(date(2027, 11, 6)), et(2027, 11, 10, 8, 30))
         self.assertEqual(dol_claims.dol_release(date(2025, 6, 14)), et(2025, 6, 18, 8, 30))
         self.assertEqual(dol_claims.dol_release(date(2020, 6, 13)), et(2020, 6, 18, 8, 30))
+
+    def test_known_wednesday_releases_without_a_federal_holiday(self):
+        self.assertEqual(dol_claims.dol_release(date(2020, 12, 19)), et(2020, 12, 23, 8, 30))
+        self.assertEqual(dol_claims.dol_release(date(2025, 1, 4)), et(2025, 1, 8, 8, 30))
+
+    def test_a_week_before_the_csv_was_timely_is_first_seen_when_its_page8_posted(self):
+        self.assertEqual(dol_claims.first_seen(date(2016, 12, 3)), et(2016, 12, 15, 8, 30))
+        self.assertEqual(dol_claims.first_seen(dol_claims.TIMELY_CSV_FROM), dol_claims.due(dol_claims.TIMELY_CSV_FROM))
 
     def test_the_schedule_page_lists_the_moved_releases(self):
         moved = dol_claims.parse_schedule(get(dol_claims.SCHEDULE_URL).body.decode("latin-1"))
@@ -126,7 +145,7 @@ class BackfillTest(unittest.TestCase):
         self.ledger = Path(tempfile.mkdtemp())
         pages = self.raw / "dol_claims"
         seen = datetime(2026, 11, 27, 17, 0, tzinfo=UTC)
-        listings = {2012: ["070712.html"], 2020: ["032120.html", "032109.html"]}
+        listings = {2012: ["070712.html"], 2020: ["032120.html", "032109.html", "032220.html"]}
         for year in range(dol_claims.FIRST_YEAR, 2021):
             body = "".join(f'<li><a href="{name}"> {name}</a></li>' for name in listings.get(year, []))
             raw.save(pages, raw.Raw(dol_claims.PAGE8_YEAR_URL.format(year=year), body.encode(), seen))
@@ -135,16 +154,16 @@ class BackfillTest(unittest.TestCase):
         raw.save(pages, get(dol_claims.CSV_URL))
 
     def test_kansas_lockdown_week_comes_from_page8_not_todays_csv(self):
-        code, out, _ = run("backfill", "dol_claims", "--now", "2020-04-01T00:00Z", "--offline",
+        code, out, _ = run("backfill", "dol_claims", "--now", "2020-04-03T00:00Z", "--offline",
                            "--raw", str(self.raw), "--ledger", str(self.ledger))
         self.assertEqual((code, out), (0, "dol_claims: 52 Series, 52 new Prints\n"))
-        kansas = Ledger.load(path_for(self.ledger, "DOL-KS")).as_of(datetime(2020, 4, 1, tzinfo=UTC))
+        kansas = Ledger.load(path_for(self.ledger, "DOL-KS")).as_of(datetime(2020, 4, 3, tzinfo=UTC))
         self.assertEqual([(p.period, p.value) for p in kansas], [(Week(date(2020, 3, 21)), 23_563)])
-        self.assertEqual(kansas[0].first_seen_at, et(2020, 3, 27, 8, 30))
+        self.assertEqual(kansas[0].first_seen_at, et(2020, 4, 2, 8, 30))
         self.assertEqual(kansas[0].evidence, self.page.evidence)
 
-    def test_a_week_due_after_now_is_left_out(self):
-        self.assertEqual(dol_claims.backfill(et(2020, 3, 27, 8, 29), raw.offline(self.raw / "dol_claims")), [])
+    def test_a_week_first_seen_after_now_is_left_out(self):
+        self.assertEqual(dol_claims.backfill(et(2020, 4, 2, 8, 29), raw.offline(self.raw / "dol_claims")), [])
 
 
 class FetchTest(unittest.TestCase):
@@ -193,6 +212,32 @@ class FetchTest(unittest.TestCase):
 
         prints = dol_claims.fetch_latest(datetime(2026, 11, 27, 18, tzinfo=UTC), get_without_folders)
         self.assertEqual({p.period for p in prints}, {Week(date(2026, 11, 21))})
+
+    def test_page8_for_the_csvs_newest_week_fills_only_the_states_the_csv_lacks(self):
+        week = date(2026, 11, 21)
+        page = get(dol_claims.page8_url(date(2026, 11, 14)))
+
+        def get_with_newest_page(url):
+            if url == dol_claims.PAGE8_YEAR_URL.format(year=2026):
+                return raw.Raw(url, b'<a href="111426.html">x</a><a href="112126.html">x</a>', page.fetched_at)
+            if url == dol_claims.page8_url(week):
+                return raw.Raw(url, page.body.replace(b"NOVEMBER 14", b"NOVEMBER 21"), page.fetched_at)
+            return get(url)
+
+        prints = dol_claims.fetch_latest(datetime(2026, 11, 27, 18, tzinfo=UTC), get_with_newest_page)
+        from_page = {p.series_id for p in prints if p.period == Week(week) and p.evidence.url != dol_claims.CSV_URL}
+        self.assertEqual(from_page, {"DOL-NV", "DOL-PR", "DOL-WY"})
+
+    def test_a_january_fetch_reads_last_years_listing(self):
+        def get_in_january(url):
+            if url == dol_claims.CSV_URL:
+                return raw.Raw(url, b'"st","rptdate","c3","c7"\n"KS","2027-01-02","900","12"\n', get(url).fetched_at)
+            if url == dol_claims.PAGE8_YEAR_URL.format(year=2027):
+                raise HTTPError(url, 404, "Not Found", None, None)
+            return get(url)
+
+        prints = dol_claims.fetch_latest(datetime(2027, 1, 8, 18, tzinfo=UTC), get_in_january)
+        self.assertEqual({p.period for p in prints}, {Week(date(2027, 1, 2)), Week(date(2026, 11, 14))})
 
 
 if __name__ == "__main__":
