@@ -411,7 +411,7 @@ The `game` package is the game's pipeline. It uses only the standard library and
 | `python3 -m game backfill <source> [--now <ISO>] [--ledger <dir>] [--offline] [--raw <dir>]` | Records the source's first-Print history at the agency's release times, with the same summary line. It builds the history before launch only. After launch, `fetch` fills a gap. |
 | `python3 -m game schedule <source> [--now <ISO>] [--offline] [--raw <dir>]` | Lists the source's next 5 Releases at or after `--now`, in ET and UTC. Exits 1 when none is scheduled. |
 
-`--now` is an ISO instant with a time zone, such as `2026-12-07T05:00Z`, and defaults to the current time. It is the only way to move the pipeline's clock. `--ledger` defaults to `web/data/game/series`, which holds the committed ledger files, the 19 EIA Series so far.
+`--now` is an ISO instant with a time zone, such as `2026-12-07T05:00Z`, and defaults to the current time. It is the only way to move the pipeline's clock. `--ledger` defaults to `web/data/game/series`, which holds the committed ledger files, one per Series.
 
 A monthly period is written `2026-11`. A weekly period is its week-ending date, such as `2026-11-28`. A weekly Series names the weekday its weeks end on in its ledger header's `week_ends`, and the ledger refuses a period that ends on any other day. EIA weeks end on Monday and claims weeks on Saturday. The ledger and `score` also refuse `nan` and `inf`.
 
@@ -476,6 +476,33 @@ EIA's release time follows two rules. Up to the week of 31 March 2025, EIA relea
 EIA's no-value symbols, `NA`, `W`, `-` and `--`, become Void Prints whose reason quotes the symbol. Houston's week of 8 July 2024 and Miami's week of 11 September 2017 are `NA`.
 
 `tests/fixtures/game/raw/eia/` holds the area page and the schedule page as fetched on 27 November 2026, with the week of 23 November 2026, and California's history page. `--offline` runs `fetch` and `schedule` from them. `backfill eia --offline` needs all 19 history pages, which a live `backfill eia` saves under `data/raw/game/eia/`. Then `python3 -m game backfill eia --offline --raw data/raw/game --ledger <empty dir>` rebuilds the ledger files that live run wrote, byte for byte. Only the pages the committed files came from rebuild the committed files. A new fetch can return other bytes, so its sha256 and fetch time differ.
+
+### DOL state claims
+
+Source `dol_claims` has 52 Series, `DOL-AL` to `DOL-WY` plus `DOL-DC` and `DOL-PR`. Each is the state's initial claims as reported on ETA 539, NSA, a whole number, for the week ending on a Saturday. The Print is `c3 + c7` in `ar539.csv`, or the state's row on DOL's weekly page 8. The two can differ even before page 8 posts, because a state revises the CSV in between: California for the week ending 10 October 2020 read 226,179 in the CSV and 176,083 on page 8, and Nebraska for the week ending 24 October 2026 read 465 and 488. DOL's Thursday advance figure (ETA 538) is not read. `DOL-AK`, `DOL-HI` and `DOL-PR` have population 0, because usaciv's `web/data` covers only the contiguous states and DC.
+
+| Command | What it does |
+|---|---|
+| `python3 -m game backfill dol_claims` | Reads each year's page-8 folder listing, `https://oui.doleta.gov/unemploy/page8/YYYY/`, from 2003, then every page it lists, about 1,230 requests. Today's `ar539.csv` is never read, because it holds revised values. A Print's `first_seen_at` follows the rule below. |
+| `python3 -m game fetch dol_claims` | Reads `ar539.csv` for its newest week, then the page-8 listings for that year and the year before, then every page 8 posted in the 8 weeks before the newest week, up to 11 requests. The pages fill the states and weeks the CSV snapshot lacks, so a gap of up to 8 weeks fills itself. A page-8 reading the ledger already holds changes nothing. A Print's `first_seen_at` is the fetch time of the file that carried it. |
+| `python3 -m game schedule dol_claims --now <ISO>` | Reads `https://oui.doleta.gov/unemploy/claims_arch.asp` for the releases DOL moves off Thursday, and prints the next 5 Releases at or after `--now`. |
+
+DOL publishes a week on the Thursday after it ends, at 8:30 ET. It publishes on Wednesday instead when that Thursday is a federal holiday by `game.clock.federal_holidays()`, when `claims_arch.asp` lists the Wednesday, or on a day in `KNOWN_MOVES`: Wednesday 23 December 2020 and Wednesday 8 January 2025, which were not federal holidays. `claims_arch.asp` never lists a cancelled release, so `CANCELLED` holds the 7 Thursdays from 2 October to 13 November 2025 that the lapse in appropriations cancelled. The game's Release is due one day later, Friday or Thursday at 8:30 ET, in the same ET week. Its id names the week it reports, such as `dol_claims-2026-11-21`.
+
+A backfilled Print's `first_seen_at` is the release that posted its page 8, the first release after the week's own that is not cancelled. For example, the week ending 3 December 2016 is first seen on 15 December 2016, and the week ending 8 November 2025 on 20 November 2025. That release is the first document that reliably shows the 539 figure. `ar539.csv` sometimes carried a week earlier, such as the week ending 21 September 2024 on the evening of its own release. But Wayback copies from 2016, 2017 and July 2026 lack up to 3 weeks whose due time had passed, and the due-day release shows the advance figure. So every backfilled Print is exactly one release late, which is up to 8 days when a holiday moves its own release to Wednesday, and never early.
+
+A live `fetch` records a week when the CSV first carries it, at the fetch time. A later page-8 reading that differs is an errata candidate.
+
+The archive has gaps, and each gap is a period with no Print. The folder listings lack 38 weeks: those ending 2 March 2019, 30 March to 5 October 2019, 24 December 2022, 30 August 2025, and 20 September to 1 November 2025. The page for the week ending 7 July 2012 is a copy of the next week's page, so `backfill` skips it. A blank page-8 cell, such as Puerto Rico for the week ending 29 July 2006, records no Print.
+
+`tests/fixtures/game/raw/dol_claims/` holds the saved pages that `fetch` and `schedule` read with `--offline`. They are `ar539.csv` cut to the weeks ending 21 March 2020, 14 November 2026 and 21 November 2026, `claims_arch.asp`, the 2025 page-8 listing, the 2026 listing cut to the week ending 14 November, and page 8 for 21 March 2020 and 14 November 2026. The newest CSV week, 21 November 2026, has no row for Nevada, Puerto Rico or Wyoming and no page 8.
+
+The committed `DOL-*.json` files are `backfill`'s output over the pages a live `backfill` saved under `data/raw/game/dol_claims/`. To rebuild them from those pages, without a request, run:
+
+```sh
+python3 -m game backfill dol_claims --offline --raw data/raw/game --ledger /tmp/dol-ledger
+(cd /tmp/dol-ledger && shasum -a 256 DOL-*.json) | (cd web/data/game/series && shasum -a 256 -c --quiet)
+```
 
 ### Fixture ledger
 
