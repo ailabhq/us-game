@@ -47,13 +47,20 @@ class Postponement:
 
 @dataclass(frozen=True)
 class Inputs:
+    """`get(source)` is the page getter for that source's schedule."""
+
     data: Path
     ledger: Path
     sources: Mapping[str, ModuleType]
+    get: Callable[[str], Get]
 
     @property
     def series(self) -> dict[str, Series]:
         return {s.id: s for mod in self.sources.values() for s in mod.SERIES}
+
+    def scheduled(self) -> Callable[[datetime], list[list[Release]]]:
+        """Every source's schedule as of t, read once per t."""
+        return cache(lambda t: [mod.schedule(t, self.get(name)) for name, mod in self.sources.items()])
 
 
 def next_turn(turn: str) -> str:
@@ -113,19 +120,14 @@ def _merge(schedules: Iterable[Iterable[Release]]) -> dict[str, Release]:
     return merged
 
 
-def open(turn: str, now: datetime, inputs: Inputs, get: Callable[[str], Get]) -> tuple[dict, bool]:
-    """Draws Turn `turn`'s slate and writes its packet, current.json and series.json. `get(source)`
-    is the page getter for that source's schedule. A Turn already open keeps its packet. Returns
-    the packet and whether this call drew it."""
+def open(turn: str, now: datetime, inputs: Inputs) -> tuple[dict, bool]:
+    """Draws Turn `turn`'s slate and writes its packet, current.json and series.json. A Turn
+    already open keeps its packet. Returns the packet and whether this call drew it."""
     path = inputs.data / "turns" / turn / "packet.json"
+    scheduled = inputs.scheduled()
+    postponed = _checked_postponements(inputs.data, scheduled, now)
     drawn = not path.exists()
     if drawn:
-        postponed = _postponements(inputs.data, now)
-
-        @cache
-        def scheduled(t: datetime) -> list[list[Release]]:
-            return [mod.schedule(t, get(name)) for name, mod in inputs.sources.items()]
-
         releases = calendar(scheduled, now, postponed)
         packet = _draw_packet(turn, now, releases, inputs, _featured(inputs.data, turn), postponed)
         _write(path, packet)
@@ -198,7 +200,7 @@ def refresh(turn: str, now: datetime, inputs: Inputs) -> bool:
     if now >= lock_at(turn):
         raise Refused(f"{turn} locked at {instant(lock_at(turn))}; its packet no longer changes")
     path, packet = _packet(inputs.data, turn)
-    postponed = _postponements(inputs.data, now)
+    postponed = _checked_postponements(inputs.data, inputs.scheduled(), now)
     series, ledgers = inputs.series, _Ledgers(inputs.ledger)
     questions = []
     for q in packet["questions"]:
@@ -226,7 +228,7 @@ def baselines(turn: str, inputs: Inputs) -> dict:
     this Turn, rebuilt from the ledger as of lock_at."""
     _, packet = _packet(inputs.data, turn)
     locked = lock_at(turn)
-    postponed = _postponements(inputs.data, locked)
+    postponed = _checked_postponements(inputs.data, inputs.scheduled(), locked)
     series, ledgers = inputs.series, _Ledgers(inputs.ledger)
     out = []
     for q in packet["questions"]:
@@ -265,8 +267,18 @@ def _void(q: dict, s: Series) -> dict:
     return {k: v for k, v in q.items() if k != "moved_to"} | {"void": _discontinued(s)}
 
 
-def _postponements(data: Path, now: datetime) -> dict[str, Postponement]:
-    """The postponements announced at or before `now`."""
+def _checked_postponements(
+    data: Path, scheduled: Callable[[datetime], list[list[Release]]], now: datetime,
+) -> dict[str, Postponement]:
+    """The postponements announced at or before `now`. Every entry in the file, announced yet or
+    not, must name a Release that a source schedules, so a typo stops every `turn` command."""
+    every = _postponements(data)
+    if every:
+        calendar(scheduled, now, every)
+    return {rid: p for rid, p in every.items() if p.announced_at <= now}
+
+
+def _postponements(data: Path) -> dict[str, Postponement]:
     path = data / "postponements.json"
     if not path.exists():
         return {}
@@ -282,7 +294,7 @@ def _postponements(data: Path, now: datetime) -> dict[str, Postponement]:
         if p.release in found:
             raise ValueError(f"{path}: Release {p.release} is postponed twice; keep its latest date only")
         found[p.release] = p
-    return {rid: p for rid, p in found.items() if p.announced_at <= now}
+    return found
 
 
 def _featured(data: Path, turn: str) -> list[str]:
@@ -402,7 +414,10 @@ def _instant(text: str) -> datetime:
 
 
 def _read(path: Path):
-    return json.loads(path.read_text(encoding="utf-8"))
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{path}: not JSON: {exc}") from exc
 
 
 def _write(path: Path, doc) -> None:

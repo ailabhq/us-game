@@ -89,10 +89,10 @@ class TurnCase(unittest.TestCase):
         led.save(path)
 
     def inputs(self):
-        return turns.Inputs(self.data, self.ledger, self.sources)
+        return turns.Inputs(self.data, self.ledger, self.sources, lambda source: None)
 
     def open(self, turn, now):
-        return turns.open(turn, now, self.inputs(), lambda source: None)[0]
+        return turns.open(turn, now, self.inputs())[0]
 
     def packet(self, turn):
         return json.loads((self.data / "turns" / turn / "packet.json").read_text())
@@ -413,9 +413,14 @@ class CommandTest(unittest.TestCase):
             (self.data / "featured" / "2026-W50.json").write_text(text)
             code, _, err = self.run_cli("open", "--now", "2026-11-30T05:00Z", "--offline")
             self.assertIsInstance(code, str, text)
-            self.assertIn("turn open 2026-W50: ", code)
+            self.assertIn(f"turn open 2026-W50: {self.data / 'featured' / '2026-W50.json'}: ", code)
             self.assertEqual(err, "")
             self.assertEqual([f.name for f in self.data.rglob("*") if f.is_file()], ["2026-W50.json"])
+
+    def test_invalid_json_in_postponements_names_the_file(self):
+        (self.data / "postponements.json").write_text("[{")
+        code, _, _ = self.run_cli("open", "--now", "2026-11-30T05:00Z", "--offline")
+        self.assertTrue(code.startswith(f"turn open 2026-W50: {self.data / 'postponements.json'}: not JSON: "), code)
 
     def test_baselines_before_any_packet_exits_1(self):
         code, _, _ = self.run_cli("baselines", "--now", "2026-12-07T05:00Z")
@@ -434,6 +439,43 @@ class CommandTest(unittest.TestCase):
         self.assertIn("EIA-CA: ineligible: discontinued (replaced by a new id)", out.getvalue())
         self.assertIn("18 of 19 Series eligible", out.getvalue())
         self.assertEqual(code, 1)
+
+    def discontinue_ca(self):
+        eia = sources.SOURCES["eia"]
+        gone = tuple(replace(s, discontinued="replaced by a new id") if s.id == "EIA-CA" else s for s in eia.SERIES)
+        return mock.patch.object(eia, "SERIES", gone)
+
+    def test_turn_baselines_prints_a_void_line_for_a_discontinued_question(self):
+        self.run_cli("open", "--now", "2026-11-30T05:00Z", "--offline")
+        with self.discontinue_ca():
+            self.assertEqual(self.run_cli("refresh", "--now", "2026-12-02T12:00Z", "--offline")[0], 0)
+            code, out, _ = self.run_cli("baselines", "--now", "2026-12-07T05:00Z", "--offline")
+        self.assertEqual(code, 0)
+        self.assertIn("  EIA-CA/2026-12-07: Void, discontinued (replaced by a new id)\n", out)
+        self.assertEqual(out.count("\n"), 11)
+
+    def test_turn_baselines_prints_a_void_line_for_a_discontinued_carried_question(self):
+        shutil.copy(FIXTURES / "postponements.json", self.data)
+        self.run_cli("open", "--now", "2026-11-30T05:00Z", "--offline")
+        with self.discontinue_ca():
+            self.assertEqual(self.run_cli("open", "--now", "2026-12-07T05:00Z", "--offline")[0], 0)
+            code, out, _ = self.run_cli("baselines", "--now", "2026-12-14T05:00Z", "--offline")
+        self.assertEqual(code, 0)
+        self.assertIn("  EIA-CA/2026-12-07: Void, discontinued (replaced by a new id)\n", out)
+        carried = json.loads((self.data / "turns" / "2026-W51" / "packet.json").read_text())["questions"]
+        self.assertEqual([q["carried_from"] for q in carried if q["id"] == "EIA-CA/2026-12-07"], ["2026-W50"])
+
+    def test_an_unknown_postponed_release_stops_every_turn_command(self):
+        self.run_cli("open", "--now", "2026-11-30T05:00Z", "--offline")
+        (self.data / "postponements.json").write_text(
+            '[{"release": "eia-2026-12-8", "at": "2026-12-16T15:00:00.000Z", "announced_at": "2026-12-03T17:00:00.000Z"}]')
+        files = {f: f.read_bytes() for f in self.data.rglob("*") if f.is_file()}
+        unknown = "postponements.json: no source schedules Release eia-2026-12-8 as of its announcement at 2026-12-03T17:00:00.000Z"
+        for command, now, turn in (("open", "2026-11-30T05:00Z", "2026-W50"), ("refresh", "2026-12-03T18:00Z", "2026-W50"),
+                                   ("baselines", "2026-12-07T05:00Z", "2026-W50"), ("open", "2026-12-07T05:00Z", "2026-W51")):
+            code, _, _ = self.run_cli(command, "--now", now, "--offline")
+            self.assertEqual(code, f"turn {command} {turn}: {unknown}")
+        self.assertEqual({f: f.read_bytes() for f in self.data.rglob("*") if f.is_file()}, files)
 
     def test_an_unknown_postponed_release_exits_1_and_writes_nothing(self):
         (self.data / "postponements.json").write_text(

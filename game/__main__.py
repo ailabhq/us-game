@@ -18,10 +18,11 @@
   turn open [--now ISO] [--ledger DIR] [--data DIR] [--offline] [--raw DIR]
       Open the Turn after the one whose week holds --now: draw its slate, write its packet,
       current.json and series.json. A Turn already open keeps its packet.
-  turn refresh [--now ISO] [--ledger DIR] [--data DIR]
+  turn refresh [--now ISO] [--ledger DIR] [--data DIR] [--offline] [--raw DIR]
       Rebuild the open packet's history, provisional Naive and Spread. scale never changes.
-  turn baselines [--now ISO] [--ledger DIR] [--data DIR]
+  turn baselines [--now ISO] [--ledger DIR] [--data DIR] [--offline] [--raw DIR]
       Write Naive and Spread as of lock_at for the Turn whose week holds --now, which has locked.
+  Every turn command reads the sources' schedules to check postponements.json.
 
 --ledger defaults to web/data/game/series and --data to web/data/game. --now is an ISO instant
 with a time zone, such as 2026-12-07T05:00Z, and defaults to the current time. A live run saves
@@ -282,7 +283,10 @@ def cmd_schedule(args) -> int:
 def _turn_inputs(args) -> turns.Inputs:
     from . import sources
 
-    return turns.Inputs(args.data, args.ledger, sources.SOURCES)
+    return turns.Inputs(args.data, args.ledger, sources.SOURCES, lambda source: _getter(args, source))
+
+
+TURN_ERRORS = (turns.Refused, OSError, HTTPException, ValueError)
 
 
 def _when(t: str) -> str:
@@ -292,8 +296,8 @@ def _when(t: str) -> str:
 def cmd_turn_open(args) -> int:
     turn = turns.next_turn(turn_id(args.now))
     try:
-        packet, drawn = turns.open(turn, args.now, _turn_inputs(args), lambda source: _getter(args, source))
-    except (turns.Refused, OSError, HTTPException, ValueError) as exc:
+        packet, drawn = turns.open(turn, args.now, _turn_inputs(args))
+    except TURN_ERRORS as exc:
         sys.exit(f"turn open {turn}: {exc}")
     if not drawn:
         print(f"{turn}: already open as of {packet['as_of']}; the packet is kept")
@@ -315,7 +319,7 @@ def cmd_turn_refresh(args) -> int:
     turn = turns.next_turn(turn_id(args.now))
     try:
         changed = turns.refresh(turn, args.now, _turn_inputs(args))
-    except (turns.Refused, OSError, ValueError) as exc:
+    except TURN_ERRORS as exc:
         sys.exit(f"turn refresh {turn}: {exc}")
     print(f"{turn}: " + (f"packet rebuilt as of {turns.instant(args.now)}" if changed else "no new Print; packet unchanged"))
     return 0
@@ -325,10 +329,13 @@ def cmd_turn_baselines(args) -> int:
     turn = turn_id(args.now)
     try:
         doc = turns.baselines(turn, _turn_inputs(args))
-    except (turns.Refused, OSError, ValueError) as exc:
+    except TURN_ERRORS as exc:
         sys.exit(f"turn baselines {turn}: {exc}")
     print(f"{turn}: Baselines as of lock_at {doc['lock_at']}")
     for q in doc["questions"]:
+        if "void" in q:
+            print(f"  {q['id']}: Void, {q['void']}")
+            continue
         n, s = q["naive"], q["spread"]
         season = f", seasonal year {n['seasonal_year']} ({n['years_back']} back)" if n["seasonal_year"] else ""
         print(f"  {q['id']}: naive {_fmt(n['value'])} from period L {n['period']}{season}; "
@@ -397,8 +404,7 @@ def main(argv: list[str] | None = None) -> int:
         p = turn_sub.add_parser(name, help=what)
         with_clock(p)
         p.add_argument("--data", type=Path, default=turns.DATA_DIR, help="game data directory, default web/data/game")
-        if name == "open":
-            with_pages(p)
+        with_pages(p)
         p.set_defaults(run=run)
 
     args = parser.parse_args(argv)
