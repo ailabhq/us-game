@@ -1,0 +1,7 @@
+{"series": {"id": "LAUCN560290000000003", "source": "bls_laus", "place": {"kind": "county", "id": "56029", "name": "Park County", "state": "WY"}, "unit": "percent", "decimals": 1, "adjustment": "NSA", "cadence": "monthly", "population": 30449},
+ "evidence": {
+  "161ab224b8cd1c73fb544bcfc8f186b8b15ccb065d105bfd0156138895ca46f1": {"url": "https://download.bls.gov/pub/time.series/la/la.data.0.CurrentU25-29", "fetched_at": "2026-10-29T09:52:47Z"}
+ },
+ "prints": [
+  {"period": "2026-09", "value": 2.6, "release": "bls-metro-2026-09", "first_seen_at": "2026-10-28T14:00:00Z", "evidence": "161ab224b8cd1c73fb544bcfc8f186b8b15ccb065d105bfd0156138895ca46f1"}
+ ]}

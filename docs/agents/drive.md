@@ -9,6 +9,7 @@ A live lane boots the site from a checkout of the PR head and drives it with Pla
 | 8765 | The site from `web/`, run by `python3 -m pipeline serve`. |
 | 8787 | The site and the API from one Worker, run by `npm run --prefix worker dev`. |
 | 8799 | Pristine usaciv `web/`, the baseline for regression and perf lanes. |
+| 9511 | The stub OpenTimestamps calendars of `tests/game/stub_calendar.py`, for the weekly cycle on a local Worker. |
 
 ## Boot the site
 
@@ -407,11 +408,11 @@ The `game` package is the game's pipeline. It uses only the standard library and
 | `python3 -m game score --low <l> --median <m> --high <h> --print <y> --naive <n> --scale <s>` | Prints the Score, Naive's Score and the Points for one Forecast. `--print void` scores a Void Print, which earns 0 Points. |
 | `python3 -m game eligible [--source <name>] [--now <ISO>] [--ledger <dir>]` | Prints one line per Series in the ledger, eligible or the reason it isn't, then a count. A Series is discontinued when its source module or its ledger header says so, and the source module's reason wins. `baselines` and the `turn` commands read it the same way. |
 | `python3 -m game ledger record <series_id> <period> <value> [--now <ISO>] [--release <id>] [--ledger <dir>]` | Adds a first Print with `first_seen_at` set to `--now`. A different value for a recorded period exits 1 and leaves the file unchanged. The same value again changes nothing. |
-| `python3 -m game fetch <source> [--now <ISO>] [--ledger <dir>] [--offline] [--raw <dir>]` | Records the Prints on the source's latest pages and prints `<source>: <n> Series, <k> new Prints`. A Print the ledger already holds is not recorded again. A Print keeps its release time as `first_seen_at` only when no Lock, a Monday 00:00 ET, passed between that release and the fetch. Otherwise it is first seen at the fetch time. A late fetch then never changes what the ledger held at a passed Lock, so the Baselines frozen at that Lock still rebuild from the ledger (#24 item 3). |
-| `python3 -m game backfill <source> [--now <ISO>] [--ledger <dir>] [--offline] [--raw <dir>]` | Records the source's first-Print history at the agency's release times, with the same summary line. It builds the history before launch only. After launch, `fetch` fills a gap. |
+| `python3 -m game fetch <source> [--now <ISO>] [--ledger <dir>] [--offline] [--raw <dir>]` | Records the Prints on the source's latest pages and prints `<source>: <n> Series, <k> new Prints`. A Print the ledger already holds is not recorded again. A Print keeps its release time as `first_seen_at` only when no Lock, a Monday 00:00 ET, passed between that release and the fetch. Otherwise it is first seen at the fetch time. A late fetch then never changes what the ledger held at a passed Lock, so the Baselines frozen at that Lock still rebuild from the ledger (#24 item 3). A source that sets `VOIDS_TO_DISCONTINUE` to N gets one more rule, in `fetch` and `backfill` alike. A Series whose latest N Prints are Voids is `discontinued` in its ledger header, with the reason `not listed after <last period with a value>`, and takes no further Void. Its next value clears the flag, and a rerun changes nothing. A reason the source declares always wins. |
+| `python3 -m game backfill <source> [--now <ISO>] [--ledger <dir>] [--offline] [--raw <dir>]` | Records the source's first-Print history at the agency's release times, with the same summary line. It builds the history before launch only. After launch, `fetch` fills a gap, as far back as its source re-reads, such as the last 3 months for `census_permits`. |
 | `python3 -m game schedule <source> [--now <ISO>] [--offline] [--raw <dir>]` | Lists the source's next 5 Releases at or after `--now`, in ET and UTC. Exits 1 when none is scheduled. |
 
-`--now` is an ISO instant with a time zone, such as `2026-12-07T05:00Z`, and defaults to the current time. It is the only way to move the pipeline's clock. `--ledger` defaults to `web/data/game/series`, which holds the committed ledger files, the 19 EIA Series so far.
+`--now` is an ISO instant with a time zone, such as `2026-12-07T05:00Z`, and defaults to the current time. It is the only way to move the pipeline's clock. `--ledger` defaults to `web/data/game/series`, which holds the committed ledger files, one per Series.
 
 A monthly period is written `2026-11`. A weekly period is its week-ending date, such as `2026-11-28`. A weekly Series names the weekday its weeks end on in its ledger header's `week_ends`, and the ledger refuses a period that ends on any other day. EIA weeks end on Monday and claims weeks on Saturday. The ledger and `score` also refuse `nan` and `inf`.
 
@@ -442,7 +443,7 @@ python3 -c 'from pathlib import Path; from game import raw; raw.Live(Path("/tmp/
 cat /tmp/ua.txt
 ```
 
-An agency's CDN can inject a script that holds the requesting machine's IP address into a page, and EIA's does for some history pages. So a page's sha256 can differ between two fetches of the same data, and a saved page under `data/raw/game` can hold your IP address. Check a page with `grep clientip` before you commit it as a fixture.
+An agency's CDN can inject a script that holds the requesting machine's IP address into a page, and EIA's does for some history pages as `clientip`. BLS's older pages hold the address of the machine that fetched them, or of the Wayback Machine that archived them, in a `var fsr$ip = '…'` script variable. So a page's sha256 can differ between two fetches of the same data, and a saved page under `data/raw/game` can hold an IP address. Check a page with `grep -E 'clientip|fsr\$ip'` before you commit it as a fixture.
 
 A source module exports four names, and the commands call them like this:
 
@@ -477,6 +478,98 @@ EIA's no-value symbols, `NA`, `W`, `-` and `--`, become Void Prints whose reason
 
 `tests/fixtures/game/raw/eia/` holds the area page and the schedule page as fetched on 27 November 2026, with the week of 23 November 2026, and California's history page. `--offline` runs `fetch` and `schedule` from them. `backfill eia --offline` needs all 19 history pages, which a live `backfill eia` saves under `data/raw/game/eia/`. Then `python3 -m game backfill eia --offline --raw data/raw/game --ledger <empty dir>` rebuilds the ledger files that live run wrote, byte for byte. Only the pages the committed files came from rebuild the committed files. A new fetch can return other bytes, so its sha256 and fetch time differ.
 
+### BLS LAUS unemployment
+
+Source `bls_laus` holds the monthly unemployment rate, in percent with 1 decimal, of the 50 states and DC, 387 metros and 3,143 counties. A Series id is BLS's own series id. States are seasonally adjusted, such as Ohio's `LASST390000000000003`. Metros and counties are not seasonally adjusted, such as Columbus's `LAUMT391814000000003` and Franklin County's `LAUCN390490000000003`. The Series are the places on usaciv's map plus Alaska, Hawaii and their metros and counties, which carry population 0. Puerto Rico is left out. The ledger files are `web/data/game/series/LA*.json`.
+
+BLS publishes two LAUS releases a month. Each is out at the hour on its archived page's "For release" line, which is 10:00 ET except for the June 2013 state release: BLS inadvertently loaded its tables early, so it released them at 3:00 p.m. EDT on Thursday 18 July 2013, a day ahead of plan. Release `bls-state-2026-09` is the state release for September 2026, and `bls-metro-2026-09` is the metro release. A county's month reaches the flat file with the metro release, so a county's Print also belongs to `bls-metro-<month>`. In the week between the state release and the metro release, the flat file already holds the next month for a few areas, 6 of the declared Series on 26 May 2025 and 4 on 27 May 2024. `fetch` ignores a month until its metro release is out, by the archive index or the schedule page, at `--now` and when the file was read. A Print's evidence is the archived release page or the flat file it came from.
+
+| Command | What it does |
+|---|---|
+| `python3 -m game fetch bls_laus` | 12 requests, about 58 MB. For each release it reads the archive index, the schedule page and the 3 newest archived release pages, then the flat file: `la.data.3.AllStatesS` for states and `la.data.0.CurrentU25-29` for metros and counties. The archived pages give states and metros every month of those 3 releases, so a run fills every month that BLS released after the ledger's latest Print, as long as the gap spans at most 3 releases. The flat files give every Series its value for the file's latest month whose release is out. A second run prints `bls_laus: 3581 Series, 0 new Prints`. |
+| `python3 -m game backfill bls_laus` | 449 requests: the 2 archive indexes and every archived release up to `--now`, 224 state and 223 metro releases from January 2008. It records each month's first Print for every state and metro. Counties have no first-Print history (#23), so `backfill` records none. |
+| `python3 -m game schedule bls_laus --now <ISO>` | 2 requests, one to each schedule page under `https://www.bls.gov/schedule/news_release/`. It prints the next 5 state and metro Releases at or after `--now`. |
+| `python3 -m game.sources._bls check <series_id>...` | Compares up to 25 Series' latest API v1 values with the ledger in one API query. `data/raw/game/bls_api_queries.json` counts the day's queries, and a 26th query in one ET day exits 1 before it is sent. |
+
+A month's first Print is its value in the first release that shows it, normally its own release. An earlier column of a release is a revision, and `fetch` and `backfill` never record one. Two months broke that pattern, and the ledger follows BLS:
+
+- BLS never published a September 2013 release. The October 2013 releases first printed September 2013, on 22 November 2013 for states and 5 December 2013 for metros.
+- BLS never published an October 2025 release because of the 2025 lapse in appropriations. The November 2025 releases show October 2025 as `-`, and the flat files footnote it `X`. Every state and metro has a Void Print for October 2025 with reason `X (Data unavailable due to the 2025 lapse in appropriations.)`.
+
+A Print is first seen at its release: the date in the archived page's name and the hour on its "For release" line, or 10:00 ET if the page has none, or for a month the archive index doesn't list yet, the date and time on the schedule page. If the fetch came first, the fetch time is used instead. A cell holding `-`, `N` or `(D)` is a Void Print whose reason quotes the symbol. A declared Series that printed before and has no row in a flat file's latest released month is a Void Print with reason `Missing (the release has no value for this Series.)`, per #6 point 4. A metro that printed before and has no row in an archived release is never Void on that ground alone. `fetch` takes its value from the flat file by Series id, which keeps the Series when BLS renames the metro's first principal city. If the flat file has none, the run exits 1, names the release's rows that matched no declared Series, and writes nothing, so that the operator can extend `bls_laus.RENAMED`. `bls_laus.ABSENT` lists the only months that are Void `Missing` instead. A flat-file row footnoted `C` is a correction. The run prints `errata candidate: <series> <month>: BLS footnote C marks <value> as corrected` to stderr and changes nothing, because only a hand-made erratum changes a Print (#9).
+
+Counties are snapshots. A county's first Print is the flat file's value for the metro release's month, recorded by the first `fetch` after the release. The months before it in the flat file are revisions, so a county month that no `fetch` caught stays out of the ledger. A county becomes eligible only when 36 of its own snapshotted months have a Naive (#23 point 2), so `python3 -m game eligible --source bls_laus` shows every county as ineligible.
+
+Metros keep their history through renames. A row of an archived release belongs to the declared metro whose title starts with the row's first principal city and lists the row's state, or to the metro that `bls_laus.RENAMED` names for it, such as Sarasota-Bradenton-Venice for North Port-Bradenton-Sarasota. BLS published New England's NECTAs through the December 2024 data, and they match today's metros by their first city, so 16 of the 17 New England metros, all but Amherst Town, carry NECTA geography from 2015 to 2024 as well as before. BLS dropped NECTAs with the January 2025 data. 353 metros start in December 2007. The other 34 start with the first month a release listed them for: January 2009 for 3 metros, January 2015 for 19, January 2017 for 1, January 2019 for 1, and January 2025 for 10. Kiryas Joel-Poughkeepsie-Newburgh and Sandusky were not metros from 2015 to 2024, so their 120 months in between are Void with reason `Missing`, as `bls_laus.ABSENT` says.
+
+BLS answered 403 to the machine that built this ledger (Akamai "Access Denied"), for `www.bls.gov` and `download.bls.gov`, and to a browser User-Agent as well as the contact one. `api.bls.gov` answered 200, so `python3 -m game.sources._bls check` runs there. A 403 exits 1 with `BLS answered 403 Forbidden for <url>. BLS blocks robots whose User-Agent gives no way to contact their owner (https://www.bls.gov/bls/pss.htm, #24 item 26). This run sent User-Agent: <agent>. A 403 to a User-Agent that does give a contact means BLS blocks this host or network.`. The committed ledger comes from Wayback Machine copies instead. `python3 tests/seed_bls_wayback.py <backfill|fetch|schedule> bls_laus [--now <ISO>]` runs a step with a getter that reads each bls.gov URL from its Wayback `id_` capture, which replays the bytes BLS served. It saves each page under its bls.gov URL in `data/raw/game/bls_laus/`, with the capture time as its fetch time and the capture URL as `wayback` in its `.meta.json`. It skips a capture that the crawler cut short. The Wayback Machine's rate limit holds it to about 3 pages a minute, so seeding every release takes hours. The source code itself requests only bls.gov.
+
+To rebuild the committed ledger, run the two steps offline over the saved pages into an empty folder:
+
+```sh
+python3 -m game backfill bls_laus --offline --raw data/raw/game --ledger /tmp/laus --now 2026-11-27T18:00Z
+python3 -m game fetch bls_laus --offline --raw data/raw/game --ledger /tmp/laus --now 2026-11-27T18:00Z
+```
+
+The two runs print `bls_laus: 438 Series, 94655 new Prints` and `bls_laus: 3581 Series, 3530 new Prints`, and `/tmp/laus` then matches `web/data/game/series/LA*.json` byte for byte. Only the pages the committed files came from rebuild them. A Print's evidence holds its page's URL and capture time, so `https://web.archive.org/web/<capture time as YYYYMMDDhhmmss>id_/<url>` returns the page with the same sha256. A new seed can pick newer captures of the archive indexes and the flat files, which add months and change fetch times.
+
+`tests/fixtures/game/raw/bls_laus/` holds both archive indexes, both schedule pages, the 3 newest archived releases of each kind, the state releases for December 2007, July 2013 (the afternoon release), September 2025 and November 2025, and the metro releases for December 2007 and November 2025. A page's `fsr$ip` address is set to 0.0.0.0, and its `.meta.json` says so. Its two flat files keep only the declared Series' rows for the files' last 3 months, and for October 2025 if the file reaches it, and their `.meta.json` lists the months kept. `fetch bls_laus --offline` and `schedule bls_laus --offline` run from them. `python3 tests/make_bls_fixtures.py` copies them from a seeded `data/raw/game/bls_laus`.
+
+### Census building permits
+
+Source `census_permits` reads Census's monthly `c` files for counties (`County/coYYMMc.txt`), states (`State/stYYMMc.txt`) and metros, under `https://www2.census.gov/econ/bps/`. Metro files sit in `Metro (ending 2023)/maYYMMc.txt` up to December 2023 and in `CBSA (beginning Jan 2024)/cbsaYYMMc.txt` after. A Print is the month's permitted housing units with imputation, summed over all building sizes. The files also carry a "reported only" estimate, which the game never uses.
+
+| Series | Places | History from |
+|---|---|---|
+| `BPS-CO-<5-digit FIPS>` | The 3,010 counties on usaciv's map that a county file lists. | January 2000 for 699 counties, January 2022 for most others |
+| `BPS-ST-<2-digit FIPS>` | The 50 states and DC. Alaska and Hawaii are off the map and carry population 0. | January 2000 |
+| `BPS-CBSA-<CBSA code>` | The 383 metros and 141 micros on usaciv's map, place kind `metro` or `micro`. | `Metro (ending 2023)` files list 368 of the metros and 7 of the micros under the same CBSA code: 341 from January 2004 and 34 from 2006 to 2019, 23 of them from January 2014. The rest start in January 2024. |
+
+A place that a released file leaves out, after the place has printed, gets a Void Print whose reason names the file, such as `not in co2610c.txt` (#6 point 4). The source sets `VOIDS_TO_DISCONTINUE` to 12, so after 12 Voids in a row the CLI marks the Series `discontinued` and records no more Voids for it. If Census lists the place again, its value is recorded and the flag clears, and eligibility follows the usual #14 rule. In the committed ledger 15 counties carry such a reason, such as Robertson County, TX, `not listed after 2024-10`. Census stopped listing 11 more counties, in Michigan, New Mexico and Oregon, and now counts them in its "Balance of State" rows. The source declares those Series `discontinued` with a `folded into` reason, and they get no Voids.
+
+A month's Release is at 08:00 ET on the day the schedule page `https://www.census.gov/construction/bps/schedule.html` lists. For a month the page no longer lists, the day comes from `RELEASE_DAYS` in the source, which covers January 2000 to November 2027. Census posted revised permits on their own schedule until November 2017. Through 2009 that was mostly the New Residential Sales day, and from 2011 mostly one workday later. Those months take Census's revised-permits day from Wayback captures of its own pages, except two stretches that no capture lists. December 2009 to February 2010 take the 18th workday, which every captured month without a holiday follows. January to March 2000 and every month from December 2017 take the New Residential Sales day from Census's `historic_release_dates.xls`. From December 2017 revised permits come out that day. Past that table, the Release is the 17th workday of the next month. `schedule` prints the page's dates.
+
+`fetch` records the last 3 months released by `--now`, which takes 9 requests plus the schedule page. It catches a missed run and two months released on one day, as on 13 January 2026. A fetched Print is first seen at its Release, unless the fetch came first. The command also uses the fetch time when a Lock passed between the Release and the fetch. `backfill` records every month from the first file, each first seen at its Release.
+
+Census re-posted two files, so their Prints date from the time its directory listing gives. The July 2018 county file was replaced at 16:13 ET on 20 September 2018 to add counties the first file missed, and Census never said which. The September 2006 state file gained the District of Columbia's row at 15:24 ET on 23 May 2018. Backfilled Prints carry no evidence, because their release id, `bps-YYYY-MM`, names the file.
+
+The saved fixtures in `tests/fixtures/game/raw/census_permits/` hold the schedule table, the full county, state and CBSA files for August to October 2026, and the July 2018 county file cut to a few places. These commands run offline on them:
+
+```sh
+python3 -m game schedule census_permits --offline --now 2027-07-19T12:00Z
+python3 -m game fetch census_permits --offline --now 2026-11-27T18:00Z --ledger /tmp/<lane>-ledger
+```
+
+A live `backfill census_permits` makes 919 requests and saves about 66 MB under `data/raw/game/census_permits/`. To rebuild the committed ledger from those saved files without a request, run `python3 -m game backfill census_permits --offline --raw data/raw/game`.
+
+Census's firewall answers "Request Rejected" with status 200 for `State/st0811c.txt`, so the source requests that file as `State/st0811%63.txt`. The run fails on any other page that is not a permits file.
+
+### DOL state claims
+
+Source `dol_claims` has 52 Series, `DOL-AL` to `DOL-WY` plus `DOL-DC` and `DOL-PR`. Each is the state's initial claims as reported on ETA 539, NSA, a whole number, for the week ending on a Saturday. The Print is `c3 + c7` in `ar539.csv`, or the state's row on DOL's weekly page 8. The two can differ even before page 8 posts, because a state revises the CSV in between: California for the week ending 10 October 2020 read 226,179 in the CSV and 176,083 on page 8, and Nebraska for the week ending 24 October 2026 read 465 and 488. DOL's Thursday advance figure (ETA 538) is not read. `DOL-AK`, `DOL-HI` and `DOL-PR` have population 0, because usaciv's `web/data` covers only the contiguous states and DC.
+
+| Command | What it does |
+|---|---|
+| `python3 -m game backfill dol_claims` | Reads each year's page-8 folder listing, `https://oui.doleta.gov/unemploy/page8/YYYY/`, from 2003, then every page it lists, about 1,230 requests. Today's `ar539.csv` is never read, because it holds revised values. A Print's `first_seen_at` follows the rule below. |
+| `python3 -m game fetch dol_claims` | Reads `ar539.csv` for its newest week, then the page-8 listings for that year and the year before, then every page 8 posted in the 8 weeks before the newest week, up to 11 requests. The pages fill the states and weeks the CSV snapshot lacks, so a gap of up to 8 weeks fills itself. A page-8 reading the ledger already holds changes nothing. A Print's `first_seen_at` is the fetch time of the file that carried it. |
+| `python3 -m game schedule dol_claims --now <ISO>` | Reads `https://oui.doleta.gov/unemploy/claims_arch.asp` for the releases DOL moves off Thursday, and prints the next 5 Releases at or after `--now`. |
+
+DOL publishes a week on the Thursday after it ends, at 8:30 ET. It publishes on Wednesday instead when that Thursday is a federal holiday by `game.clock.federal_holidays()`, when `claims_arch.asp` lists the Wednesday, or on a day in `KNOWN_MOVES`: Wednesday 23 December 2020 and Wednesday 8 January 2025, which were not federal holidays. `claims_arch.asp` never lists a cancelled release, so `CANCELLED` holds the 7 Thursdays from 2 October to 13 November 2025 that the lapse in appropriations cancelled. The game's Release is due one day later, Friday or Thursday at 8:30 ET, in the same ET week. Its id names the week it reports, such as `dol_claims-2026-11-21`.
+
+A backfilled Print's `first_seen_at` is the release that posted its page 8, the first release after the week's own that is not cancelled. For example, the week ending 3 December 2016 is first seen on 15 December 2016, and the week ending 8 November 2025 on 20 November 2025. That release is the first document that reliably shows the 539 figure. `ar539.csv` sometimes carried a week earlier, such as the week ending 21 September 2024 on the evening of its own release. But Wayback copies from 2016, 2017 and July 2026 lack up to 3 weeks whose due time had passed, and the due-day release shows the advance figure. So every backfilled Print is exactly one release late, which is up to 8 days when a holiday moves its own release to Wednesday, and never early.
+
+A live `fetch` records a week when the CSV first carries it, at the fetch time. A later page-8 reading that differs is an errata candidate.
+
+The archive has gaps, and each gap is a period with no Print. The folder listings lack 38 weeks: those ending 2 March 2019, 30 March to 5 October 2019, 24 December 2022, 30 August 2025, and 20 September to 1 November 2025. The page for the week ending 7 July 2012 is a copy of the next week's page, so `backfill` skips it. A blank page-8 cell, such as Puerto Rico for the week ending 29 July 2006, records no Print.
+
+`tests/fixtures/game/raw/dol_claims/` holds the saved pages that `fetch` and `schedule` read with `--offline`. They are `ar539.csv` cut to the weeks ending 21 March 2020, 14 November 2026 and 21 November 2026, `claims_arch.asp`, the 2025 page-8 listing, the 2026 listing cut to the week ending 14 November, and page 8 for 21 March 2020 and 14 November 2026. The newest CSV week, 21 November 2026, has no row for Nevada, Puerto Rico or Wyoming and no page 8.
+
+The committed `DOL-*.json` files are `backfill`'s output over the pages a live `backfill` saved under `data/raw/game/dol_claims/`. To rebuild them from those pages, without a request, run:
+
+```sh
+python3 -m game backfill dol_claims --offline --raw data/raw/game --ledger /tmp/dol-ledger
+(cd /tmp/dol-ledger && shasum -a 256 DOL-*.json) | (cd web/data/game/series && shasum -a 256 -c --quiet)
+```
 ### Fixture ledger
 
 `tests/fixtures/game/ledger` holds six made-up Series from source `fixture`. Each monthly Print is first seen on the 20th of the next month at 15:00Z. Each weekly Print is first seen 6 days after its week ends, at 14:00Z.
@@ -535,6 +628,81 @@ An operator file changes a Turn only when it is committed before the command run
 - An entry may not move Questions that a written `baselines.json` already settles. That happens when the rename shows up only after the Turn's Baselines were written. Every `turn` command then exits 1 and asks for `announced_at` at that Turn's Lock or later. With that time, the Questions stay settled in their Turn and the later Turn does not draw them.
 
 `tests/fixtures/game/turns/` holds operator files for 2026-W50 on the committed EIA ledger. `featured-two/2026-W50.json` swaps in EIA-TX and EIA-WA, which the draw does not pick. `featured-three/2026-W50.json` lists three. `postponements.json` moves `eia-2026-12-08` to Wednesday 16 December, announced on 3 December. Copy one into the `--data` copy before `turn open`.
+
+### The weekly cycle
+
+The weekly cycle runs against the Worker and writes the Lock proofs, the Print snapshots and the scores. Every command is safe to rerun and writes only when its output changed, so a scheduled job commits only when the tree changed. Commands that call the Worker read `WORKER_ORIGIN`, such as `http://127.0.0.1:8787`, and the operator commands read `OPS_TOKEN`, which is `dev-ops-token` in `worker/.dev.vars.example`. A request carries `X-Dev-Now` with `--now`, which a Worker with `DEV_CLOCK=1` takes as its clock and any other Worker ignores.
+
+| Command | What it does |
+|---|---|
+| `python3 -m game questions sync [--now <ISO>] [--data <dir>]` | Sends the open Turn's Questions to `PUT /api/ops/questions` and prints the ids the Worker changed. A Question the packet marks `moved_to` goes under that Turn's Lock, so run `turn refresh` after a postponement is recorded and before the sync. It sends only the open Turn's Questions, because one changed Question on a passed Lock makes the Worker answer 409 for the whole batch. |
+| `python3 -m game lock commit [--now <ISO>] [--data <dir>]` | For each Turn whose Lock has passed and that holds a Question to settle, brings `dump-<lock>.json` and its `.ots` to a matching pair. Both are written through a temporary file and linked into place, so a crash or a full disk never leaves a truncated dump. A Lock with neither gets both from the Worker, written only when the dump's sha256 equals the digest inside the `.ots`. A Lock with one half gets the other from the Worker, checked against the half on disk, which prints `repaired`. A pair already on disk is checked and never fetched, never replaced, and a mismatch there or in what the Worker serves exits 1 with nothing written. An upgraded `.ots` is never replaced by the Worker's pending one. A Lock the Worker has not stamped yet prints `waiting` and exits 0 (ADR 0001). |
+| `python3 -m game lock upgrade [--data <dir>]` | For each committed `.ots` with no Bitcoin attestation, asks each calendar its pending timestamp names for `GET <calendar>/timestamp/<commitment>`, over https only. A 404 means Bitcoin has not confirmed it yet. Each pending attestation is handled on its own: an answer that parses, stays inside python-opentimestamps' size limits and holds a Bitcoin attestation with a block height replaces the pending attestation, and the command writes only the `.ots`. A calendar that cannot be reached, answers garbage or is not an https URL prints `failed` with its URI, costs nothing else, and the command exits 1 after it has tried every Lock. Plain http to `127.0.0.1`, `localhost` or `::1` is contacted only when `GAME_ALLOW_LOOPBACK_CALENDARS=1`, which a lane sets when it runs the stub calendar below. |
+| `python3 -m game prints poll [--now <ISO>] [--ledger <dir>] [--data <dir>] [--offline] [--raw <dir>]` | For each source with a Question of a passed Lock whose Release time has come and that has no snapshot, runs the source's `fetch_latest()`, records the Prints in the ledger like `fetch`, and snapshots each Print that answers a waiting Question. Then it runs `turn refresh` on the open Turn. A Print that differs from the one the ledger holds is an errata candidate and gets no snapshot. A page fetched at or before the Question's Lock gets no snapshot either, because `settle` would refuse it for good, so the Question stays pending until a later page. Every page that would be snapshotted is checked, a leftover IP included, before the ledger is written, so a refused page exits 1 and leaves the ledger and the Turn untouched. A Question with no Print yet stays pending, and only `voids.json` makes it Void. |
+| `python3 -m game settle [--now <ISO>] [--ledger <dir>] [--data <dir>]` | Writes `turns/<turn>/scores.json` for every Turn that locked by `--now` and holds a committed dump and `baselines.json`. A Turn missing either prints `waiting for` the command that writes it. Exits 1, with nothing written for the refused Turn, when a dump does not match its `.ots`, `players.json` is missing, or a Print, Baselines or operator file does not check out. |
+| `python3 -m game players export [--data <dir>]` | Writes `players.json`, the list `GET /api/ops/players` answers, which `settle` reads for retirements and deletions. Run it before `settle`: without it a retired Agent keeps collecting skips, so `settle` refuses to run once a Turn has locked and `players.json` is missing. |
+
+The order of a week on the local stack:
+
+1. `turn open`, then `questions sync`.
+2. Agents and Players `PUT` Forecasts until the Lock.
+3. The Worker's scheduled handler stamps the Lock. Locally, run the handler with a time a minute or more past `lock_at`, as the Lock section shows.
+4. `lock commit`, then `turn baselines`, then `turn open` for the next Turn.
+5. `prints poll` on each Release day. `--offline --raw <dir>` reads saved pages, where the page's `.meta.json` `fetched_at` is the fetch time. Then `players export`, so `settle` knows every retirement, then `settle`. `settle` runs after every poll, and `lock upgrade` runs hourly.
+
+The committed EIA pages end on 23 November 2026, so no Question of 2026-W50 has a Print in them. `python3 -m tests.game.make_raw <dir>` writes a copy in `<dir>/eia` whose latest week is 7 December 2026, Release Date 8 December, fetched at `2026-12-08T16:00Z`. Four of its weeks hold the values the committed ledger holds, and the added two are the last value plus 1% and 2%. Pass `<dir>` to `prints poll --offline --raw`.
+
+To run 2026-W50 from the repo on the local Worker, start the Worker on port `$port` with `OTS_CALENDARS` set in `worker/.dev.vars` to the two prefixes of the stub calendar below, and start the stub calendar on `$calport` with `--confirm-file "$work/confirm.flag"`, where `$work` is the folder the script below sets. Then run these in order. They copy the committed data, so no tracked file changes:
+
+```sh
+work=/tmp/<lane> port=8801 calport=9511
+data=$work/game ledger=$work/game/series raw=$work/raw base=http://127.0.0.1:$port jar=$work/cookies.txt
+mkdir -p "$work" && cp -R web/data/game "$data"
+export WORKER_ORIGIN=$base OPS_TOKEN=dev-ops-token GAME_ALLOW_LOOPBACK_CALENDARS=1
+
+python3 -m game turn open --now 2026-11-30T05:00Z --offline --data "$data" --ledger "$ledger"
+python3 -m game questions sync --now 2026-11-30T05:00Z --data "$data"
+
+curl -s -c "$jar" -o /dev/null "$base/auth/dev?github_id=7&created_at=2020-01-01T00:00:00Z"
+curl -s -b "$jar" -X POST -H 'Content-Type: application/json' -H "Origin: $base" -d '{"display_name":"Ada"}' "$base/api/players"
+token=$(curl -s -b "$jar" -X POST -H 'Content-Type: application/json' -H "Origin: $base" -d '{"name":"Bot","attested":true}' "$base/api/agents" | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')
+python3 -c 'import json,sys; [print(q["id"], q["naive"]["value"], q["scale"]) for q in json.load(open(sys.argv[1]))["questions"]]' "$data/turns/2026-W50/packet.json" |
+while read -r q naive scale; do
+	body=$(python3 -c 'import json,sys; n, s = float(sys.argv[1]), float(sys.argv[2]); print(json.dumps({"low": n - s, "median": n, "high": n + s, "model": "naive-band"}))' "$naive" "$scale")
+	curl -s -X PUT -H "Authorization: Bearer $token" -H 'X-Dev-Now: 2026-12-02T12:00:00.000Z' -H 'Content-Type: application/json' -d "$body" "$base/api/forecasts/$q"; echo
+done
+
+curl -s "$base/cdn-cgi/handler/scheduled?cron=*/5+4-6+*+*+1&time=$(( $(date -u -j -f %Y-%m-%dT%H:%M:%SZ 2026-12-07T05:05:00Z +%s) * 1000 ))&format=json"
+python3 -m game lock commit --now 2026-12-07T05:05Z --data "$data"
+python3 -m game turn baselines --now 2026-12-07T05:05Z --offline --data "$data" --ledger "$ledger"
+python3 -m game turn open --now 2026-12-07T05:05Z --offline --data "$data" --ledger "$ledger"
+python3 -m game questions sync --now 2026-12-07T05:05Z --data "$data"
+
+python3 -m tests.game.make_raw "$raw"
+python3 -m game prints poll --now 2026-12-09T05:00Z --offline --raw "$raw" --data "$data" --ledger "$ledger"
+python3 -m game players export --data "$data"
+python3 -m game settle --now 2026-12-09T05:00Z --data "$data" --ledger "$ledger"
+touch "$work/confirm.flag"
+python3 -m game lock upgrade --data "$data"
+```
+
+`settle` then prints `2026-W50: 10 settled, 0 Void, 0 pending; 1 Players; scores.json written`, the Agent scores against Naive, and `turns/2026-W50/dump-20261207T0500Z.json.ots` holds a Bitcoin attestation. Every command writes under `$work`, and `git status` of the checkout stays clean. `date -u -j -f` is the BSD form. On Linux, use `date -u -d 2026-12-07T05:05:00Z +%s`.
+
+Evidence a Print leaves, under `turns/<turn>/prints/`: `<series>-<period>.json` holds `question`, `release`, `url`, `fetched_at`, `sha256`, `fetched_sha256` and `value`, or `void` with the agency's reason. `<sha256>.gz` is the page, gzipped with a zero timestamp so the same page always gives the same bytes. EIA's CDN puts the requesting machine's IP into its pages as `clientip`, so the command empties that value before it writes the page, whether the page spells it `clientip` or `client_ip`, as a script variable, a JSON member, escaped JSON, or HTML-entity-escaped as `clientip&quot;:&quot;…&quot;`. `sha256` names the committed page, which can differ from `fetched_sha256`, the one the ledger's evidence cites for the page as fetched. A page that still carries an IP after stripping is refused. A snapshot is final. An agency correction goes in `errata.json`.
+
+`scores.json` holds `turn`, `lock_at`, `questions` and `players`. A Question lists `id`, `series`, `period`, `scale`, `status` (`settled`, `void` or `pending`), `print` when settled, `void` with its reason when Void, `errata` with the notice when `errata.json` re-settled it, and `naive` and `spread`. `naive` is `{"value", "score", "points"}` with `points` 0, and `spread` is `{"low", "median", "high", "score", "points"}`. Both are rebuilt from the ledger as of the Lock and refused when `baselines.json` differs, because a monthly NSA Series' backtest reads about 48 months and the packet's 36 cannot rebuild it. When the two differ because the ledger gained or lost a Print since `turn baselines` ran, the refusal names that Series, period and `first_seen_at`. A Print recorded after the Baselines with a `first_seen_at` before the Lock does it, such as a release time `fetch` kept or a `ledger record --now`. A Player lists `n`, `points`, `forecasts` by Question as `{"low", "median", "high", "score", "points"}`, and `skips`, the Question ids it did not forecast. `score` and `points` come from `game.scoring`, and a Void entry has a null `score` and 0 `points`. `n` counts settled Forecasts and skips and never a Void or pending Question.
+
+The rules `settle` applies:
+
+- A Question settles in the one Turn whose packet last holds it without `moved_to`, which is the Turn whose Lock it closed with. A second delay announced after that Lock, and a rerun `turn baselines` that lists the Question again, never settle it twice. The dump must list exactly that Turn's Questions. It may lack a Void one. Otherwise `settle` exits 1.
+- A Player's skips count from the first Turn whose dump holds a Forecast of theirs. They stop from the Turn after the one that holds the Player's `retired_at` or `deleted_at` in `players.json`, which means a Question counts as a skip when the Player was still active at its Lock.
+- A Print settles on its snapshot. The ledger must hold the same first Print and cite its evidence. Both fetches must come after the Lock, and `first_seen_at` must be what `fetch` writes for that fetch. A `first_seen_at` before a Lock that passed between the fetch and the release, which `ledger record --now` can write, makes `settle` exit 1.
+- `voids.json` is `[{"question", "reason"}]`. `errata.json` is `[{"question", "notice", "value" | "void"}]`, where `notice` is a non-empty citation of the agency's notice, normally its URL. Both sit directly under `--data`, as `<data>/voids.json` and `<data>/errata.json`. One under `turns/<turn>/` is read by nothing, so `settle` exits 1 and names the path it reads. A missing file reads as empty, and an entry that names a Question no packet holds exits 1. So does one that names a Question postponed to a Turn that has not opened: that Question has no owner until its target Turn opens, so add the entry then. A discontinued Series, `voids.json`, an erratum, the agency's own Void and the Print apply in that order.
+- Nothing settles early. An erratum applies only once its Question's first-Print snapshot is committed, so before that the Question stays pending. A `voids.json` entry applies only once the Question's Release time has passed. `--now` is the clock: a snapshot whose `fetched_at` is after it does not exist yet, so a replay with an earlier `--now` settles only what had printed by then.
+- Before it scores anything, `settle` checks every committed dump against its `.ots`. A dump with no `.ots`, or whose sha256 differs from the digest inside the `.ots`, exits 1 and names the file, because a dump edited after it was committed is not the dump that was stamped. Once a Turn has locked, `settle` also needs `players.json` and exits 1 naming `players export` when it is missing.
+- A Question postponed more than one Turn out has no owner until its target Turn opens. It is skipped, pending, in `prints poll` and `settle`.
+
+`tests/game/stub_calendar.py` serves two stub OpenTimestamps calendars for a lane. From the repo root, run `python3 -m tests.game.stub_calendar --port 9511 --confirm-file <path>` and set `OTS_CALENDARS=http://127.0.0.1:9511/a,http://127.0.0.1:9511/b` in `worker/.dev.vars`. A stamp then stores a pending `.ots`. `lock upgrade` contacts only https calendars, and the stub is plain http on loopback, so export `GAME_ALLOW_LOOPBACK_CALENDARS=1` for `lock upgrade`. It then finds a Bitcoin attestation once the confirm file exists. Without the variable, `lock upgrade` prints `failed` for each stub calendar and exits 1.
 
 ### Run a command in tmux
 
