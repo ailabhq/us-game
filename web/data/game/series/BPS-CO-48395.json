@@ -1,4 +1,4 @@
-{"series": {"id": "BPS-CO-48395", "source": "census_permits", "place": {"kind": "county", "id": "48395", "name": "Robertson County", "state": "TX"}, "unit": "housing units permitted", "decimals": 0, "adjustment": "NSA", "cadence": "monthly", "population": 17167, "discontinued": "not listed since 2024-11"},
+{"series": {"id": "BPS-CO-48395", "source": "census_permits", "place": {"kind": "county", "id": "48395", "name": "Robertson County", "state": "TX"}, "unit": "housing units permitted", "decimals": 0, "adjustment": "NSA", "cadence": "monthly", "population": 17167, "discontinued": "not listed after 2024-10"},
  "evidence": {},
  "prints": [
   {"period": "2015-01", "value": 3, "release": "bps-2015-01", "first_seen_at": "2015-02-26T13:00:00Z"},

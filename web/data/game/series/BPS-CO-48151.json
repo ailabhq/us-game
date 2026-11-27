@@ -1,4 +1,4 @@
-{"series": {"id": "BPS-CO-48151", "source": "census_permits", "place": {"kind": "county", "id": "48151", "name": "Fisher County", "state": "TX"}, "unit": "housing units permitted", "decimals": 0, "adjustment": "NSA", "cadence": "monthly", "population": 3655, "discontinued": "not listed since 2005-03"},
+{"series": {"id": "BPS-CO-48151", "source": "census_permits", "place": {"kind": "county", "id": "48151", "name": "Fisher County", "state": "TX"}, "unit": "housing units permitted", "decimals": 0, "adjustment": "NSA", "cadence": "monthly", "population": 3655, "discontinued": "not listed after 2005-02"},
  "evidence": {},
  "prints": [
   {"period": "2000-01", "value": 0, "release": "bps-2000-01", "first_seen_at": "2000-03-02T13:00:00Z"},

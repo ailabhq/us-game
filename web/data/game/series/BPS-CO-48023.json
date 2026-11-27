@@ -1,4 +1,4 @@
-{"series": {"id": "BPS-CO-48023", "source": "census_permits", "place": {"kind": "county", "id": "48023", "name": "Baylor County", "state": "TX"}, "unit": "housing units permitted", "decimals": 0, "adjustment": "NSA", "cadence": "monthly", "population": 3485, "discontinued": "not listed since 2023-03"},
+{"series": {"id": "BPS-CO-48023", "source": "census_permits", "place": {"kind": "county", "id": "48023", "name": "Baylor County", "state": "TX"}, "unit": "housing units permitted", "decimals": 0, "adjustment": "NSA", "cadence": "monthly", "population": 3485, "discontinued": "not listed after 2023-02"},
  "evidence": {},
  "prints": [
   {"period": "2022-01", "value": 0, "release": "bps-2022-01", "first_seen_at": "2022-02-24T13:00:00Z"},

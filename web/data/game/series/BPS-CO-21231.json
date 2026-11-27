@@ -1,4 +1,4 @@
-{"series": {"id": "BPS-CO-21231", "source": "census_permits", "place": {"kind": "county", "id": "21231", "name": "Wayne County", "state": "KY"}, "unit": "housing units permitted", "decimals": 0, "adjustment": "NSA", "cadence": "monthly", "population": 19602, "discontinued": "not listed since 2023-01"},
+{"series": {"id": "BPS-CO-21231", "source": "census_permits", "place": {"kind": "county", "id": "21231", "name": "Wayne County", "state": "KY"}, "unit": "housing units permitted", "decimals": 0, "adjustment": "NSA", "cadence": "monthly", "population": 19602, "discontinued": "not listed after 2022-12"},
  "evidence": {},
  "prints": [
   {"period": "2022-06", "value": 0, "release": "bps-2022-06", "first_seen_at": "2022-07-26T12:00:00Z"},

@@ -1,7 +1,7 @@
 {"series": {"id": "BPS-CBSA-18880", "source": "census_permits", "place": {"kind": "metro", "id": "18880", "name": "Crestview", "state": "FL"}, "unit": "housing units permitted", "decimals": 0, "adjustment": "NSA", "cadence": "monthly", "population": 315098},
  "evidence": {},
  "prints": [
-  {"period": "2010-01", "value": 15, "release": "bps-2010-01", "first_seen_at": "2010-02-24T13:00:00Z"},
+  {"period": "2010-01", "value": 15, "release": "bps-2010-01", "first_seen_at": "2010-02-25T13:00:00Z"},
   {"period": "2010-02", "value": 22, "release": "bps-2010-02", "first_seen_at": "2010-03-24T12:00:00Z"},
   {"period": "2010-03", "value": 30, "release": "bps-2010-03", "first_seen_at": "2010-04-26T12:00:00Z"},
   {"period": "2010-04", "value": 46, "release": "bps-2010-04", "first_seen_at": "2010-05-26T12:00:00Z"},

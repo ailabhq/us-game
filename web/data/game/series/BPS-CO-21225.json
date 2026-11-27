@@ -1,4 +1,4 @@
-{"series": {"id": "BPS-CO-21225", "source": "census_permits", "place": {"kind": "county", "id": "21225", "name": "Union County", "state": "KY"}, "unit": "housing units permitted", "decimals": 0, "adjustment": "NSA", "cadence": "monthly", "population": 13260, "discontinued": "not listed since 2018-03"},
+{"series": {"id": "BPS-CO-21225", "source": "census_permits", "place": {"kind": "county", "id": "21225", "name": "Union County", "state": "KY"}, "unit": "housing units permitted", "decimals": 0, "adjustment": "NSA", "cadence": "monthly", "population": 13260, "discontinued": "not listed after 2018-02"},
  "evidence": {},
  "prints": [
   {"period": "2015-01", "value": 0, "release": "bps-2015-01", "first_seen_at": "2015-02-26T13:00:00Z"},

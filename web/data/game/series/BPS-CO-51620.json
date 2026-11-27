@@ -1,4 +1,4 @@
-{"series": {"id": "BPS-CO-51620", "source": "census_permits", "place": {"kind": "county", "id": "51620", "name": "Franklin city", "state": "VA"}, "unit": "housing units permitted", "decimals": 0, "adjustment": "NSA", "cadence": "monthly", "population": 8250, "discontinued": "not listed since 2005-01"},
+{"series": {"id": "BPS-CO-51620", "source": "census_permits", "place": {"kind": "county", "id": "51620", "name": "Franklin city", "state": "VA"}, "unit": "housing units permitted", "decimals": 0, "adjustment": "NSA", "cadence": "monthly", "population": 8250, "discontinued": "not listed after 2004-12"},
  "evidence": {},
  "prints": [
   {"period": "2000-01", "value": 1, "release": "bps-2000-01", "first_seen_at": "2000-03-02T13:00:00Z"},
