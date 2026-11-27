@@ -20,13 +20,14 @@ import os
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
+from functools import cache
 from pathlib import Path
 from types import ModuleType
 
 from . import baselines as bl
 from . import draw
 from .clock import ET, lock_at, turn_id
-from .ledger import Ledger, series_json, path_for
+from .ledger import Ledger, path_for, series_json
 from .model import Month, Period, Print, Release, Series
 from .raw import Get
 
@@ -76,9 +77,29 @@ def instant(t: datetime) -> str:
     return f"{t:%Y-%m-%dT%H:%M:%S}.{t.microsecond // 1000:03d}Z"
 
 
-def calendar(schedules: Iterable[Iterable[Release]], postponed: Mapping[str, Postponement]) -> list[Release]:
-    """Every source's Releases as one calendar. Sources that share a Release (BLS's state release
-    carries state LAUS and CES) list it under one id, whose Series merge."""
+def calendar(
+    scheduled: Callable[[datetime], Iterable[Iterable[Release]]], now: datetime, postponed: Mapping[str, Postponement],
+) -> list[Release]:
+    """Every source's Releases as one calendar, from `scheduled(t)`, each source's schedule as of t.
+    A postponed Release moves to its new time even when the schedule as of `now` no longer lists
+    it, because the schedule as of its announcement does."""
+    merged = _merge(scheduled(now))
+    for p in postponed.values():
+        if p.release not in merged:
+            found = _merge(scheduled(p.announced_at)).get(p.release)
+            if found is None:
+                raise Refused(f"postponements.json: no source schedules Release {p.release} "
+                              f"as of its announcement at {instant(p.announced_at)}")
+            merged[p.release] = found
+    return sorted(
+        (replace(r, at=postponed[r.id].at) if r.id in postponed else r for r in merged.values()),
+        key=lambda r: (r.at, r.id),
+    )
+
+
+def _merge(schedules: Iterable[Iterable[Release]]) -> dict[str, Release]:
+    """Sources that share a Release (BLS's state release carries state LAUS and CES) list it under
+    one id, whose Series merge."""
     merged: dict[str, Release] = {}
     for releases in schedules:
         for r in releases:
@@ -89,10 +110,7 @@ def calendar(schedules: Iterable[Iterable[Release]], postponed: Mapping[str, Pos
                 raise ValueError(f"Release {r.id} is listed at two times or for two periods")
             else:
                 merged[r.id] = replace(seen, series=tuple(sorted(set(seen.series) | set(r.series))))
-    return sorted(
-        (replace(r, at=postponed[r.id].at) if r.id in postponed else r for r in merged.values()),
-        key=lambda r: (r.at, r.id),
-    )
+    return merged
 
 
 def open(turn: str, now: datetime, inputs: Inputs, get: Callable[[str], Get]) -> tuple[dict, bool]:
@@ -102,8 +120,13 @@ def open(turn: str, now: datetime, inputs: Inputs, get: Callable[[str], Get]) ->
     path = inputs.data / "turns" / turn / "packet.json"
     drawn = not path.exists()
     if drawn:
-        postponed = _postponements(inputs.data)
-        releases = calendar((mod.schedule(now, get(name)) for name, mod in inputs.sources.items()), postponed)
+        postponed = _postponements(inputs.data, now)
+
+        @cache
+        def scheduled(t: datetime) -> list[list[Release]]:
+            return [mod.schedule(t, get(name)) for name, mod in inputs.sources.items()]
+
+        releases = calendar(scheduled, now, postponed)
         packet = _draw_packet(turn, now, releases, inputs, _featured(inputs.data, turn), postponed)
         _write(path, packet)
     else:
@@ -172,7 +195,7 @@ def refresh(turn: str, now: datetime, inputs: Inputs) -> bool:
     if now >= lock_at(turn):
         raise Refused(f"{turn} locked at {instant(lock_at(turn))}; its packet no longer changes")
     path, packet = _packet(inputs.data, turn)
-    postponed = _postponements(inputs.data)
+    postponed = _postponements(inputs.data, now)
     series, ledgers = inputs.series, _Ledgers(inputs.ledger)
     questions = []
     for q in packet["questions"]:
@@ -196,8 +219,8 @@ def baselines(turn: str, inputs: Inputs) -> dict:
     """Writes turns/<turn>/baselines.json: Naive and Spread for every Question that closes with
     this Turn, rebuilt from the ledger as of lock_at."""
     _, packet = _packet(inputs.data, turn)
-    postponed = _postponements(inputs.data)
     locked = lock_at(turn)
+    postponed = _postponements(inputs.data, locked)
     series, ledgers = inputs.series, _Ledgers(inputs.ledger)
     out = []
     for q in packet["questions"]:
@@ -223,17 +246,24 @@ def _packet(data: Path, turn: str) -> tuple[Path, dict]:
     return path, _read(path)
 
 
-def _postponements(data: Path) -> dict[str, Postponement]:
+def _postponements(data: Path, now: datetime) -> dict[str, Postponement]:
+    """The postponements announced at or before `now`."""
     path = data / "postponements.json"
     if not path.exists():
         return {}
+    entries = _read(path)
+    keys = {"release", "at", "announced_at"}
+    if not isinstance(entries, list) or not all(
+        isinstance(d, dict) and set(d) == keys and all(isinstance(v, str) for v in d.values()) for d in entries
+    ):
+        raise ValueError(f"{path}: expected a list of {{\"release\", \"at\", \"announced_at\"}} objects with text values")
     found = {}
-    for d in _read(path):
+    for d in entries:
         p = Postponement(d["release"], _instant(d["at"]), _instant(d["announced_at"]))
         if p.release in found:
             raise ValueError(f"{path}: Release {p.release} is postponed twice; keep its latest date only")
         found[p.release] = p
-    return found
+    return {rid: p for rid, p in found.items() if p.announced_at <= now}
 
 
 def _featured(data: Path, turn: str) -> list[str]:

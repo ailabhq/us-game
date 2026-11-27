@@ -45,6 +45,12 @@ def claims_release(friday):
                    ("CLM-OH",))
 
 
+def window(now, first):
+    """Like eia.schedule, the release days from the week before `now` to 10 weeks after it."""
+    days = [first + timedelta(weeks=i) for i in range(100)]
+    return [d for d in days if now.date() - timedelta(days=9) <= d <= now.date() + timedelta(weeks=10)]
+
+
 def price(sid, week):
     i = (week - date(2024, 1, 1)).days // 7
     return round(3 + 0.25 * math.sin(i / 8.3) + 0.01 * GAS.index(sid) + 0.003 * (i % 5), 3)
@@ -67,11 +73,11 @@ class TurnCase(unittest.TestCase):
             led.record(Print(CLAIMS.id, Week(d), 9000 + round(400 * math.sin(i / 8.3)), None, f"claims-{d}",
                              datetime.combine(d + timedelta(days=6), time(15), UTC)))
         led.save(path_for(self.ledger, CLAIMS.id))
-        tuesdays = [date(2026, 11, 3) + timedelta(weeks=i) for i in range(10)]
-        fridays = [date(2026, 11, 6) + timedelta(weeks=i) for i in range(10)]
         self.sources = {
-            "gas": SimpleNamespace(SERIES=tuple(self.gas.values()), schedule=lambda now, get: [gas_release(t) for t in tuesdays]),
-            "claims": SimpleNamespace(SERIES=(CLAIMS,), schedule=lambda now, get: [claims_release(f) for f in fridays]),
+            "gas": SimpleNamespace(SERIES=tuple(self.gas.values()),
+                                   schedule=lambda now, get: [gas_release(d) for d in window(now, date(2026, 1, 6))]),
+            "claims": SimpleNamespace(SERIES=(CLAIMS,),
+                                      schedule=lambda now, get: [claims_release(d) for d in window(now, date(2026, 1, 9))]),
         }
 
     def record(self, s, prints, seen=None):
@@ -143,12 +149,12 @@ class OpenTest(TurnCase):
         laus = [Release("bls-state", at, period, ("LAUS-OH",))]
         ces = [Release("bls-state", at, period, ("CES-OH", "CES-CLE")), Release("bls-metro", at + timedelta(days=7), period, ("LAUS-CLE",))]
         moved = {"bls-metro": turns.Postponement("bls-metro", at + timedelta(days=14), at)}
-        self.assertEqual(turns.calendar([laus, ces], moved), [
+        self.assertEqual(turns.calendar(lambda t: [laus, ces], at, moved), [
             Release("bls-state", at, period, ("CES-CLE", "CES-OH", "LAUS-OH")),
             Release("bls-metro", at + timedelta(days=14), period, ("LAUS-CLE",)),
         ])
         with self.assertRaisesRegex(ValueError, "bls-state is listed at two times"):
-            turns.calendar([laus, [Release("bls-state", at + timedelta(hours=1), period, ("CES-OH",))]], {})
+            turns.calendar(lambda t: [laus, [Release("bls-state", at + timedelta(hours=1), period, ("CES-OH",))]], at, {})
 
     def test_the_registry_decides_discontinued_even_when_the_ledger_header_lags(self):
         header = json.loads(path_for(self.ledger, "GAS-D").read_text())["series"]
@@ -302,6 +308,28 @@ class PostponementTest(TurnCase):
         self.assertEqual([(r["id"], r["questions"]) for r in w51["releases"]],
                          [("gas-2026-12-15", 5), ("gas-2026-12-08", 4), ("claims-2026-12-18", 1)])
 
+    def test_a_release_postponed_past_the_schedule_window_still_lands_at_its_new_time(self):
+        self.postpone("gas-2026-12-08", "2026-12-30T15:00:00.000Z", "2026-11-20T17:00:00.000Z")
+        now = lock_at("2026-W52")
+        self.assertNotIn("gas-2026-12-08", [r.id for r in self.sources["gas"].schedule(now, None)])
+        w53 = self.open("2026-W53", now)
+        moved = [r for r in w53["releases"] if r["id"] == "gas-2026-12-08"]
+        self.assertEqual([(r["at"], r["period"]) for r in moved], [("2026-12-30T15:00:00.000Z", "2026-12-07")])
+        self.assertTrue(any(q["period"] == "2026-12-07" for q in w53["questions"]))
+
+    def test_a_postponement_counts_only_from_its_announcement(self):
+        self.postpone("gas-2026-12-08", "2026-12-16T15:00:00.000Z", "2026-12-03T17:00:00.000Z")
+        w50 = self.open("2026-W50", W49_LOCK)
+        self.assertEqual([r["id"] for r in w50["releases"]], ["gas-2026-12-08", "claims-2026-12-11"])
+        self.assertEqual(w50["releases"][0]["at"], "2026-12-08T15:00:00.000Z")
+
+    def test_an_unknown_release_id_is_refused_and_nothing_is_written(self):
+        self.postpone("gas-2027-01-20", "2027-01-21T15:00:00.000Z", "2026-11-20T17:00:00.000Z")
+        with self.assertRaisesRegex(turns.Refused, "no source schedules Release gas-2027-01-20"):
+            self.open("2026-W50", W49_LOCK)
+        self.assertFalse((self.data / "turns").exists())
+        self.assertFalse((self.data / "current.json").exists())
+
 
 class CommandTest(unittest.TestCase):
     """`turn open` on the committed EIA ledger and the saved schedule page."""
@@ -371,6 +399,14 @@ class CommandTest(unittest.TestCase):
         self.assertIn("EIA-CA: ineligible: discontinued (replaced by a new id)", out.getvalue())
         self.assertIn("18 of 19 Series eligible", out.getvalue())
         self.assertEqual(code, 1)
+
+    def test_an_unknown_postponed_release_exits_1_and_writes_nothing(self):
+        (self.data / "postponements.json").write_text(
+            '[{"release": "eia-2027-01-19", "at": "2027-01-13T15:00:00.000Z", "announced_at": "2026-11-20T17:00:00.000Z"}]')
+        code, _, _ = self.run_cli("open", "--now", "2026-11-30T05:00Z", "--offline")
+        self.assertEqual(code, "turn open 2026-W50: postponements.json: no source schedules Release eia-2027-01-19 "
+                               "as of its announcement at 2026-11-20T17:00:00.000Z")
+        self.assertEqual([f.name for f in self.data.rglob("*") if f.is_file()], ["postponements.json"])
 
 
 if __name__ == "__main__":
