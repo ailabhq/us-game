@@ -28,7 +28,7 @@ from . import baselines as bl
 from . import draw
 from .clock import ET, lock_at, turn_id
 from .ledger import Ledger, path_for, series_json
-from .model import Month, Period, Print, Release, Series
+from .model import Month, Period, Release, Series
 from .raw import Get
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "web" / "data" / "game"
@@ -271,16 +271,16 @@ def _featured(data: Path, turn: str) -> list[str]:
     return list(_read(path)["featured"]) if path.exists() else []
 
 
-def _ask(s: Series, led: Ledger | None, target: Period, now: datetime) -> tuple[list[Print], bl.Baselines]:
+def _ask(s: Series, led: Ledger | None, target: Period, now: datetime) -> bl.Baselines:
     prints = led.as_of(now) if led else []
     if any(p.period >= target for p in prints):
         raise bl.Ineligible(f"{target} is already printed")
-    return prints, bl.baselines(s, prints, target)
+    return bl.baselines(s, prints, target)
 
 
 def _question(s: Series, target: Period, release: dict, led: Ledger | None, now: datetime,
               scale: float | None = None) -> dict:
-    prints, b = _ask(s, led, target, now)
+    b = _ask(s, led, target, now)
     return {
         "id": f"{s.id}/{target}",
         "series": series_json(s),
@@ -288,12 +288,14 @@ def _question(s: Series, target: Period, release: dict, led: Ledger | None, now:
         "release": release,
         "scale": b.scale if scale is None else scale,
         **_baselines_json(b, s.decimals),
-        "history": _history(prints, target, s.decimals),
+        "history": _history(led, now, target, s.decimals),
     }
 
 
-def _history(prints: list[Print], target: Period, decimals: int) -> list[dict]:
-    """The Prints from 3 years before the target on, reaching back further until 36 hold a value."""
+def _history(led: Ledger | None, now: datetime, target: Period, decimals: int) -> list[dict]:
+    """Each period's first Print seen by `now`, never an erratum, from 3 years before the target
+    on, reaching back further until 36 hold a value."""
+    prints = [v[0] for p, v in sorted(led.versions.items()) if p < target and v[0].first_seen_at <= now] if led else []
     start = next((i for i, p in enumerate(prints) if p.period >= target.back(bl.YEARS_BACK)), len(prints))
     valued = [i for i, p in enumerate(prints) if p.value is not None]
     if len(valued) >= bl.WINDOW:

@@ -163,6 +163,16 @@ class OpenTest(TurnCase):
         self.sources["gas"].SERIES = tuple(self.gas.values())
         self.assertNotIn("GAS-D", self.open("2026-W50", W49_LOCK)["releases"][0]["eligible"])
 
+    def test_history_keeps_each_periods_first_print_when_an_erratum_follows(self):
+        week = Week(date(2026, 11, 16))
+        for s in self.gas.values():
+            led = Ledger.load(path_for(self.ledger, s.id))
+            led.errata(Print(s.id, week, 9.999, None, "r", datetime(2026, 11, 25, tzinfo=UTC)), "https://example.gov/notice")
+            led.save(path_for(self.ledger, s.id))
+        q = next(q for q in self.open("2026-W50", W49_LOCK)["questions"] if q["series"]["id"] in self.gas)
+        self.assertEqual(Ledger.load(path_for(self.ledger, q["series"]["id"])).current(week).value, 9.999)
+        self.assertIn({"period": "2026-11-16", "value": price(q["series"]["id"], week.ending)}, q["history"])
+
     def test_opening_twice_changes_nothing(self):
         self.open("2026-W50", W49_LOCK)
         files = {p: p.read_bytes() for p in self.data.rglob("*.json")}
