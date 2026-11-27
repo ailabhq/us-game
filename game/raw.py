@@ -115,3 +115,16 @@ def offline(directory: Path) -> Get:
         return Raw(url, path.read_bytes(), datetime.fromisoformat(meta["fetched_at"]))
 
     return get
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+NO_REDIRECT = urllib.request.build_opener(_NoRedirect)
+"""An opener that raises the 3xx as an HTTPError, for a request that carries a credential or
+whose host must not change."""
+
+LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+"""The hosts a credential or an http request may go to without TLS."""
