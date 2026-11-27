@@ -480,6 +480,30 @@ class CommandTest(unittest.TestCase):
         self.assertIn("18 of 19 Series eligible", out.getvalue())
         self.assertEqual(code, 1)
 
+    def test_eligible_and_baselines_read_discontinued_from_a_ledger_header(self):
+        ledger = self.data / "series"
+        led = Ledger.load(path_for(LEDGER_DIR, "EIA-CA"))
+        led.series = replace(led.series, discontinued="not listed after 2026-11")
+        led.save(path_for(ledger, "EIA-CA"))
+        shutil.copy(path_for(LEDGER_DIR, "EIA-TX"), ledger)
+        self.assertIsNone(sources.SERIES["EIA-CA"].discontinued)
+        before = {p: p.read_bytes() for p in ledger.iterdir()}
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            main(["eligible", "--source", "eia", "--now", "2026-11-30T05:00Z", "--ledger", str(ledger)])
+            code = main(["baselines", "EIA-CA", "--now", "2026-11-30T05:00Z", "--ledger", str(ledger)])
+        self.assertIn("EIA-CA: ineligible: discontinued (not listed after 2026-11)\n", out.getvalue())
+        self.assertIn("EIA-TX: eligible for 2026-11-30\n", out.getvalue())
+        self.assertIn("1 of 2 Series eligible", out.getvalue())
+        self.assertTrue(out.getvalue().endswith("ineligible: discontinued (not listed after 2026-11)\n"))
+        self.assertEqual(code, 1)
+        gone = replace(sources.SERIES["EIA-CA"], discontinued="replaced by a new id")
+        out = io.StringIO()
+        with mock.patch.dict(sources.SERIES, {"EIA-CA": gone}), contextlib.redirect_stdout(out):
+            main(["baselines", "EIA-CA", "--now", "2026-11-30T05:00Z", "--ledger", str(ledger)])
+        self.assertTrue(out.getvalue().endswith("ineligible: discontinued (replaced by a new id)\n"))
+        self.assertEqual({p: p.read_bytes() for p in ledger.iterdir()}, before)
+
     def discontinue_ca(self):
         eia = sources.SOURCES["eia"]
         gone = tuple(replace(s, discontinued="replaced by a new id") if s.id == "EIA-CA" else s for s in eia.SERIES)

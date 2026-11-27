@@ -97,13 +97,12 @@ def _load(directory: Path, series_id: str) -> tuple[Path, Ledger]:
 
 
 def _next_question(led: Ledger, now: datetime) -> tuple[dict[Period, float], Baselines]:
-    """Eligibility reads the Series from the source registry, which a ledger header can lag."""
     from . import sources
 
     prints = led.as_of(now)
     if not prints:
         raise Ineligible(f"0 of {WINDOW} printed periods with a Naive")
-    s = sources.SERIES.get(led.series.id, led.series)
+    s = turns.current(sources.SERIES.get(led.series.id, led.series), led.series)
     return printed(prints), baselines(s, prints, max(p.period for p in prints).next())
 
 

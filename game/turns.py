@@ -479,13 +479,17 @@ class _Ledgers:
         return self.loaded[series_id]
 
     def series(self, declared: Series) -> Series:
-        """The declared Series, discontinued when either it or its ledger's header says so. A
-        pipeline step can mark the header, as when a Series' latest Prints are all Void, without
-        touching the declared registry. A declared reason wins."""
         led = self.get(declared.id)
-        if declared.discontinued is not None or led is None or led.series.discontinued is None:
-            return declared
-        return replace(declared, discontinued=led.series.discontinued)
+        return current(declared, led.series if led else None)
+
+
+def current(declared: Series, header: Series | None) -> Series:
+    """The declared Series, discontinued when either it or its ledger's header says so. A pipeline
+    step can mark the header, as when a Series' latest Prints are all Void, without touching the
+    declared registry, which can also run ahead of the header. A declared reason wins."""
+    if declared.discontinued is not None or header is None or header.discontinued is None:
+        return declared
+    return replace(declared, discontinued=header.discontinued)
 
 
 def _instant(text: str) -> datetime:
