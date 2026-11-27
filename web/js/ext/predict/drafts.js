@@ -115,11 +115,13 @@ export function createDrafts({ storage, turn, lockAt, now = Date.now }) {
   }
   const blob = closed() ? null : read(storage, turn);
   if (blob) {
-    for (const [id, d] of Object.entries(blob.drafts ?? {})) {
+    const held = blob.drafts && typeof blob.drafts === "object" && !Array.isArray(blob.drafts) ? blob.drafts : {};
+    for (const [id, d] of Object.entries(held)) {
       const ok = validDraft(d);
       if (ok) drafts.set(id, ok);
     }
-    skipped = new Set((blob.skipped ?? []).filter((id) => typeof id === "string" && !drafts.has(id)));
+    const marked = Array.isArray(blob.skipped) ? blob.skipped : [];
+    skipped = new Set(marked.filter((id) => typeof id === "string" && !drafts.has(id)));
   }
 
   return {

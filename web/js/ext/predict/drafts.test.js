@@ -123,3 +123,23 @@ test("a range opens the same distance on both sides, and the median pulls the en
   assert.equal(withLow(null, 1), null);
   assert.deepEqual(normalize({ median: 5, low: null, high: null }), { median: 5, low: null, high: null });
 });
+
+test("a stored blob with a malformed part is read like any corrupt blob: the bad part goes, the rest stays", () => {
+  const good = { median: 3.7, low: 3.6, high: 3.9 };
+  const blob = (extra) => JSON.stringify({ v: 1, lockAt: LOCK, drafts: { a: good }, ...extra });
+  for (const skipped of ["x", 5, {}, true, null]) {
+    const storage = memoryStorage();
+    storage.setItem("predict:drafts:2026-W49", blob({ skipped }));
+    const drafts = book(storage, "2026-W49", LOCK, before);
+    assert.deepEqual(drafts.get("a"), good, `Drafts survive skipped=${JSON.stringify(skipped)}`);
+    assert.equal(drafts.isSkipped("x"), false);
+    assert.equal(drafts.skip("b"), true, "and the book keeps working");
+  }
+  for (const held of ["abc", 5, [good], null]) {
+    const storage = memoryStorage();
+    storage.setItem("predict:drafts:2026-W49", JSON.stringify({ v: 1, lockAt: LOCK, drafts: held, skipped: ["b"] }));
+    const drafts = book(storage, "2026-W49", LOCK, before);
+    assert.deepEqual(drafts.ids(), [], `no Drafts from drafts=${JSON.stringify(held)}`);
+    assert.equal(drafts.isSkipped("b"), true, "the well-formed skipped list is kept");
+  }
+});
