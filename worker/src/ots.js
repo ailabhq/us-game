@@ -96,25 +96,33 @@ function resultLength(messageLength, maxMessage, result) {
 
 function readItem(reader, messageLength, depth) {
   const tag = reader.take(1)[0];
-  if (tag === attestationTag) return checkPendingAttestation(reader);
+  if (tag === attestationTag) {
+    checkPendingAttestation(reader);
+    return null;
+  }
   if (binaryOps.has(tag)) {
     const argument = reader.varbytes(maxOpBytes, 1);
-    return readTimestamp(reader, resultLength(messageLength, maxOpBytes, messageLength + argument.length), depth + 1);
+    readTimestamp(reader, resultLength(messageLength, maxOpBytes, messageLength + argument.length), depth + 1);
+    return String.fromCharCode(tag, ...argument);
   }
   const op = unaryOps.get(tag);
   if (!op) throw new Error(`unknown tag ${tag}`);
-  return readTimestamp(reader, resultLength(messageLength, op.maxMessage, op.result(messageLength)), depth + 1);
+  readTimestamp(reader, resultLength(messageLength, op.maxMessage, op.result(messageLength)), depth + 1);
+  return String.fromCharCode(tag);
 }
 
 function readTimestamp(reader, messageLength, depth) {
   if (depth >= maxDepth) throw new Error("timestamp too deep");
   const items = [];
+  const ops = new Set();
   for (;;) {
     const fork = reader.bytes[reader.at] === forkTag;
     if (fork) reader.take(1);
     const start = reader.at;
-    readItem(reader, messageLength, depth);
-    items.push(reader.bytes.subarray(start, reader.at));
+    const op = readItem(reader, messageLength, depth);
+    if (op !== null && ops.has(op)) throw new Error("operation repeated under one fork");
+    if (op !== null) ops.add(op);
+    items.push({ bytes: reader.bytes.subarray(start, reader.at), op });
     if (!fork) return items;
   }
 }
@@ -124,6 +132,16 @@ function timestampItems(bytes) {
   const items = readTimestamp(reader, digestLength, 0);
   if (!reader.done) throw new Error("trailing bytes after timestamp");
   return items;
+}
+
+function disjointReplies(replies) {
+  const ops = new Set();
+  return replies.filter((items) => {
+    const leading = items.flatMap((item) => (item.op === null ? [] : [item.op]));
+    if (leading.some((op) => ops.has(op))) return false;
+    for (const op of leading) ops.add(op);
+    return true;
+  });
 }
 
 async function readReply(response) {
@@ -161,10 +179,14 @@ function concat(parts) {
 export async function stampDigest(digest, calendars) {
   const answers = await Promise.allSettled(calendars.map((calendar) => postDigest(calendar, digest)));
   const failures = answers.filter((answer) => answer.status === "rejected").map((answer) => String(answer.reason));
-  const items = answers.flatMap((answer) => (answer.status === "fulfilled" ? answer.value : []));
-  if (answers.length - failures.length < minCalendars) {
-    throw new Error(`fewer than ${minCalendars} calendars answered: ${failures.join("; ")}`);
+  const kept = disjointReplies(answers.flatMap((answer) => (answer.status === "fulfilled" ? [answer.value] : [])));
+  if (kept.length < minCalendars) {
+    const repeated = answers.length - failures.length - kept.length;
+    throw new Error(
+      `fewer than ${minCalendars} calendars answered: ${[...failures, `${repeated} repeated another reply's operation`].join("; ")}`,
+    );
   }
+  const items = kept.flat().map((item) => item.bytes);
   const tree = items.flatMap((item, i) => (i < items.length - 1 ? [Uint8Array.of(forkTag), item] : [item]));
   return concat([fileMagic, Uint8Array.of(fileVersion, sha256Op), digest, ...tree]);
 }

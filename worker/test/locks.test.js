@@ -306,18 +306,82 @@ describe("scheduled stamp", () => {
     const varuint = (n) => (n < 0x80 ? [n] : [(n & 0x7f) | 0x80, ...varuint(Math.floor(n / 0x80))]);
     const uri = [...new TextEncoder().encode(`https://${"a".repeat(992)}`)];
     const payload = [...varuint(uri.length), ...uri];
-    const atLimit = Uint8Array.from([
-      0xf0,
-      ...varuint(4064),
-      ...new Uint8Array(4064),
-      0x08,
-      0x00,
-      ...pendingTag,
-      ...varuint(payload.length),
-      ...payload,
-    ]);
-    mockCalendars(() => new Response(atLimit));
+    const atLimit = (i) =>
+      Uint8Array.from([
+        0xf0,
+        ...varuint(4064),
+        ...new Uint8Array(4064).fill(i + 1),
+        0x08,
+        0x00,
+        ...pendingTag,
+        ...varuint(payload.length),
+        ...payload,
+      ]);
+    mockCalendars((calendar, i) => new Response(atLimit(i)));
     await runScheduled("2026-01-26T05:05:00.000Z");
-    expect(await stampRow(lockAt4)).not.toBeNull();
+    const ots = new Uint8Array((await stampRow(lockAt4)).pending_ots);
+    expect([...ots.subarray(65)]).toEqual([
+      0xff,
+      ...atLimit(0),
+      0xff,
+      ...atLimit(1),
+      0xff,
+      ...atLimit(2),
+      ...atLimit(3),
+    ]);
+  });
+
+  it("drops a reply that repeats an operation under one fork", async () => {
+    const lockAt5 = "2026-02-02T05:00:00.000Z";
+    await syncQuestions([{ id: "EIA-OR/2026-02-03", turn: "2026-W06", lock_at: lockAt5 }], {
+      at: "2026-01-26T06:00:00.000Z",
+    });
+    const fork = (...branches) => branches.flatMap((branch, i) => (i < branches.length - 1 ? [0xff, ...branch] : branch));
+    const append = (bytes) => [0xf0, bytes.length, ...bytes];
+    const repeats = [
+      fork([0x08, ...pending("https://a.example")], [0x08, ...pending("https://b.example")]),
+      fork([...append([65]), 0x08, ...pending("https://a.example")], [...append([65]), 0x02, ...pending("https://a.example")]),
+      [...append([1, 2, 3, 4]), ...fork([0x08, ...pending("https://a.example")], [0x08, ...pending("https://b.example")])],
+    ];
+    for (const [n, repeat] of repeats.entries()) {
+      vi.restoreAllMocks();
+      mockCalendars((calendar, i) =>
+        i === 0
+          ? new Response(pendingAnswer(calendar, [0, 0, 0, 0]))
+          : i === 1
+            ? new Response(Uint8Array.from(repeat))
+            : new Response("down", { status: 500 }),
+      );
+      await expect(runScheduled(`2026-02-02T05:0${5 + n}:00.000Z`), `case ${n}`).rejects.toThrow(/fewer than 2/);
+      expect(await stampRow(lockAt5)).toBeNull();
+    }
+  });
+
+  it("keeps only replies whose leading operations differ from a reply already kept", async () => {
+    const lockAt6 = "2026-02-09T05:00:00.000Z";
+    await syncQuestions([{ id: "EIA-OK/2026-02-10", turn: "2026-W07", lock_at: lockAt6 }], {
+      at: "2026-02-02T06:00:00.000Z",
+    });
+    const sameLead = (uri) => [0x08, ...pending(uri)];
+    const sameNonce = (uri) => [0xf0, 4, 7, 7, 7, 7, 0x08, ...pending(uri)];
+    mockCalendars((calendar, i) =>
+      new Response(Uint8Array.from([sameLead("https://a.example"), sameLead("https://b.example")][i] ?? []), {
+        status: i < 2 ? 200 : 500,
+      }),
+    );
+    await expect(runScheduled("2026-02-09T05:05:00.000Z")).rejects.toThrow(/1 repeated another reply's operation/);
+    expect(await stampRow(lockAt6)).toBeNull();
+
+    vi.restoreAllMocks();
+    const replies = [sameNonce("https://a.example"), sameNonce("https://b.example"), sameLead("https://c.example"), sameLead("https://d.example")];
+    mockCalendars((calendar, i) => new Response(Uint8Array.from(replies[i])));
+    await runScheduled("2026-02-09T05:10:00.000Z");
+    const ots = new Uint8Array((await stampRow(lockAt6)).pending_ots);
+    expect([...ots.subarray(65)]).toEqual([0xff, ...replies[0], ...replies[2]]);
   });
 });
+
+function pending(uri) {
+  const bytes = [...new TextEncoder().encode(uri)];
+  return [0x00, ...pendingTag, bytes.length + 1, bytes.length, ...bytes];
+}
