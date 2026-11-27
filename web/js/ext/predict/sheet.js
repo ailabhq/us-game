@@ -27,6 +27,12 @@ function rangeText(f, decimals) {
   return `median ${fmt(f.median)}${open ? ` (${fmt(f.low ?? f.median)} to ${fmt(f.high ?? f.median)})` : ""}`;
 }
 
+/** The account line under the Lock line. After the Lock the Drafts are gone, so it stops saying they are kept. */
+export function accountLine(session, isLocked) {
+  if (session.player) return `Signed in as ${session.player.name}`;
+  return isLocked ? "Not signed in" : "Not signed in · drafts kept on this device";
+}
+
 /** The value text of a Review row, plain: the Draft, else Skip, else the saved Forecast, else the Naive fallback. */
 export function reviewValue({ draft, skipped, saved, decimals }) {
   if (draft) return rangeText(draft, decimals);
@@ -92,7 +98,7 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
       ? `Locked ${etLabel(model.lockAt)}`
       : `Locks ${etLabel(model.lockAt)} · in ${countdown(model.lockAt - t)}`;
     const { session } = st;
-    root.querySelector('[data-pr="account"]').textContent = session.player ? `Signed in as ${session.player.name}` : "Not signed in · drafts kept on this device";
+    root.querySelector('[data-pr="account"]').textContent = accountLine(session, locked());
     root.querySelectorAll('[data-pr="dot"]').forEach((dot) => {
       const i = Number(dot.dataset.i);
       dot.dataset.state = draftState(q(i).id);

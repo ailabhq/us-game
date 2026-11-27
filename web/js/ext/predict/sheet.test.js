@@ -1,9 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { answeredIds, reviewRowHtml, reviewValue, screenFromHash, screenToHash } from "./sheet.js";
+import { accountLine, answeredIds, reviewRowHtml, reviewValue, screenFromHash, screenToHash } from "./sheet.js";
 
 const X = "<img src=x onerror=window.__xss=1>";
 const question = { id: "EIA-BOSTON/2026-11-30", label: "Gasoline", placeName: "Boston", period: "2026-11-30" };
+
+test("the account line stops saying Drafts are kept once the Lock has passed", () => {
+  const out = { player: null };
+  assert.equal(accountLine(out, false), "Not signed in · drafts kept on this device");
+  assert.equal(accountLine(out, true), "Not signed in");
+  assert.equal(accountLine({ player: { name: "Ada" } }, false), "Signed in as Ada");
+  assert.equal(accountLine({ player: { name: "Ada" } }, true), "Signed in as Ada");
+});
 
 test("a Review row's value is the Draft, else Skip, else the saved Forecast, else Naive", () => {
   const saved = { low: 3.6, median: 3.7, high: 3.9, version: 2, receipt: "abcd1234" };
