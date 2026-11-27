@@ -139,7 +139,7 @@ describe("GET /api/locks/<lock>/dump", () => {
     expect(await (await getLock(lock, "dump", { at: "2027-03-02T00:00:00.000Z" })).text()).toBe(first);
   });
 
-  it("drops a Forecast of an Agent retired before Lock and keeps one retired after", async () => {
+  it("publishes an Agent's last version written before it retired, whenever it retired", async () => {
     const lockAt2 = "2027-03-08T05:00:00.000Z";
     const question = "EIA-TX/2027-03-09";
     await syncQuestions([{ id: question, turn: "2027-W10", lock_at: lockAt2 }], { at: "2027-03-01T06:00:00.000Z" });
@@ -153,8 +153,15 @@ describe("GET /api/locks/<lock>/dump", () => {
       call(`/api/agents/${agent.id}/retire`, { method: "POST", cookie: owner.cookie, headers: { "X-Dev-Now": at } });
     await retire(early.agent, "2027-03-05T00:00:00.000Z");
     await retire(late.agent, lockAt2);
+    const tooLate = await put(question, { low: 5, median: 6, high: 7, model: "m" }, { token: early.token, at: "2027-03-06T00:00:00.000Z" });
+    expect(tooLate.status).toBe(401);
     const dump = JSON.parse(await (await getLock("20270308T0500Z", "dump", { at: lockAt2 })).text());
-    expect(dump.forecasts.map((f) => f.player)).toEqual([late.agent.id]);
+    expect(dump.forecasts.map((f) => [f.player, f.low])).toEqual(
+      [
+        [early.agent.id, 1],
+        [late.agent.id, 1],
+      ].sort(),
+    );
   });
 
   it("puts a postponed Question into the dump of the Lock where it closes", async () => {

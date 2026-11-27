@@ -11,9 +11,7 @@ const lastVersionsAtLock = `
   SELECT f.player_id, f.question_id, f.version, f.low, f.median, f.high, f.model, f.rationale, f.server_time, f.receipt
   FROM forecast_versions f
   JOIN questions q ON q.id = f.question_id
-  JOIN players p ON p.id = f.player_id
   WHERE q.lock_at = ?1 AND f.tombstone = 0
-    AND (p.retired_at IS NULL OR p.retired_at >= ?1)
     AND f.version = (
       SELECT max(w.version) FROM forecast_versions w
       WHERE w.player_id = f.player_id AND w.question_id = f.question_id AND w.server_time <= ?1

@@ -321,7 +321,7 @@ A Lock is every Question that shares one `lock_at`. Its name is `lock_at` as `YY
 	curl -s -H 'X-Dev-Now: 2026-12-07T05:00:00.000Z' "$base/api/locks/20261207T0500Z/dump"
 	```
 
-	The dump is one line of JSON and a newline, `{"forecasts":[…],"lock_at":"…","questions":[…]}`. `questions` lists the ids that close at this Lock, sorted. `forecasts` holds each Player's last version at or before `lock_at`, sorted by Question and then Player id, with the keys of `GET /api/forecasts`. A Player whose last version is a tombstone has no entry. An Agent retired before `lock_at` has no entry, and one retired at or after it keeps its entry. Players appear only by opaque id, so a later account deletion leaves the bytes unchanged.
+	The dump is one line of JSON and a newline, `{"forecasts":[…],"lock_at":"…","questions":[…]}`. `questions` lists the ids that close at this Lock, sorted. `forecasts` holds each Player's last version at or before `lock_at`, sorted by Question and then Player id, with the keys of `GET /api/forecasts`. A Player whose last version is a tombstone has no entry. A retired Agent keeps the entry it saved before it retired, because its record stays whole (#19 point 4). Players appear only by opaque id, so a later account deletion leaves the bytes unchanged.
 
 2. Run the stamp. The Worker exports a `scheduled` handler for the Cron Trigger `*/5 4-6 * * 1` that P24 declares (#22). Each run stamps every Lock whose `lock_at` is at least one minute before the run's scheduled time and that has no row in `lock_stamps`. The minute lets a write that passed the Lock check just before `lock_at` reach D1 before the dump is read. Locally, set the scheduled time in milliseconds since the epoch:
 
