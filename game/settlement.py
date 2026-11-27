@@ -2,22 +2,29 @@
 
 Files under the data folder, default web/data/game:
   turns/<turn>/dump-<lock>.json        the Lock dump, committed by `lock commit` (ADR 0001)
+  turns/<turn>/dump-<lock>.json.ots    its OpenTimestamps proof, which `settle` checks the dump against
   turns/<turn>/prints/<question>.json  the Print's snapshot, written by `prints poll` (#9 point 5)
   turns/<turn>/scores.json             what `settle` writes
   players.json                         the Worker's export, from `players export`
   voids.json                           [{"question", "reason"}], the operator's Void declarations
   errata.json                          [{"question", "notice", "value" | "void"}], agency corrections
 
-A missing voids.json, errata.json or players.json reads as empty. `settle` is a pure function of
-these files, the Baselines and the ledger, so run twice it writes nothing the second time.
+voids.json and errata.json sit directly under the data folder, never under turns/. A missing one
+reads as empty. A missing players.json is refused once a Turn has locked. `settle` is a pure
+function of these files, the Baselines and the ledger, so run twice it writes nothing the second
+time. A dump whose sha256 differs from the digest inside its `.ots`, or that has no `.ots`, is
+refused. A snapshot fetched after `--now` is not there yet, an erratum waits for its Question's
+snapshot, and a Void waits for the Release time.
 
 A Question settles in the one Turn whose packet last holds it without `moved_to`, which is the Turn
 whose Lock it closed with. A packet that a later delay left listing it, or a rerun `turn baselines`
-that wrote it again, never settles it a second time.
+that wrote it again, never settles it a second time. A Question moved more than one Turn out has no
+owner until its target Turn opens, and nothing settles it until then.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -30,6 +37,7 @@ from . import baselines as bl
 from .clock import lock_at, turn_id
 from .ledger import Ledger, path_for
 from .model import Forecast, Period
+from .ots import parse_proof
 from .scoring import settle as score
 from .turns import instant
 
@@ -109,8 +117,16 @@ def owners(held: Mapping[str, dict]) -> dict[str, str]:
     return found
 
 
+def _refuse_misplaced(data: Path, name: str) -> None:
+    """voids.json and errata.json are read from the data folder itself. One under turns/ is read
+    by nothing, so it is refused rather than left to look as if it applied."""
+    if misplaced := sorted((data / "turns").glob(f"*/{name}")):
+        raise Refused(f"{misplaced[0]} is not read; {name} sits directly under the data folder, as {data / name}")
+
+
 def read_voids(data: Path) -> dict[str, str]:
     path = data / "voids.json"
+    _refuse_misplaced(data, path.name)
     if not path.exists():
         return {}
     found: dict[str, str] = {}
@@ -124,6 +140,7 @@ def read_voids(data: Path) -> dict[str, str]:
 
 def read_errata(data: Path) -> dict[str, dict]:
     path = data / "errata.json"
+    _refuse_misplaced(data, path.name)
     if not path.exists():
         return {}
     found: dict[str, dict] = {}
@@ -159,10 +176,13 @@ def _unique(path: Path, found: Mapping, question: str) -> None:
 
 
 def read_players(data: Path) -> dict[str, datetime]:
-    """When each Player stopped being active at Locks: the earlier of retirement and deletion."""
+    """When each Player stopped being active at Locks: the earlier of retirement and deletion.
+    A Player who retired would collect skips for a Lock they never saw if this were read as empty,
+    so a missing players.json is refused."""
     path = data / "players.json"
     if not path.exists():
-        return {}
+        raise Refused(f"{path} is missing; run players export before settle, or retired and deleted Players "
+                      "would collect skips")
     doc = read_json(path)
     if not isinstance(doc, dict) or not isinstance(doc.get("players"), list):
         raise Refused(f'{path}: expected {{"players": [...]}}')
@@ -175,10 +195,26 @@ def read_players(data: Path) -> dict[str, datetime]:
 
 
 def read_dump(data: Path, turn: str) -> dict | None:
+    """The committed dump of `turn`'s Lock, checked against the digest inside its `.ots`: a dump
+    edited after it was committed, or committed with no `.ots`, is refused."""
     path = dump_path(data, turn)
     if not path.exists():
         return None
-    dump = read_json(path)
+    body = path.read_bytes()
+    stamp = ots_path(data, turn)
+    if not stamp.exists():
+        raise Refused(f"{path} has no {stamp.name}; run lock commit to fetch it")
+    try:
+        proof = parse_proof(stamp.read_bytes())
+    except ValueError as exc:
+        raise Refused(f"{stamp}: not a valid .ots: {exc}") from exc
+    if (digest := hashlib.sha256(body).digest()) != proof.digest:
+        raise Refused(f"{path}: its sha256 {digest.hex()} differs from the digest {proof.digest.hex()} inside "
+                      f"{stamp.name}, so it is not the dump that was stamped")
+    try:
+        dump = json.loads(body)
+    except json.JSONDecodeError as exc:
+        raise Refused(f"{path}: not JSON: {exc}") from exc
     if not isinstance(dump, dict) or dump.get("lock_at") != instant(lock_at(turn)):
         raise Refused(f"{path}: not the dump of {turn}'s Lock {instant(lock_at(turn))}")
     return dump
@@ -209,7 +245,7 @@ def pending_prints(data: Path, now: datetime) -> list[dict]:
         if lock_at(turn) > now:
             continue
         for q in packet["questions"]:
-            if owner[q["id"]] != turn or q["id"] in voids or print_path(data, turn, q["id"]).exists():
+            if owner.get(q["id"]) != turn or q["id"] in voids or print_path(data, turn, q["id"]).exists():
                 continue
             if instant_of(q["release"]["at"], q["id"]) <= now:
                 out.append({"turn": turn, "question": q["id"], "series": q["series"]["id"], "period": q["period"],
@@ -298,7 +334,23 @@ def verify_baselines(question: str, base: dict, q: dict, led: Ledger, lock: date
     off = [k for k in rebuilt if not math.isclose(rebuilt[k], held[k], rel_tol=0, abs_tol=10 ** -(places + 1))]
     if off:
         raise Refused(f"{question}: baselines.json differs from the ledger rebuilt at the Lock in {', '.join(off)} "
-                      f"(file {[held[k] for k in off]}, ledger {[rebuilt[k] for k in off]})")
+                      f"(file {[held[k] for k in off]}, ledger {[rebuilt[k] for k in off]})"
+                      + _late_print(led, base["naive"].get("period"), b.naive.period))
+
+
+def _late_print(led: Ledger, file_period: str | None, ledger_period: Period) -> str:
+    """Names the Print behind a Baselines mismatch: the Naive of baselines.json and the Naive the
+    ledger rebuilds at the Lock read different latest periods, so the ledger gained or lost one
+    since `turn baselines` ran. A Print `fetch` kept the release time of, or `ledger record --now`
+    backdated, is first seen before a Lock that passed before it was recorded."""
+    if file_period is None or (file_p := led.series.cadence.period(file_period)) == ledger_period:
+        return ""
+    sid, p = led.series.id, max(file_p, ledger_period)
+    seen = instant(led.versions[p][0].first_seen_at)
+    if p == ledger_period:
+        return (f"; {sid} {p} has first_seen_at {seen}, at or before the Lock, so the ledger rebuilds the Baselines "
+                f"from it, but baselines.json was written from {file_p}")
+    return f"; baselines.json was written from {sid} {p}, which the ledger first saw at {seen}, after the Lock"
 
 
 @dataclass(frozen=True)
@@ -309,6 +361,7 @@ class Context:
     errata: Mapping[str, dict]
     ended: Mapping[str, datetime]
     first_turn: Mapping[str, str]
+    now: datetime
 
 
 @dataclass(frozen=True)
@@ -319,23 +372,42 @@ class TurnResult:
     waiting: str | None = None
 
 
+def check_named(held: Mapping[str, dict], owner: Mapping[str, str], voids: Mapping, errata: Mapping) -> None:
+    """voids.json and errata.json may name only a Question a Turn owns. A Question moved more than
+    one Turn out has no owner until its target Turn opens, which is not the same as no packet."""
+    postponed = {q["id"]: q["moved_to"] for turn in sorted(held) for q in held[turn]["questions"] if "moved_to" in q}
+    named = (set(voids) | set(errata)) - set(owner)
+    waiting = sorted(named & set(postponed))
+    unknown = sorted(named - set(postponed))
+    problems = []
+    if waiting:
+        problems.append(f"{', '.join(f'{qid} (waiting for its target Turn {postponed[qid]} to open)' for qid in waiting)}"
+                        "; a postponed Question has no owner until its target Turn opens, so add the entry then")
+    if unknown:
+        problems.append(f"{', '.join(unknown)}, which no packet holds")
+    if problems:
+        raise Refused("voids.json or errata.json names " + "; and ".join(problems))
+
+
 def settle(data: Path, ledger_dir: Path, now: datetime) -> list[TurnResult]:
     """Writes turns/<turn>/scores.json for every Turn that locked by `now` and holds a dump and
-    Baselines. A Turn missing either is reported as waiting, because another command writes it."""
+    Baselines. A Turn missing either is reported as waiting, because another command writes it.
+    Every committed dump is checked against its `.ots` first, and a Turn that locked needs
+    players.json, which `players export` writes."""
     held = packets(data)
     voids, errata = read_voids(data), read_errata(data)
     owner = owners(held)
-    if unknown := sorted((set(voids) | set(errata)) - set(owner)):
-        raise Refused(f"voids.json or errata.json names {', '.join(unknown)}, which no packet holds")
+    check_named(held, owner, voids, errata)
+    ended = read_players(data) if any(lock_at(t) <= now for t in set(owner.values())) else {}
     dumps = {turn: read_dump(data, turn) for turn in held if lock_at(turn) <= now}
     first_turn: dict[str, str] = {}
     for turn in sorted(dumps):
         for row in (dumps[turn] or {}).get("forecasts", ()):
             first_turn.setdefault(row["player"], turn)
-    ctx = Context(data, Ledgers(ledger_dir), voids, errata, read_players(data), first_turn)
+    ctx = Context(data, Ledgers(ledger_dir), voids, errata, ended, first_turn, now)
     results = []
     for turn, dump in dumps.items():
-        slate = [q for q in held[turn]["questions"] if owner[q["id"]] == turn]
+        slate = [q for q in held[turn]["questions"] if owner.get(q["id"]) == turn]
         if not slate:
             continue
         base_path = turn_dir(data, turn) / "baselines.json"
@@ -411,22 +483,31 @@ def _active(ctx: Context, pid: str, lock: datetime) -> bool:
 
 
 def _outcome(ctx: Context, turn: str, q: dict, base: Mapping[str, dict], lock: datetime) -> Outcome:
+    """What the Question's files say at `ctx.now`. A snapshot fetched after `now` is not there yet,
+    an erratum waits for the first Print's snapshot it corrects, and a Void the operator declared
+    waits for the Release time, so a file written early settles nothing early."""
     qid = q["id"]
     if qid not in base:
         raise Refused(f"{turn}: baselines.json lacks {qid}; run turn baselines --now {instant(lock)}")
     entry = base[qid]
     snap = read_snapshot(ctx.data, turn, qid)
-    outcome = resolve(entry, snap, ctx.voids.get(qid), ctx.errata.get(qid))
+    if snap is not None and instant_of(snap["fetched_at"], f"{qid} fetched_at") > ctx.now:
+        snap = None
+    void = ctx.voids.get(qid)
+    if void is not None and instant_of(q["release"]["at"], qid) > ctx.now:
+        void = None
+    erratum = ctx.errata.get(qid) if snap is not None else None
+    outcome = resolve(entry, snap, void, erratum)
     if "void" not in entry:
-        _verify(ctx, q, entry, snap, lock)
+        _verify(ctx, q, entry, snap, lock, corrected=void is not None or erratum is not None)
     return outcome
 
 
-def _verify(ctx: Context, q: dict, entry: dict, snap: dict | None, lock: datetime) -> None:
+def _verify(ctx: Context, q: dict, entry: dict, snap: dict | None, lock: datetime, corrected: bool) -> None:
     qid = q["id"]
     led = ctx.ledgers.get(q["series"]["id"])
     verify_baselines(qid, entry, q, led, lock)
-    if snap is not None and qid not in ctx.voids and qid not in ctx.errata:
+    if snap is not None and not corrected:
         verify_print(qid, snap, led, lock, led.series.cadence.period(q["period"]))
 
 

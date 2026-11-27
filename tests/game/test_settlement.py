@@ -2,6 +2,7 @@
 #7 point 9, #9 point 5 and #24 item 20."""
 
 import contextlib
+import hashlib
 import io
 import json
 import time
@@ -12,7 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 from game import baselines as bl
-from game import proofs, raw, settlement, sources, turns
+from game import ots, proofs, raw, settlement, sources, turns
 from game.__main__ import main
 from game.clock import lock_at
 from game.ledger import Ledger, path_for
@@ -34,6 +35,7 @@ class Scenario(TurnCase):
         super().setUp()
         self.w50 = self.open("2026-W50", W49_LOCK)
         turns.baselines("2026-W50", self.inputs())
+        self.players_json([])
         self.ids = sorted(q["id"] for q in self.w50["questions"])
 
     def settle(self, now=None):
@@ -76,8 +78,13 @@ class Scenario(TurnCase):
         ]
         rows.sort(key=lambda r: (r["question"], r["player"]))
         doc = {"forecasts": rows, "lock_at": instant(lock_at(turn)), "questions": ids}
-        path = settlement.dump_path(self.data, turn)
+        self.write_dump(settlement.dump_path(self.data, turn), doc)
+
+    def write_dump(self, path, doc):
+        """The dump and the `.ots` that stamps it, as `lock commit` leaves them."""
         path.write_text(json.dumps(doc, separators=(",", ":")) + "\n")
+        proof = ots.Proof(hashlib.sha256(path.read_bytes()).digest(), (ots.pending("https://calendar.example/a"),))
+        path.with_name(path.name + ".ots").write_bytes(ots.proof_bytes(proof))
 
     def around(self, qid, spread=0.05, turn="2026-W50", shift=0.0):
         n = self.baseline(qid, turn)["naive"]["value"] + shift
@@ -151,7 +158,8 @@ class PointsTest(Scenario):
                 else:
                     settlement.write_json(settlement.print_path(self.data, "2026-W50", qid), {
                         "question": qid, "fetched_at": "2026-12-08T16:00:00.000Z", "void": "X"})
-                ctx = settlement.Context(self.data, settlement.Ledgers(self.ledger), {}, {}, {}, {"p": "2026-W50"})
+                ctx = settlement.Context(self.data, settlement.Ledgers(self.ledger), {}, {}, {}, {"p": "2026-W50"},
+                                         W51_LOCK + timedelta(days=30))
                 dump = {"questions": [qid], "forecasts": [{"player": "p", "question": qid, "low": case["low"],
                                                            "median": case["median"], "high": case["high"]}]}
                 doc = settlement.score_turn(ctx, "2026-W50", [q], {"questions": [base]}, dump)
@@ -347,8 +355,75 @@ class ErrataTest(Scenario):
         self.assertFalse(settlement.scores_path(self.data, "2026-W50").exists())
 
     def test_a_missing_operator_file_reads_as_empty(self):
-        self.assertEqual((settlement.read_voids(self.data), settlement.read_errata(self.data),
-                          settlement.read_players(self.data)), ({}, {}, {}))
+        self.assertEqual((settlement.read_voids(self.data), settlement.read_errata(self.data)), ({}, {}))
+
+
+class NeverEarlyTest(Scenario):
+    """A file the operator writes, and a clock the replay sets, never settle a Question before its Print."""
+
+    def release_at(self, qid):
+        q = next(q for q in self.w50["questions"] if q["id"] == qid)
+        return settlement.instant_of(q["release"]["at"], qid)
+
+    def status(self, doc, qid):
+        return next(q for q in doc["questions"] if q["id"] == qid)["status"]
+
+    def test_an_erratum_waits_for_its_questions_first_print_snapshot(self):
+        self.land_all(ids=self.ids[1:])
+        self.dump("2026-W50", {"p": self.all_around()})
+        (self.data / "errata.json").write_text(json.dumps(
+            [{"question": self.ids[0], "value": 9.9, "notice": "https://agency.example/n"}]))
+        doc = self.settle()[0].doc
+        self.assertEqual(self.status(doc, self.ids[0]), "pending")
+        self.assertNotIn("print", doc["questions"][0])
+        self.assertEqual(doc["players"]["p"]["n"], 9)
+        self.land(self.ids[0], 3.1)
+        doc = self.settle()[0].doc
+        self.assertEqual((doc["questions"][0]["print"], doc["questions"][0]["errata"]), (9.9, "https://agency.example/n"))
+        self.assertEqual(doc["players"]["p"]["n"], 10)
+
+    def test_an_erratum_that_voids_waits_for_the_snapshot_too(self):
+        self.land_all(ids=self.ids[1:])
+        self.dump("2026-W50", {"p": self.all_around()})
+        (self.data / "errata.json").write_text(json.dumps(
+            [{"question": self.ids[0], "void": "footnote X", "notice": "https://agency.example/n"}]))
+        self.assertEqual(self.status(self.settle()[0].doc, self.ids[0]), "pending")
+
+    def test_a_declared_void_waits_for_the_release_time(self):
+        self.dump("2026-W50", {"p": self.all_around()})
+        qid = self.ids[0]
+        (self.data / "voids.json").write_text(json.dumps([{"question": qid, "reason": "no Print 180 days on"}]))
+        release = self.release_at(qid)
+        before = self.settle(release - timedelta(minutes=1))[0].doc
+        self.assertEqual(self.status(before, qid), "pending")
+        self.assertEqual(before["players"]["p"]["n"], 0)
+        at = self.settle(release)[0].doc
+        self.assertEqual((self.status(at, qid), at["questions"][0].get("void")), ("void", "no Print 180 days on"))
+
+    def test_a_snapshot_fetched_after_now_is_not_there_yet(self):
+        self.land_all()
+        self.dump("2026-W50", {"p": self.all_around()})
+        fetched = W50_LOCK + timedelta(days=2)
+        early = self.settle(fetched - timedelta(seconds=1))[0].doc
+        self.assertEqual({q["status"] for q in early["questions"]}, {"pending"})
+        self.assertEqual((early["players"]["p"]["n"], early["players"]["p"]["points"]), (0, 0.0))
+        on_time = self.settle(fetched)[0].doc
+        self.assertEqual({q["status"] for q in on_time["questions"]}, {"settled"})
+
+    def test_an_erratum_does_not_settle_a_question_whose_snapshot_is_after_now(self):
+        self.land_all()
+        self.dump("2026-W50", {"p": self.all_around()})
+        (self.data / "errata.json").write_text(json.dumps(
+            [{"question": self.ids[0], "value": 9.9, "notice": "https://agency.example/n"}]))
+        early = self.settle(W50_LOCK + timedelta(days=1))[0].doc
+        self.assertEqual({q["status"] for q in early["questions"]}, {"pending"})
+
+    def test_a_replay_after_the_snapshots_settles_the_same_as_the_live_run(self):
+        self.land_all()
+        self.dump("2026-W50", {"p": self.all_around()})
+        late = self.settle(W50_LOCK + timedelta(days=30))[0].doc
+        replay = self.settle(W50_LOCK + timedelta(days=3))[0].doc
+        self.assertEqual(late, replay)
 
 
 class PostponementTest(Scenario):
@@ -398,6 +473,43 @@ class PostponementTest(Scenario):
         self.assertEqual(sorted(q["id"] for r in results if r.turn == "2026-W50" for q in r.doc["questions"]), ["CLM-OH/2026-12-05"])
         self.assertEqual({r.turn: r.doc["players"]["p"]["n"] for r in results}, {"2026-W50": 1, "2026-W51": len(ids51)})
 
+    def far_delay(self):
+        """gas-2026-12-08 delayed to 16 December, then again to 23 December after W51 opened: once W51
+        locks, the gas Questions are marked moved to W52, which has not opened, so no Turn owns them."""
+        (self.data / "turns" / "2026-W50" / "baselines.json").unlink()
+        self.postpone("2026-12-16T15:00:00.000Z", "2026-12-03T17:00:00.000Z")
+        turns.refresh("2026-W50", datetime(2026, 12, 4, tzinfo=UTC), self.inputs())
+        turns.baselines("2026-W50", self.inputs())
+        self.w51 = self.open("2026-W51", W50_LOCK)
+        self.land("CLM-OH/2026-12-05", 9000, "2026-W50")
+        self.dump("2026-W50", {"p": {"CLM-OH/2026-12-05": self.around("CLM-OH/2026-12-05")}}, ids=["CLM-OH/2026-12-05"])
+        self.postpone("2026-12-23T15:00:00.000Z", "2026-12-10T12:00:00.000Z")
+        turns.refresh("2026-W51", datetime(2026, 12, 11, tzinfo=UTC), self.inputs())
+        turns.baselines("2026-W51", self.inputs())
+        packet = settlement.packets(self.data)["2026-W51"]
+        return sorted(q["id"] for q in packet["questions"] if q.get("moved_to") == "2026-W52")
+
+    def test_a_question_moved_two_turns_out_is_unowned_and_pending_not_a_crash(self):
+        moved = self.far_delay()
+        self.assertEqual(len(moved), 9)
+        now = lock_at("2026-W51") + timedelta(hours=1)
+        self.assertEqual([d["question"] for d in settlement.pending_prints(self.data, now) if d["question"] in moved], [])
+        results = self.settle(now)
+        self.assertEqual([r.turn for r in results if r.doc], ["2026-W50"])
+        self.assertEqual([q["id"] for q in results[0].doc["questions"]], ["CLM-OH/2026-12-05"])
+
+    def test_an_entry_naming_a_question_that_waits_for_its_target_turn_says_so(self):
+        moved = self.far_delay()
+        now = lock_at("2026-W51") + timedelta(hours=1)
+        (self.data / "voids.json").write_text(json.dumps([{"question": moved[0], "reason": "r"}]))
+        with self.assertRaisesRegex(settlement.Refused, rf"{moved[0]} \(waiting for its target Turn 2026-W52 to open\)") as caught:
+            self.settle(now)
+        self.assertNotIn("no packet holds", str(caught.exception))
+        (self.data / "voids.json").unlink()
+        (self.data / "errata.json").write_text(json.dumps([{"question": moved[0], "notice": "n", "value": 3.0}]))
+        with self.assertRaisesRegex(settlement.Refused, "waiting for its target Turn 2026-W52"):
+            self.settle(now)
+
     def test_a_dump_that_lists_a_question_the_packet_moved_away_is_refused(self):
         self.delayed_turns()
         gas = next(qid for qid in self.carried)
@@ -418,7 +530,7 @@ class PostponementTest(Scenario):
         path = settlement.dump_path(self.data, "2026-W50")
         doc = json.loads(path.read_text())
         doc["forecasts"][0]["question"] = "GAS-A/2030-01-07"
-        path.write_text(json.dumps(doc))
+        self.write_dump(path, doc)
         with self.assertRaisesRegex(settlement.Refused, "does not list"):
             self.settle()
 
@@ -474,6 +586,33 @@ class TrustTest(Scenario):
         with self.assertRaisesRegex(settlement.Refused, "not the snapshot"):
             self.settle()
 
+    def test_a_dump_edited_after_it_was_committed_is_refused_naming_the_file(self):
+        self.land_all()
+        path = settlement.dump_path(self.data, "2026-W50")
+        path.write_bytes(path.read_bytes().replace(b'"forecasts"', b'"forecasts" '))
+        with self.assertRaisesRegex(settlement.Refused, r"dump-20261207T0500Z\.json: its sha256 \w+ differs from the digest"):
+            self.settle()
+        self.assertFalse(settlement.scores_path(self.data, "2026-W50").exists())
+
+    def test_a_dump_with_no_ots_is_refused_naming_the_file(self):
+        self.land_all()
+        settlement.ots_path(self.data, "2026-W50").unlink()
+        with self.assertRaisesRegex(settlement.Refused, r"dump-20261207T0500Z\.json has no dump-20261207T0500Z\.json\.ots; run lock commit"):
+            self.settle()
+
+    def test_an_ots_that_does_not_parse_is_refused(self):
+        self.land_all()
+        settlement.ots_path(self.data, "2026-W50").write_bytes(b"not a proof")
+        with self.assertRaisesRegex(settlement.Refused, r"json\.ots: not a valid \.ots"):
+            self.settle()
+
+    def test_an_upgraded_ots_for_the_same_dump_settles_as_before(self):
+        self.land_all()
+        path = settlement.ots_path(self.data, "2026-W50")
+        proof = ots.parse_proof(path.read_bytes())
+        path.write_bytes(ots.proof_bytes(ots.Proof(proof.digest, (ots.Step(0x08, b"", (ots.bitcoin(800_000),)),))))
+        self.assertEqual(len(self.settle()), 1)
+
 
 class BaselinesFromTheLedgerTest(Scenario):
     def test_baselines_json_that_the_ledger_cannot_rebuild_is_refused(self):
@@ -484,6 +623,40 @@ class BaselinesFromTheLedgerTest(Scenario):
         base["questions"][0]["spread"]["high"] += 1
         base_path.write_text(json.dumps(base))
         with self.assertRaisesRegex(settlement.Refused, "differs from the ledger"):
+            self.settle()
+
+    def test_the_refusal_names_the_print_the_baselines_were_written_without(self):
+        self.land_all()
+        self.dump("2026-W50", {"p": self.all_around()})
+        base_path = self.data / "turns" / "2026-W50" / "baselines.json"
+        base = json.loads(base_path.read_text())
+        entry = base["questions"][0]
+        sid = entry["id"].split("/")[0]
+        *_, older, newest = Ledger.load(path_for(self.ledger, sid)).as_of(W50_LOCK)
+        entry["naive"] |= {"period": str(older.period), "value": entry["naive"]["value"] + 1}
+        base_path.write_text(json.dumps(base))
+        seen = instant(newest.first_seen_at)
+        with self.assertRaisesRegex(
+                settlement.Refused,
+                rf"{sid} {newest.period} has first_seen_at {seen}, at or before the Lock, so the ledger rebuilds the "
+                rf"Baselines from it, but baselines.json was written from {older.period}"):
+            self.settle()
+
+    def test_the_refusal_names_a_print_the_ledger_first_saw_after_the_lock(self):
+        self.land_all()
+        self.dump("2026-W50", {"p": self.all_around()})
+        base_path = self.data / "turns" / "2026-W50" / "baselines.json"
+        base = json.loads(base_path.read_text())
+        entry = base["questions"][0]
+        sid = entry["id"].split("/")[0]
+        led = Ledger.load(path_for(self.ledger, sid))
+        *_, newest = led.as_of(W50_LOCK)
+        led.versions[newest.period][0] = replace(newest, first_seen_at=W50_LOCK + timedelta(hours=1))
+        led.save(path_for(self.ledger, sid))
+        with self.assertRaisesRegex(
+                settlement.Refused,
+                rf"baselines.json was written from {sid} {newest.period}, which the ledger first saw at "
+                rf"{instant(W50_LOCK + timedelta(hours=1))}, after the Lock"):
             self.settle()
 
     def test_a_series_discontinued_after_the_lock_still_settles_on_its_print(self):
@@ -579,6 +752,32 @@ class CommandTest(Scenario):
         code, _, err = self.run_main(*self.settle_args())
         self.assertEqual(code, 1)
         self.assertIn("settle: 2026-W50: the dump lacks", err)
+
+    def test_a_missing_players_json_is_refused_with_the_fix_named_and_writes_nothing(self):
+        self.dump("2026-W50", {"p": self.all_around()})
+        (self.data / "players.json").unlink()
+        code, _, err = self.run_main(*self.settle_args())
+        self.assertEqual(code, 1)
+        self.assertIn("players.json is missing; run players export before settle", err)
+        self.assertFalse(settlement.scores_path(self.data, "2026-W50").exists())
+
+    def test_a_turn_that_has_not_locked_needs_no_players_json(self):
+        (self.data / "players.json").unlink()
+        code, out, _ = self.run_main("settle", "--data", str(self.data), "--ledger", str(self.ledger),
+                                     "--now", "2026-12-06T00:00Z")
+        self.assertEqual((code, out), (0, "no Turn has locked\n"))
+
+    def test_an_operator_file_under_turns_is_refused_naming_the_path_settle_reads(self):
+        self.land_all()
+        self.dump("2026-W50", {"p": self.all_around()})
+        for name in ("errata.json", "voids.json"):
+            misplaced = self.data / "turns" / "2026-W50" / name
+            misplaced.write_text("[]")
+            code, _, err = self.run_main(*self.settle_args())
+            self.assertEqual(code, 1)
+            self.assertIn(f"{misplaced} is not read; {name} sits directly under the data folder, as {self.data / name}", err)
+            misplaced.unlink()
+        self.assertEqual(self.run_main(*self.settle_args())[0], 0)
 
     def fake_gas(self, week_end, fetched):
         """A source whose latest page prints every gas Series' Question for the week."""
