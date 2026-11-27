@@ -2,10 +2,12 @@
 
 import contextlib
 import io
+import json
 import re
+import shutil
 import tempfile
 import unittest
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from game import raw
@@ -24,8 +26,9 @@ def _values(prints, month=OCT):
 
 
 def _synthetic(url: str) -> raw.Raw:
-    """Every month's file lists Baldwin AL, Alabama and Abilene TX with 7 units, and Autauga AL
-    with 3 units until December 2009."""
+    """Every month's file lists Baldwin AL, Alabama and Abilene TX with 7 units, Autauga AL with 3
+    units until December 2009, and Luce MI, which Census folded into a Balance of State row, until
+    March 2026."""
     name = url.rsplit("/", 1)[1].replace("%63", "c")
     survey = f"20{name[-9:-5]}"
     tail = ",7,7,1,0,0,0,0,0,0,0,0,0,7,7,1,0,0,0,0,0,0,0,0,0\n"
@@ -33,6 +36,8 @@ def _synthetic(url: str) -> raw.Raw:
         rows = f"{survey},01,003,3,6,Baldwin County{tail}"
         if survey < "201001":
             rows += f"{survey},01,001,3,6,Autauga County{tail.replace('7', '3')}"
+        if survey <= "202603":
+            rows += f"{survey},26,095,2,3,Luce County{tail}"
     elif name.startswith("st"):
         rows = f"{survey},01,3,6,Alabama{tail}"
     else:
@@ -129,6 +134,7 @@ class ReleaseTimeTest(unittest.TestCase):
     def test_until_november_2017_history_takes_the_revised_permits_day_not_the_sales_day(self):
         self.assertEqual(cp.release_at(Month(2017, 1), {}), datetime(2017, 2, 27, 13, tzinfo=UTC), "sales on Fri 24 Feb")
         self.assertEqual(cp.release_at(Month(2008, 9), {}), datetime(2008, 10, 27, 12, tzinfo=UTC), "xls says Sun 26 Oct")
+        self.assertEqual(cp.release_at(Month(2010, 1), {}), datetime(2010, 2, 25, 13, tzinfo=UTC), "18th workday, no capture")
         self.assertEqual(cp.release_at(Month(2017, 12), {}), datetime(2018, 1, 25, 13, tzinfo=UTC), "shared with sales")
         listed = cp.parse_schedule(raw.offline(FIXTURES)(cp.SCHEDULE_URL).body.decode())
         self.assertEqual(cp.release_at(Month(2026, 9), listed), datetime(2026, 10, 27, 12, tzinfo=UTC))
@@ -172,16 +178,15 @@ class BackfillTest(unittest.TestCase):
         p = next(p for p in self.prints if p.series_id == "BPS-ST-01" and p.period == Month(2011, 10))
         self.assertEqual((p.release_id, p.first_seen_at, p.evidence), ("bps-2011-10", datetime(2011, 11, 28, 13, tzinfo=UTC), None))
 
-    def test_a_county_that_stops_printing_gets_a_void_for_each_of_the_next_12_files(self):
+    def test_a_county_that_stops_printing_gets_a_void_for_each_file_after(self):
         autauga = {p.period: p for p in self.prints if p.series_id == "BPS-CO-01001"}
         self.assertEqual(autauga[Month(2009, 12)].value, 3)
         self.assertEqual(autauga[Month(2010, 1)].void, "not in co1001c.txt")
-        self.assertEqual(autauga[Month(2010, 12)].void, "not in co1012c.txt")
-        self.assertNotIn(Month(2011, 1), autauga)
+        self.assertEqual(autauga[Month(2011, 1)].void, "not in co1101c.txt")
 
-    def test_a_county_missing_for_12_files_up_to_the_latest_is_discontinued(self):
-        robertson = next(s for s in cp.SERIES if s.id == "BPS-CO-48395")
-        self.assertEqual(robertson.discontinued, "not listed since 2024-11")
+    def test_a_folded_county_gets_no_void_after_its_last_file(self):
+        luce = {p.period: p.value for p in self.prints if p.series_id == "BPS-CO-26095"}
+        self.assertEqual((max(luce), luce[Month(2026, 3)]), (Month(2026, 3), 7))
 
     def test_july_2018_county_prints_date_from_the_reissue_listing(self):
         july = {p.series_id: p for p in self.prints if p.period == Month(2018, 7) and p.value is not None
@@ -220,6 +225,52 @@ class CommandTest(unittest.TestCase):
         self.assertRegex(first[1], r"^census_permits: \d+ Series, [1-9]\d* new Prints\n$")
         self.assertRegex(again[1], r"^census_permits: \d+ Series, 0 new Prints\n$")
         self.assertEqual(Ledger.load(path_for(ledger, "BPS-CO-01003")).current(OCT).value, 206)
+
+
+class LiveDiscontinueTest(unittest.TestCase):
+    def test_a_county_left_out_of_12_fetched_files_is_discontinued_until_it_prints_again(self):
+        saved = raw.offline(FIXTURES)
+        listed = cp.parse_schedule(saved(cp.SCHEDULE_URL).body.decode())
+        geos = [g for g in cp.GEOGRAPHIES if g.covers(OCT)]
+        october = {g: saved(g.url(OCT)).body.decode("latin-1") for g in geos}
+        with tempfile.TemporaryDirectory() as tmp:
+            pages, ledger = Path(tmp) / "raw" / "census_permits", Path(tmp) / "ledger"
+            shutil.copytree(FIXTURES, pages)
+            baldwin = path_for(ledger, "BPS-CO-01003")
+
+            def release(month, listed_again):
+                now = cp.release_at(month, listed) + timedelta(hours=1)
+                for g in geos:
+                    rows = [line.replace("202610,", f"{month.year}{month.month:02d},", 1)
+                            for line in october[g].splitlines(keepends=True)
+                            if listed_again or g is not cp.COUNTY or not line.startswith("202610,01,003,")]
+                    name = raw.file_name(g.url(month))
+                    (pages / name).write_bytes("".join(rows).encode("latin-1"))
+                    (pages / f"{name}.meta.json").write_text(json.dumps({"url": g.url(month), "fetched_at": now.isoformat()}))
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    main(["fetch", "census_permits", "--offline", "--raw", str(pages.parent), "--ledger", str(ledger),
+                          "--now", now.isoformat()])
+                return out.getvalue()
+
+            month = Month(2026, 11)
+            for _ in range(12):
+                release(month, listed_again=False)
+                month = month.next()
+            led = Ledger.load(baldwin)
+            self.assertEqual(led.series.discontinued, "not listed after 2026-10")
+            self.assertEqual(led.current(Month(2027, 10)).void, "not in co2710c.txt")
+
+            release(month, listed_again=False)
+            self.assertIsNone(Ledger.load(baldwin).current(Month(2027, 11)))
+
+            month = month.next()
+            release(month, listed_again=True)
+            led = Ledger.load(baldwin)
+            self.assertEqual((led.current(month).value, led.series.discontinued), (206, None))
+            before = baldwin.read_bytes()
+            self.assertIn(", 0 new Prints", release(month, listed_again=True))
+            self.assertEqual(baldwin.read_bytes(), before)
 
 
 if __name__ == "__main__":
