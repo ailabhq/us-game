@@ -570,9 +570,12 @@ The Turn sheet and the Turn chip read `data/game/current.json` and the open Turn
 	```python
 	page.clock.install(time="2026-11-27T21:00:00Z")   # before page.goto
 	page.goto("http://127.0.0.1:<port>/")
+	page.wait_for_selector("#pr-chip")                 # the Turn has loaded; the chip is not there before
 	page.clock.set_system_time("2026-11-30T05:00:00Z") # the Lock; the next load or tick sees it
-	page.clock.run_for(15000)                          # fires the chip's timers, so a page left open sees the Lock
+	page.clock.run_for(3_600_005)                      # fires the chip's hourly tick, so a page left open sees the Lock
 	```
+
+	While more than a day remains the chip repaints on the hour, 5 ms past it, so a shorter `run_for` fires nothing and the page keeps the open Turn. `page.clock.fast_forward(3_600_005)` does the same without running the timers in between. Both leave the page on `Turn 2026-W49 · locked` and the locked sheet.
 
 	The Worker keeps its own clock, `X-Dev-Now`, for saves. Without a Worker, `/api/session` answers 404 and the sheet reads as signed out. That adds one console line, "Failed to load resource", per load, and so does the Scenario index until P23 adds it.
 
@@ -580,17 +583,17 @@ The sheet docks on landing when the hash names no `city`, `state`, `view` or `ad
 
 | Handle | Meaning |
 |---|---|
-| `#pr-chip` | The Turn chip in the top bar. Its text reads `Turn 2026-W49 · locks in 2d 7h · 0/10`, where the last figure counts Questions with a Draft or a saved Forecast, and `Turn 2026-W49 · locked` after the Lock. `aria-pressed` is true while the sheet is open. |
+| `#pr-chip` | The Turn chip in the top bar. It appears once the open Turn's packet has loaded, and not at all when there is no Turn or the packet fails. `.lbl` reads `Turn 2026-W49 · locks in 2d 7h · 0/10`, where the last figure counts Questions with a Draft or a saved Forecast, and `Turn 2026-W49 · locked` after the Lock. On a bar up to 1500px wide `.pr-short` (`2d 7h · 0/10`, or `locked`) shows instead of `.lbl`, so `inner_text` reads whichever shows. The button's `aria-label` is always the whole text. `aria-pressed` is true while the sheet is open. |
 | `[data-pr=sheet]` | The sheet's root, in the right dock. Absent when the sheet is closed. |
-| `[data-pr=lock]`, `[data-pr=account]` | The Lock line and the account line, "Not signed in · drafts kept on this device" when signed out. |
-| `[data-pr=dot][data-i]` | Progress dots, 0-based. `data-state` is `draft`, `saved`, `skip` or `none`, and `aria-current` marks the shown one. `[data-pr=dot-review]` opens Review. |
+| `[data-pr=lock]`, `[data-pr=account]` | The Lock line and the account line, "Not signed in · drafts kept on this device" when signed out, and "Not signed in" once the Lock has deleted the Drafts. |
+| `[data-pr=dot][data-i]` | Progress dots, 0-based. `data-state` is `draft`, `saved`, `skip` or `none`, `aria-label` says it ("Question 3, Denver: Draft", "Skipped", "Saved" or "Not answered"), and `aria-current` marks the shown one. `[data-pr=dot-review]` opens Review. |
 | `[data-pr=question]` | The heading, "<Series> in <place>, <period>?". A metro reads "Boston metro". |
 | `[data-pr=note-claims]`, `[data-pr=note-fallback]` | The claims note and the fallback Naive note, when the Question carries them. |
 | `[data-pr=chart]` | The SVG. `data-lo` and `data-hi` are the y-domain. `[data-pr=ytick]` are its tick labels. |
 | `[data-pr=slot]` | The next-period column. A click in it sets the median, and a drag opens a symmetric range. Drive it with `page.mouse` at a client y that `data-lo`, `data-hi` and the slot's box give. |
 | `[data-pr=naive]`, `[data-pr=spread]` | The Naive dot and the Spread band, with `data-value` or `data-low` and `data-high`. |
-| `[data-pr=median-handle]`, `[data-pr=low-handle]`, `[data-pr=high-handle]` | The Draft's handles with `data-value`. They are hidden until the Draft has them. |
-| `[data-pr=field-low]`, `[data-pr=field-median]`, `[data-pr=field-high]` | The typed fields. `fill()` sets them, and `aria-invalid` marks a refused value. |
+| `[data-pr=median-handle]`, `[data-pr=low-handle]`, `[data-pr=high-handle]` | The Draft's handles, sliders with `data-value`, `aria-valuemin` and `aria-valuemax`. All three are hidden until the Draft has a median. From then on Low and High sit at the median until the range opens, with class `pr-handle-idle`, and ArrowUp and ArrowDown on one opens that end. |
+| `[data-pr=field-low]`, `[data-pr=field-median]`, `[data-pr=field-high]` | The typed fields. `fill()` sets them, and `aria-invalid` marks a refused value. Low and High are disabled until there is a median. |
 | `[data-pr=back]`, `[data-pr=skip]`, `[data-pr=next]` | The navigation. Skip moves on. Next on Question 10 reads "Review →". |
 | `[data-pr=review]`, `[data-pr=row][data-i]` | Review and its rows. A row's `data-state` is `draft`, `skip`, `saved` or `none`, and skipped or unanswered rows read "→ Naive". |
 | `[data-pr=signin]` | "Sign in with GitHub to save", a link to `/auth/github?return=%2F%23turn%3Dreview`. Absent when signed in. |
