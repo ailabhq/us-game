@@ -124,7 +124,7 @@ the Wayback Machine captured them: https://www.census.gov/const/C40/release.html
 November 2011, and the "Revised Building Permits (18th workday)" column of
 https://www.census.gov/construction/bps/schedule.html for December 2011 to November 2017. No
 capture lists December 2009 to February 2010, so those three months take the 18th workday, which
-every captured month without a holiday follows and which never comes before the Sales day.
+every captured month without a holiday follows. For those three months it is not before the Sales day.
 January to March 2000 and December 2017 on take the New Residential Sales day from
 https://www.census.gov/construction/xls/historic_release_dates.xls, which revised permits share
 from December 2017. The xls dates September 2008 on Sunday 26 October, and the C40 page gives
