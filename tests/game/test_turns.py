@@ -23,6 +23,8 @@ from game.model import Adjustment, Cadence, Place, Print, Release, Series, Week
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "game" / "turns"
 RAW_DIR = FIXTURES.parent / "raw"
+REGENERATE_SERIES = ('d=$(mktemp -d) && python3 -m game turn open --now 2026-11-30T05:00Z --offline --data "$d" '
+                     '&& cp "$d/series.json" web/data/game/series.json && rm -r "$d"')
 GAS = tuple(f"GAS-{c}" for c in "ABCDEFGHIJKL")
 W49_LOCK = datetime(2026, 11, 30, 5, tzinfo=UTC)
 W50_LOCK = datetime(2026, 12, 7, 5, tzinfo=UTC)
@@ -468,7 +470,10 @@ class CommandTest(unittest.TestCase):
 
     def test_the_committed_series_json_is_what_open_writes(self):
         self.run_cli("open", "--now", "2026-11-30T05:00Z", "--offline")
-        self.assertEqual((self.data / "series.json").read_bytes(), (LEDGER_DIR.parent / "series.json").read_bytes())
+        committed = LEDGER_DIR.parent / "series.json"
+        self.assertTrue((self.data / "series.json").read_bytes() == committed.read_bytes(),
+                        f"{committed.relative_to(LEDGER_DIR.parents[3])} is not what `turn open` writes for the registered "
+                        f"sources. A PR that adds a source regenerates it and commits the result:\n{REGENERATE_SERIES}")
 
     def test_eligible_and_baselines_read_discontinued_from_the_registry(self):
         gone = replace(sources.SERIES["EIA-CA"], discontinued="replaced by a new id")
@@ -555,15 +560,14 @@ class CommandTest(unittest.TestCase):
         self.assertEqual([f.name for f in self.data.rglob("*") if f.is_file()], ["postponements.json"])
 
     def schedule_listing(self, week, day):
-        """The saved EIA schedule page with a holiday row that moves `week`'s release to `day`."""
+        """The saved raw tree with a holiday row on the EIA schedule page that moves `week`'s release to `day`.
+        The other sources' pages are copied as saved, so the turn commands find a schedule for every registered source."""
         raw = self.data.parent / f"{self.data.name}-raw"
         self.addCleanup(shutil.rmtree, raw, True)
-        (raw / "eia").mkdir(parents=True)
-        page = "www.eia.gov_petroleum_gasdiesel_schedule.php"
-        shutil.copy(RAW_DIR / "eia" / f"{page}.meta.json", raw / "eia")
+        shutil.copytree(RAW_DIR, raw)
+        page = raw / "eia" / "www.eia.gov_petroleum_gasdiesel_schedule.php"
         row = f'<tr class="holiday"><th scope="row">{week}</th><td>{day}</td><td>Wednesday</td><td>Delayed</td></tr>'
-        text = (RAW_DIR / "eia" / page).read_text(encoding="utf-8")
-        (raw / "eia" / page).write_text(text.replace("<tbody>", "<tbody>" + row, 1), encoding="utf-8")
+        page.write_text(page.read_text(encoding="utf-8").replace("<tbody>", "<tbody>" + row, 1), encoding="utf-8")
         return str(raw)
 
     def settle_w50_with_the_schedule_moved_to(self, day):
