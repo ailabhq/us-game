@@ -22,7 +22,23 @@
       Rebuild the open packet's history, provisional Naive and Spread. scale never changes.
   turn baselines [--now ISO] [--ledger DIR] [--data DIR] [--offline] [--raw DIR]
       Write Naive and Spread as of lock_at for the Turn whose week holds --now, which has locked.
+  questions sync [--now ISO] [--data DIR]
+      Push the open Turn's Questions to the Worker, and a postponed one under its new Lock.
+  lock commit [--now ISO] [--data DIR]
+      Copy each passed Lock's dump and .ots from the Worker into turns/<turn>/, once the dump's
+      sha256 equals the digest in the .ots. A committed dump is never rewritten.
+  lock upgrade [--data DIR]
+      Replace a pending .ots with the calendars' Bitcoin attestation once one exists.
+  prints poll [--now ISO] [--ledger DIR] [--data DIR] [--offline] [--raw DIR]
+      Fetch the sources of Releases that are due, record their first Prints, snapshot each into
+      turns/<turn>/prints/ with its gzipped page, then run turn refresh on the open Turn.
+  settle [--now ISO] [--ledger DIR] [--data DIR]
+      Score every Forecast in each committed dump, the Baselines and each skip into
+      turns/<turn>/scores.json.
+  players export [--data DIR]
+      Write players.json from the Worker's GET /api/ops/players.
   Every turn command reads the sources' schedules to check postponements.json.
+  questions, lock and players read WORKER_ORIGIN, and questions sync and players export OPS_TOKEN.
 
 --ledger defaults to web/data/game/series and --data to web/data/game. --now is an ISO instant
 with a time zone, such as 2026-12-07T05:00Z, and defaults to the current time. A live run saves
@@ -42,7 +58,7 @@ from http.client import HTTPException
 from pathlib import Path
 from types import ModuleType
 
-from . import ledger, raw, turns
+from . import ledger, proofs, raw, settlement, turns, worker_client
 from .baselines import WINDOW, Baselines, Ineligible, baselines, printed
 from .clock import ET, lock_at, turn_id
 from .ledger import Conflict, Ledger
@@ -356,6 +372,132 @@ def cmd_turn_baselines(args) -> int:
     return 0
 
 
+def _worker(args, operator: bool) -> worker_client.Worker:
+    try:
+        return worker_client.Worker.from_env(getattr(args, "now", None), operator)
+    except ValueError as exc:
+        sys.exit(f"{args.command}: {exc}")
+
+
+WORKER_ERRORS = (worker_client.WorkerError, settlement.Refused, OSError, HTTPException, ValueError)
+
+
+def cmd_questions_sync(args) -> int:
+    turn = turns.next_turn(turn_id(args.now))
+    path = args.data / "turns" / turn / "packet.json"
+    if not path.exists():
+        sys.exit(f"questions sync {turn}: {turn} has no packet; run turn open first")
+    try:
+        payload = worker_client.questions_payload(settlement.read_json(path))
+        changed = _worker(args, True).sync_questions(payload)
+    except WORKER_ERRORS as exc:
+        sys.exit(f"questions sync {turn}: {exc}")
+    print(f"{turn}: {len(payload)} Questions sent, {len(changed)} changed")
+    for qid in changed:
+        print(f"  {qid}")
+    return 0
+
+
+def cmd_lock_commit(args) -> int:
+    try:
+        results = proofs.commit_locks(args.data, _worker(args, False), args.now)
+    except WORKER_ERRORS as exc:
+        sys.exit(f"lock commit: {exc}")
+    for r in results:
+        print(f"{r.turn} ({r.lock}): {r.status}, {r.detail}", file=sys.stderr if r.status == "refused" else sys.stdout)
+    if not results:
+        print("every passed Lock holds a committed dump")
+    return 1 if any(r.status == "refused" for r in results) else 0
+
+
+def cmd_lock_upgrade(args) -> int:
+    results = proofs.upgrade_locks(args.data)
+    for r in results:
+        print(f"{r.turn} ({r.lock}): {r.status}, {r.detail}", file=sys.stderr if r.status == "failed" else sys.stdout)
+    if not results:
+        print("no committed .ots")
+    return 1 if any(r.status == "failed" for r in results) else 0
+
+
+def cmd_prints_poll(args) -> int:
+    try:
+        due = settlement.pending_prints(args.data, args.now)
+    except (settlement.Refused, OSError, ValueError) as exc:
+        sys.exit(f"prints poll: {exc}")
+    by_source: dict[str, dict[tuple[str, str], dict]] = {}
+    for d in due:
+        by_source.setdefault(d["source"], {})[(d["series"], d["period"])] = d
+    failed = False
+    for name in sorted(by_source):
+        wanted = by_source[name]
+        mod = _source(name)
+        pages = proofs.Recorder(_getter(args, name))
+        try:
+            prints = [_seen_since_the_last_lock(p, args.now) for p in mod.fetch_latest(args.now, pages)]
+            changed, new, candidates = _record_all(args.ledger, mod.SERIES, prints)
+            for path, led in changed:
+                led.save(path)
+            for c in candidates:
+                print(f"errata candidate: {c}", file=sys.stderr)
+            wrote = [
+                d["question"] for p in prints
+                if (d := wanted.get((p.series_id, str(p.period)))) and _first_reading(args.ledger, p) == (p.value, p.void)
+                and proofs.snapshot(args.data, d["turn"], d["question"], p, pages.bodies)
+            ]
+        except (settlement.Refused, OSError, HTTPException, ValueError) as exc:
+            print(f"prints poll {name}: {exc}", file=sys.stderr)
+            failed = True
+            continue
+        print(f"{name}: {new} new Prints, {len(wrote)} snapshots written, {len(wanted) - len(wrote)} Questions still waiting")
+        for qid in wrote:
+            print(f"  {qid}")
+    if not by_source:
+        print("no Release is due with a Question awaiting its Print")
+    turn = turns.next_turn(turn_id(args.now))
+    if not (args.data / "turns" / turn / "packet.json").exists():
+        print(f"{turn}: no packet; turn refresh skipped")
+        return 1 if failed else 0
+    try:
+        refreshed = turns.refresh(turn, args.now, _turn_inputs(args))
+    except TURN_ERRORS as exc:
+        print(f"turn refresh {turn}: {exc}", file=sys.stderr)
+        return 1
+    print(f"{turn}: " + ("packet rebuilt" if refreshed else "no new Print; packet unchanged"))
+    return 1 if failed else 0
+
+
+def _first_reading(directory: Path, p: Print) -> tuple[float | None, str | None]:
+    first = Ledger.load(ledger.path_for(directory, p.series_id)).versions[p.period][0]
+    return first.value, first.void
+
+
+def cmd_settle(args) -> int:
+    try:
+        results = settlement.settle(args.data, args.ledger, args.now)
+    except (settlement.Refused, OSError, ValueError) as exc:
+        sys.exit(f"settle: {exc}")
+    for r in results:
+        if r.waiting:
+            print(r.waiting)
+            continue
+        counts = {s: sum(q["status"] == s for q in r.doc["questions"]) for s in ("settled", "void", "pending")}
+        print(f"{r.turn}: {counts['settled']} settled, {counts['void']} Void, {counts['pending']} pending; "
+              f"{len(r.doc['players'])} Players; scores.json {'written' if r.written else 'unchanged'}")
+    if not results:
+        print("no Turn has locked")
+    return 0
+
+
+def cmd_players_export(args) -> int:
+    try:
+        doc = _worker(args, True).players()
+    except WORKER_ERRORS as exc:
+        sys.exit(f"players export: {exc}")
+    written = settlement.write_json(args.data / "players.json", doc)
+    print(f"players.json: {len(doc['players'])} Players, {'written' if written else 'unchanged'}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python3 -m game", description="The prediction game's pipeline.")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -368,6 +510,12 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--offline", action="store_true", help="make no request; read saved pages from --raw")
         p.add_argument("--raw", type=Path, help="saved pages, one folder per source "
                        "(default data/raw/game live, tests/fixtures/game/raw offline)")
+
+    def with_data(p: argparse.ArgumentParser) -> None:
+        p.add_argument("--data", type=Path, default=turns.DATA_DIR, help="game data directory, default web/data/game")
+
+    def with_now(p: argparse.ArgumentParser) -> None:
+        p.add_argument("--now", type=_instant, default=datetime.now(UTC), help="ISO instant, default now")
 
     p = sub.add_parser("baselines", help="Naive, Spread and scale for a Series' next period")
     p.add_argument("series_id")
@@ -419,6 +567,42 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--data", type=Path, default=turns.DATA_DIR, help="game data directory, default web/data/game")
         with_pages(p)
         p.set_defaults(run=run)
+
+    p = sub.add_parser("questions", help="sync Questions to the Worker")
+    questions_sub = p.add_subparsers(dest="questions_command", required=True)
+    p = questions_sub.add_parser("sync", help="push the open Turn's Questions, and a postponed one under its new Lock")
+    with_now(p)
+    with_data(p)
+    p.set_defaults(run=cmd_questions_sync)
+
+    p = sub.add_parser("lock", help="commit and upgrade Lock proofs")
+    lock_sub = p.add_subparsers(dest="lock_command", required=True)
+    p = lock_sub.add_parser("commit", help="copy each passed Lock's dump and .ots from the Worker")
+    with_now(p)
+    with_data(p)
+    p.set_defaults(run=cmd_lock_commit)
+    p = lock_sub.add_parser("upgrade", help="replace a pending .ots with its Bitcoin attestation")
+    with_data(p)
+    p.set_defaults(run=cmd_lock_upgrade)
+
+    p = sub.add_parser("prints", help="poll Prints")
+    prints_sub = p.add_subparsers(dest="prints_command", required=True)
+    p = prints_sub.add_parser("poll", help="record and snapshot the first Prints that are due, then refresh the open Turn")
+    with_clock(p)
+    with_data(p)
+    with_pages(p)
+    p.set_defaults(run=cmd_prints_poll)
+
+    p = sub.add_parser("settle", help="score every Forecast in each committed dump")
+    with_clock(p)
+    with_data(p)
+    p.set_defaults(run=cmd_settle)
+
+    p = sub.add_parser("players", help="the Worker's Players")
+    players_sub = p.add_subparsers(dest="players_command", required=True)
+    p = players_sub.add_parser("export", help="write players.json from the Worker")
+    with_data(p)
+    p.set_defaults(run=cmd_players_export)
 
     args = parser.parse_args(argv)
     return args.run(args)
