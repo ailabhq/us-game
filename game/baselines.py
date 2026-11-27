@@ -5,7 +5,6 @@ from __future__ import annotations
 import statistics
 from collections.abc import Iterable
 from dataclasses import dataclass
-from itertools import pairwise
 
 from .model import Adjustment, Forecast, Period, Print, Series
 
@@ -57,13 +56,16 @@ def _naive(series: Series, values: dict[Period, float], last: Period, target: Pe
 
 
 def misses(series: Series, values: dict[Period, float]) -> list[float]:
-    """Signed misses (Print minus Naive) of every printed period that has a Naive, oldest first."""
+    """Signed misses (Print minus Naive) of the latest 36 printed periods that have a Naive, oldest first."""
+    periods = list(values)
     found = []
-    for last, period in pairwise(values):
+    for last, period in zip(reversed(periods[:-1]), reversed(periods[1:])):
+        if len(found) == WINDOW:
+            break
         n = _naive(series, values, last, period)
         if n is not None:
             found.append(round(values[period] - n.value, series.decimals))
-    return found
+    return found[::-1]
 
 
 def spread(median: float, window: list[float]) -> Forecast:
@@ -87,11 +89,10 @@ def baselines(series: Series, prints: Iterable[Print], target: Period) -> Baseli
     if series.discontinued is not None:
         raise Ineligible(f"discontinued ({series.discontinued})")
     values = {p: v for p, v in printed(prints).items() if p < target}
-    found = misses(series, values)
-    if len(found) < WINDOW:
-        raise Ineligible(f"{len(found)} of {WINDOW} printed periods with a Naive")
+    window = misses(series, values)
+    if len(window) < WINDOW:
+        raise Ineligible(f"{len(window)} of {WINDOW} printed periods with a Naive")
     n = naive(series, values, target)
     if n is None:
         raise Ineligible(f"no Naive for {target}: no year-ago stretch printed within {YEARS_BACK} years")
-    window = found[-WINDOW:]
     return Baselines(target, n, spread(n.value, window), scale(window, series.decimals))
