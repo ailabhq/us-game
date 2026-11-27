@@ -128,7 +128,7 @@ class Ledger:
         ]
         lines = [json.dumps(_print_json(p, self.series.decimals), ensure_ascii=False) for p in prints]
         text = (
-            f'{{"series": {json.dumps(_series_json(self.series), ensure_ascii=False)},\n'
+            f'{{"series": {json.dumps(series_json(self.series), ensure_ascii=False)},\n'
             f' "evidence": {_block(entries, "{", "}")},\n'
             f' "prints": {_block(lines, "[", "]")}}}\n'
         )
@@ -165,7 +165,7 @@ def _parse_instant(text: str) -> datetime:
     return t
 
 
-def _series_json(s: Series) -> dict:
+def series_json(s: Series) -> dict:
     out = {
         "id": s.id,
         "source": s.source,

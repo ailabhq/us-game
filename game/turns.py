@@ -26,7 +26,7 @@ from types import ModuleType
 from . import baselines as bl
 from . import draw
 from .clock import lock_at, turn_id
-from .ledger import Ledger, _series_json, path_for
+from .ledger import Ledger, series_json, path_for
 from .model import Month, Period, Print, Release, Series
 from .raw import Get
 
@@ -102,7 +102,7 @@ def open(turn: str, now: datetime, inputs: Inputs, get: Callable[[str], Get]) ->
     else:
         packet = _read(path)
     _write(inputs.data / "current.json", {"open": turn, "previous": previous_turn(turn)})
-    _write(inputs.data / "series.json", {sid: _series_json(s) for sid, s in sorted(inputs.series.items())})
+    _write(inputs.data / "series.json", {sid: series_json(s) for sid, s in sorted(inputs.series.items())})
     return packet, drawn
 
 
@@ -246,7 +246,7 @@ def _question(s: Series, target: Period, release: dict, led: Ledger | None, now:
     prints, b = _ask(s, led, target, now)
     return {
         "id": f"{s.id}/{target}",
-        "series": _series_json(s),
+        "series": series_json(s),
         "period": str(target),
         "release": release,
         "scale": b.scale if scale is None else scale,
