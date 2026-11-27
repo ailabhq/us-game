@@ -52,13 +52,10 @@ def file_name(url: str) -> str:
 
 
 class Live:
-    """Fetches one page at a time and saves each into `save_to`. Logs every request to stderr."""
-
     def __init__(self, save_to: Path, pause: float = PAUSE_SECONDS) -> None:
         self.save_to = save_to
         self.pause = pause
         self.requests = 0
-        self.bytes = 0
 
     def __call__(self, url: str) -> Raw:
         if self.requests:
@@ -69,7 +66,6 @@ class Live:
             body = response.read()
         raw = Raw(url, body, datetime.now(UTC))
         self.requests += 1
-        self.bytes += len(body)
         print(f"GET {url}: {len(body)} bytes in {time.monotonic() - started:.2f} s", file=sys.stderr)
         save(self.save_to, raw)
         return raw
