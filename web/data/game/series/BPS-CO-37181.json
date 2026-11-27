@@ -73,8 +73,6 @@
   {"period": "2005-10", "void": "not in co0510c.txt", "release": "bps-2005-10", "first_seen_at": "2005-11-29T13:00:00Z"},
   {"period": "2005-11", "void": "not in co0511c.txt", "release": "bps-2005-11", "first_seen_at": "2005-12-23T13:00:00Z"},
   {"period": "2005-12", "void": "not in co0512c.txt", "release": "bps-2005-12", "first_seen_at": "2006-01-27T13:00:00Z"},
-  {"period": "2006-01", "void": "not in co0601c.txt", "release": "bps-2006-01", "first_seen_at": "2006-02-27T13:00:00Z"},
-  {"period": "2006-02", "void": "not in co0602c.txt", "release": "bps-2006-02", "first_seen_at": "2006-03-24T13:00:00Z"},
   {"period": "2006-03", "value": 11, "release": "bps-2006-03", "first_seen_at": "2006-04-26T12:00:00Z"},
   {"period": "2006-04", "value": 5, "release": "bps-2006-04", "first_seen_at": "2006-05-24T12:00:00Z"},
   {"period": "2006-05", "value": 20, "release": "bps-2006-05", "first_seen_at": "2006-06-26T12:00:00Z"},
