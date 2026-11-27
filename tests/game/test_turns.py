@@ -398,9 +398,7 @@ class PostponementTest(TurnCase):
         self.assertFalse((self.data / "current.json").exists())
 
 
-class CommandTest(unittest.TestCase):
-    """`turn open` on the committed EIA ledger and the saved schedule page."""
-
+class CliCase(unittest.TestCase):
     def setUp(self):
         self.data = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.data)
@@ -413,6 +411,17 @@ class CommandTest(unittest.TestCase):
             except SystemExit as exc:
                 code = exc.code
         return code, out.getvalue(), err.getvalue()
+
+
+class CommandTest(CliCase):
+    """`turn open` on the committed EIA ledger and the saved schedule page. Only EIA is registered
+    here, so a source another PR adds does not change a slate, a Release count or a raw page the test needs."""
+
+    def setUp(self):
+        super().setUp()
+        only_eia = mock.patch.dict(sources.SOURCES, {"eia": sources.SOURCES["eia"]}, clear=True)
+        only_eia.start()
+        self.addCleanup(only_eia.stop)
 
     def test_open_at_the_lock_before_the_fall_back_week_opens_the_next_turn(self):
         code, out, _ = self.run_cli("open", "--now", "2026-10-26T04:00Z", "--offline")
@@ -467,13 +476,6 @@ class CommandTest(unittest.TestCase):
     def test_baselines_before_any_packet_exits_1(self):
         code, _, _ = self.run_cli("baselines", "--now", "2026-12-07T05:00Z")
         self.assertEqual(code, "turn baselines 2026-W50: 2026-W50 has no packet; run turn open first")
-
-    def test_the_committed_series_json_is_what_open_writes(self):
-        self.run_cli("open", "--now", "2026-11-30T05:00Z", "--offline")
-        committed = LEDGER_DIR.parent / "series.json"
-        self.assertTrue((self.data / "series.json").read_bytes() == committed.read_bytes(),
-                        f"{committed.relative_to(LEDGER_DIR.parents[3])} is not what `turn open` writes for the registered "
-                        f"sources. A PR that adds a source regenerates it and commits the result:\n{REGENERATE_SERIES}")
 
     def test_eligible_and_baselines_read_discontinued_from_the_registry(self):
         gone = replace(sources.SERIES["EIA-CA"], discontinued="replaced by a new id")
@@ -560,14 +562,15 @@ class CommandTest(unittest.TestCase):
         self.assertEqual([f.name for f in self.data.rglob("*") if f.is_file()], ["postponements.json"])
 
     def schedule_listing(self, week, day):
-        """The saved raw tree with a holiday row on the EIA schedule page that moves `week`'s release to `day`.
-        The other sources' pages are copied as saved, so the turn commands find a schedule for every registered source."""
+        """The saved EIA schedule page with a holiday row that moves `week`'s release to `day`."""
         raw = self.data.parent / f"{self.data.name}-raw"
         self.addCleanup(shutil.rmtree, raw, True)
-        shutil.copytree(RAW_DIR, raw)
-        page = raw / "eia" / "www.eia.gov_petroleum_gasdiesel_schedule.php"
+        (raw / "eia").mkdir(parents=True)
+        page = "www.eia.gov_petroleum_gasdiesel_schedule.php"
+        shutil.copy(RAW_DIR / "eia" / f"{page}.meta.json", raw / "eia")
         row = f'<tr class="holiday"><th scope="row">{week}</th><td>{day}</td><td>Wednesday</td><td>Delayed</td></tr>'
-        page.write_text(page.read_text(encoding="utf-8").replace("<tbody>", "<tbody>" + row, 1), encoding="utf-8")
+        text = (RAW_DIR / "eia" / page).read_text(encoding="utf-8")
+        (raw / "eia" / page).write_text(text.replace("<tbody>", "<tbody>" + row, 1), encoding="utf-8")
         return str(raw)
 
     def settle_w50_with_the_schedule_moved_to(self, day):
@@ -645,6 +648,17 @@ class CommandTest(unittest.TestCase):
         w51 = self.settled("2026-W51")
         self.assertEqual(len(w51), 10)
         self.assertFalse(set(w51) & set(w50))
+
+
+class SeriesJsonTest(CliCase):
+    """Runs on every registered source, because series.json lists them all."""
+
+    def test_the_committed_series_json_is_what_open_writes(self):
+        self.run_cli("open", "--now", "2026-11-30T05:00Z", "--offline")
+        committed = LEDGER_DIR.parent / "series.json"
+        self.assertTrue((self.data / "series.json").read_bytes() == committed.read_bytes(),
+                        f"{committed.relative_to(LEDGER_DIR.parents[3])} is not what `turn open` writes for the registered "
+                        f"sources. A PR that adds a source regenerates it and commits the result:\n{REGENERATE_SERIES}")
 
 
 if __name__ == "__main__":
