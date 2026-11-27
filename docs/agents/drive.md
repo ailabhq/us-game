@@ -230,7 +230,7 @@ The routes under `/api/ops/` answer only to the operator token, which the Worker
 ops="Authorization: Bearer dev-ops-token"
 ```
 
-1. Sync Questions. Each Question has an id `<series id>/<period>`, a Turn id `YYYY-Www` and `lock_at`, a UTC instant on a whole minute that ends in `Z`. The Worker stores `lock_at` as `YYYY-MM-DDTHH:MM:SS.sssZ`, whichever of the three `Z` forms arrives:
+1. Sync Questions. Each Question has an id `<series id>/<period>`, a Turn id `YYYY-Www` and `lock_at`, a UTC instant on a whole minute that ends in `Z`. Each of the two id segments uses only letters, digits, `.`, `_` and `-`, and neither may be `.` or `..`, because a URL path drops those segments and no Forecast route could reach the Question. The Worker stores `lock_at` as `YYYY-MM-DDTHH:MM:SS.sssZ`, whichever of the three `Z` forms arrives:
 
 	```sh
 	curl -s -X PUT -H "$ops" -H 'Content-Type: application/json' \

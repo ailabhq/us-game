@@ -96,6 +96,10 @@ describe("PUT /api/ops/questions", () => {
     const bad = [
       { ...good, id: "EIA-MA" },
       { ...good, id: "EIA MA/2026-12-07" },
+      { ...good, id: "./2026-12-07" },
+      { ...good, id: "../2026-12-07" },
+      { ...good, id: "EIA-MA/." },
+      { ...good, id: "EIA-MA/.." },
       { ...good, turn: "2026-50" },
       { ...good, lock_at: "2026-12-07T00:00:00-05:00" },
       { ...good, lock_at: "2026-12-07T05:00:30Z" },
@@ -109,6 +113,11 @@ describe("PUT /api/ops/questions", () => {
     expect((await syncQuestions([good, good])).status).toBe(422);
     expect((await syncQuestions("EIA-MA")).status).toBe(422);
     expect(await storedQuestion(good.id)).toBeNull();
+  });
+
+  it("accepts dots inside a Question id segment", async () => {
+    const question = { id: "EIA.MA/2026.12", turn: "2026-W50", lock_at: "2026-12-07T05:00:00.000Z" };
+    expect(await (await syncQuestions([question])).json()).toEqual({ changed: [question.id] });
   });
 });
 
