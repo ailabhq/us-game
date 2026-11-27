@@ -2,6 +2,7 @@
 
 import contextlib
 import hashlib
+import http.client
 import http.server
 import io
 import os
@@ -116,6 +117,16 @@ class SourceCommandTest(unittest.TestCase):
         self.assertNotEqual(code, 0)
         self.assertIn("FAKE-C", err)
         self.assertEqual(self.files(), {})
+
+    def test_a_truncated_response_fails_and_writes_nothing(self):
+        def truncated(now, get):
+            raise http.client.IncompleteRead(b"FAKE-A,2026", 40)
+
+        with mock.patch.dict(sources.SOURCES, {"fake": SimpleNamespace(**vars(FAKE) | {"fetch_latest": truncated})}):
+            code, _, err = self.collect()
+        self.assertNotEqual(code, 0)
+        self.assertIn("IncompleteRead", err)
+        self.assertFalse(self.ledger.exists())
 
     def test_offline_without_a_saved_page_fails_and_names_the_page(self):
         code, _, err = self.collect()

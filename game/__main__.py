@@ -29,6 +29,7 @@ import math
 import sys
 from collections.abc import Iterable
 from datetime import UTC, datetime
+from http.client import HTTPException
 from pathlib import Path
 from types import ModuleType
 
@@ -218,7 +219,7 @@ def _collect(args, step: str) -> int:
     try:
         prints = getattr(mod, step)(args.now, _getter(args))
         changed, new, candidates = _record_all(args.ledger, mod.SERIES, prints)
-    except (OSError, ValueError) as exc:
+    except (OSError, HTTPException, ValueError) as exc:
         sys.exit(f"{args.source} {args.command}: {exc}")
     for path, led in changed:
         led.save(path)
@@ -241,7 +242,7 @@ def cmd_schedule(args) -> int:
     mod = _source(args.source)
     try:
         releases = mod.schedule(args.now, _getter(args))
-    except (OSError, ValueError) as exc:
+    except (OSError, HTTPException, ValueError) as exc:
         sys.exit(f"{args.source} schedule: {exc}")
     upcoming = sorted((r for r in releases if r.at >= args.now), key=lambda r: r.at)[:UPCOMING]
     now = ledger.instant_text(args.now)
@@ -252,7 +253,6 @@ def cmd_schedule(args) -> int:
     for r in upcoming:
         print(f"{r.id}: {r.at.astimezone(ET):%a %d %b %Y %H:%M} ET ({ledger.instant_text(r.at)})")
     return 0
-
 
 
 def main(argv: list[str] | None = None) -> int:

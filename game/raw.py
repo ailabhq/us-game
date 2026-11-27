@@ -18,6 +18,7 @@ import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import cached_property
 from pathlib import Path
 
 from .ledger import instant_text
@@ -35,7 +36,7 @@ class Raw:
     body: bytes
     fetched_at: datetime
 
-    @property
+    @cached_property
     def evidence(self) -> Evidence:
         return Evidence(self.url, hashlib.sha256(self.body).hexdigest(), self.fetched_at)
 
