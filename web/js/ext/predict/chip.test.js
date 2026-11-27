@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chipText, countdown, createChip, nextTick } from "./chip.js";
+import { chipShort, chipText, countdown, createChip, nextTick } from "./chip.js";
 
 const LOCK = Date.parse("2026-11-30T05:00:00.000Z");
 const D = 86_400_000;
@@ -43,7 +43,7 @@ function harness(start) {
   let nextId = 1;
   const draws = [];
   const chip = createChip({
-    render: (text, state) => draws.push({ text, state }),
+    render: (text, state, short) => draws.push({ text, state, short }),
     now: () => t,
     timers: {
       set: (fn, ms) => (timers.set(nextId, { fn, at: t + ms }), nextId++),
@@ -90,4 +90,18 @@ test("an unchanged count paints nothing", () => {
   const n = h.draws.length;
   h.chip.setCount(3);
   assert.equal(h.draws.length, n);
+});
+
+test("the short text carries the countdown and the count, and the full text is the chip's accessible name", () => {
+  const base = { turn: "2026-W49", lockAt: LOCK, total: 10 };
+  assert.equal(chipShort({ ...base, now: LOCK - (2 * D + 4 * H), count: 7 }), "2d 4h · 7/10");
+  assert.equal(chipShort({ ...base, now: LOCK - 90 * M, count: 0 }), "1h 30m · 0/10");
+  assert.equal(chipShort({ ...base, now: LOCK, count: 7 }), "locked");
+
+  const h = harness(LOCK - 2 * D);
+  h.chip.set({ turn: "2026-W49", lockAt: LOCK, count: 3, total: 10 });
+  assert.equal(h.chip.short, "2d 0h · 3/10");
+  const drew = h.draws.at(-1);
+  assert.deepEqual(drew, { text: "Turn 2026-W49 · locks in 2d 0h · 3/10", state: "open", short: "2d 0h · 3/10" });
+  assert.ok(drew.text.includes("locks in 2d 0h") && drew.text.endsWith("3/10"), "countdown and count are in the name");
 });

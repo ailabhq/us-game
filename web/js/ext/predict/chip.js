@@ -24,6 +24,11 @@ export function chipText({ turn, lockAt, now, count, total }) {
   return `Turn ${turn} · locks in ${countdown(lockAt - now)} · ${count}/${total}`;
 }
 
+/** The chip on a bar too narrow for the whole text: the countdown and the count, or just "locked". */
+export function chipShort({ lockAt, now, count, total }) {
+  return now >= lockAt ? "locked" : `${countdown(lockAt - now)} · ${count}/${total}`;
+}
+
 /** Milliseconds until the text next changes: on the hour above a day, the minute above an hour, then the second. */
 export function nextTick(remaining) {
   const unit = remaining >= DAY ? HOUR : remaining >= HOUR ? MIN : 1000;
@@ -37,7 +42,7 @@ export function nextTick(remaining) {
 export function createChip({ render, now = Date.now, timers = { set: (...a) => setTimeout(...a), clear: (id) => clearTimeout(id) } }) {
   let turn = null;
   let timer = 0;
-  const chip = { state: "hidden", text: "" };
+  const chip = { state: "hidden", text: "", short: "" };
 
   function paint() {
     timers.clear(timer);
@@ -45,13 +50,15 @@ export function createChip({ render, now = Date.now, timers = { set: (...a) => s
     const t = now();
     chip.state = t >= turn.lockAt ? "locked" : "open";
     chip.text = chipText({ ...turn, now: t });
-    render(chip.text, chip.state);
+    chip.short = chipShort({ ...turn, now: t });
+    render(chip.text, chip.state, chip.short);
     if (chip.state === "open") timer = timers.set(paint, nextTick(turn.lockAt - t));
   }
 
   return {
     get state() { return chip.state; },
     get text() { return chip.text; },
+    get short() { return chip.short; },
     /** Show a Turn: {turn, lockAt, count, total}. */
     set(next) {
       turn = next;

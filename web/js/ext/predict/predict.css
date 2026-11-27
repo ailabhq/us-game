@@ -1,10 +1,15 @@
 /* Prediction game (web/js/ext/predict): the Turn chip and the Turn sheet. The extension links this file itself. */
 
 /* ---------- the Turn chip: it carries its own text, so the core rule that hides extension labels does not apply ---------- */
+/* The whole text is about 250px wide. A bar that cannot spare it shows the short text instead (the countdown and the
+   count), which is about 120px. The button's accessible name stays the whole text either way. */
 #pr-chip { font-variant-numeric: tabular-nums; white-space: nowrap; }
 #pr-chip .lbl { display: inline !important; }
-/* The chip is about 250px wide, which the bar has to find: the search box gives up some of its width first. */
-@media (min-width: 701px) and (max-width: 1450px) { body.tb-ext .search { flex-basis: 140px; min-width: 100px; } }
+#pr-chip .pr-short { display: none; }
+@media (max-width: 1500px) {
+  #pr-chip .lbl { display: none !important; }
+  #pr-chip .pr-short { display: inline !important; }
+}
 
 /* ---------- the sheet ---------- */
 .app-dock.pr-dock { padding: 0; scrollbar-width: thin; scrollbar-color: rgba(201,164,92,.45) transparent; }

@@ -53,12 +53,14 @@ export function createTurnRuntime(app, pending) {
   const api = createApi();
   const coach = createCoach({ storage });
   let button = null;
+  let short = null;
   let recheck = 0;
 
   const chip = createChip({
-    render(text, state) {
+    render(text, state, shortText) {
       if (button) {
         button.querySelector(".lbl").textContent = text;
+        short.textContent = shortText;
         button.setAttribute("data-state", state);
       }
       turn?.sheet.tick();
@@ -88,6 +90,11 @@ export function createTurnRuntime(app, pending) {
       },
     });
     if (!button) return;
+    short = document.createElement("span");
+    short.className = "pr-short";
+    short.style.display = "none"; // predict.css shows it, with !important, on a bar too narrow for the whole text
+    short.setAttribute("aria-hidden", "true");
+    button.appendChild(short);
     button.setAttribute("aria-pressed", "false");
   }
 
