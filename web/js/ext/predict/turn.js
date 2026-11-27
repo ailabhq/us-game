@@ -61,6 +61,7 @@ export function createTurnRuntime(app, pending) {
       if (button) {
         button.querySelector(".lbl").textContent = text;
         short.textContent = shortText;
+        button.setAttribute("aria-label", text);
         button.setAttribute("data-state", state);
       }
       turn?.sheet.tick();
@@ -119,6 +120,7 @@ export function createTurnRuntime(app, pending) {
     const place = createPlace(app, model.questions);
     const sheet = createSheet({
       app, model, drafts, place, coach, api, scenarios: data.hasScenarios, now: () => Date.now(),
+      returnFocus: () => button?.focus(),
       onScreen() {
         paintPressed();
         app.hash.soon();

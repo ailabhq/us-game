@@ -47,6 +47,13 @@ export function yDomain(q) {
   return { lo, hi, ticks, tickDecimals };
 }
 
+/** The range a slider handle reports: the axis, widened to hold a Draft that lies off it. */
+export function sliderBounds(dom, draft) {
+  if (!draft) return { min: dom.lo, max: dom.hi };
+  const { low, high } = { low: draft.low ?? draft.median, high: draft.high ?? draft.median };
+  return { min: Math.min(dom.lo, low), max: Math.max(dom.hi, high) };
+}
+
 /** Where things sit in the SVG's own units. */
 export function layout(q, dom = yDomain(q)) {
   const { w, h, left, right, top, bottom, slotSteps } = GEO;
@@ -174,12 +181,12 @@ export function createChart({ host, q, draft, onDraft }) {
   for (const name of ["low", "high"]) {
     handles[name] = el("rect", {
       x: L.slot.cx - 9, width: 18, height: 7, rx: 2, class: `pr-handle pr-handle-${name}`, "data-pr": `${name}-handle`, "data-handle": name,
-      role: "slider", tabindex: 0, "aria-label": `${name === "low" ? "Low" : "High"} of the range`,
+      role: "slider", tabindex: 0, "aria-orientation": "vertical", "aria-label": `${name === "low" ? "Low" : "High"} of the range`,
     }, svg);
   }
   handles.median = el("circle", {
     cx: L.slot.cx, r: 6, class: "pr-handle pr-handle-median", "data-pr": "median-handle", "data-handle": "median",
-    role: "slider", tabindex: 0, "aria-label": "Median",
+    role: "slider", tabindex: 0, "aria-orientation": "vertical", "aria-label": "Median",
   }, svg);
   const labels = {};
   for (const name of ["low", "median", "high"]) {
@@ -199,6 +206,11 @@ export function createChart({ host, q, draft, onDraft }) {
     range.style.display = hasLow || hasHigh ? "" : "none";
     if (!set) return;
     const eff = { low: current.low ?? current.median, high: current.high ?? current.median };
+    const { min, max } = sliderBounds(dom, current);
+    for (const h of Object.values(handles)) {
+      h.setAttribute("aria-valuemin", min);
+      h.setAttribute("aria-valuemax", max);
+    }
     const yM = L.yAt(current.median);
     medianLine.setAttribute("y1", yM);
     medianLine.setAttribute("y2", yM);

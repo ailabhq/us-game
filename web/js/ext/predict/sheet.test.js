@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { accountLine, answeredIds, reviewRowHtml, reviewValue, screenFromHash, screenToHash } from "./sheet.js";
+import { accountLine, answeredIds, dotLabel, reviewRowHtml, reviewValue, screenFromHash, screenToHash } from "./sheet.js";
 
 const X = "<img src=x onerror=window.__xss=1>";
 const question = { id: "EIA-BOSTON/2026-11-30", label: "Gasoline", placeName: "Boston", period: "2026-11-30" };
@@ -11,6 +11,13 @@ test("the account line stops saying Drafts are kept once the Lock has passed", (
   assert.equal(accountLine(out, true), "Not signed in");
   assert.equal(accountLine({ player: { name: "Ada" } }, false), "Signed in as Ada");
   assert.equal(accountLine({ player: { name: "Ada" } }, true), "Signed in as Ada");
+});
+
+test("a progress dot's name carries what the visitor holds on the Question", () => {
+  assert.equal(dotLabel(0, "Boston", "draft"), "Question 1, Boston: Draft");
+  assert.equal(dotLabel(2, "Denver", "skip"), "Question 3, Denver: Skipped");
+  assert.equal(dotLabel(3, "Ohio", "saved"), "Question 4, Ohio: Saved");
+  assert.equal(dotLabel(4, "Utah", "none"), "Question 5, Utah: Not answered");
 });
 
 test("a Review row's value is the Draft, else Skip, else the saved Forecast, else Naive", () => {

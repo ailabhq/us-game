@@ -33,6 +33,11 @@ export function accountLine(session, isLocked) {
   return isLocked ? "Not signed in" : "Not signed in · drafts kept on this device";
 }
 
+const STATE_WORDS = { draft: "Draft", skip: "Skipped", saved: "Saved", none: "Not answered" };
+
+/** A progress dot's accessible name: the Question and what the visitor holds on it. */
+export const dotLabel = (i, placeName, state) => `Question ${i + 1}, ${placeName}: ${STATE_WORDS[state]}`;
+
 /** The value text of a Review row, plain: the Draft, else Skip, else the saved Forecast, else the Naive fallback. */
 export function reviewValue({ draft, skipped, saved, decimals }) {
   if (draft) return rangeText(draft, decimals);
@@ -56,7 +61,7 @@ export function screenFromHash(v, total) {
   return Number.isInteger(n) && n >= 1 && n <= total ? { kind: "q", i: n - 1 } : null;
 }
 
-export function createSheet({ app, model, drafts, place, coach, api, scenarios, now = Date.now, onScreen }) {
+export function createSheet({ app, model, drafts, place, coach, api, scenarios, now = Date.now, onScreen, returnFocus }) {
   const total = model.questions.length;
   const st = { screen: { kind: "q", i: 0 }, session: NO_SESSION, saved: new Map(), open: false, rulesFrom: null };
   let root = null;
@@ -102,6 +107,7 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
     root.querySelectorAll('[data-pr="dot"]').forEach((dot) => {
       const i = Number(dot.dataset.i);
       dot.dataset.state = draftState(q(i).id);
+      dot.setAttribute("aria-label", dotLabel(i, q(i).placeName, dot.dataset.state));
       if (st.screen.kind === "q" && st.screen.i === i) dot.setAttribute("aria-current", "step");
       else dot.removeAttribute("aria-current");
     });
@@ -260,7 +266,7 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
     if (!t) return;
     const s = st.screen;
     switch (t.dataset.pr) {
-      case "close": return close();
+      case "close": close(); return returnFocus?.();
       case "rules-open": return go({ kind: "rules" }, { focus: true });
       case "strip-rules": e.preventDefault(); return go({ kind: "rules" }, { focus: true });
       case "dot": return go({ kind: "q", i: Number(t.dataset.i) }, { focus: true });

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chartHistory, gestureEnd, gestureMove, gestureStart, layout, yDomain } from "./chart.js";
+import { chartHistory, gestureEnd, gestureMove, gestureStart, layout, sliderBounds, yDomain } from "./chart.js";
 import { normalizeTurn } from "./data.js";
 
 function packet(extra = {}) {
@@ -101,4 +101,11 @@ test("pulling the median dot away before a range exists opens the range around t
   assert.equal(g.mode, "open");
   assert.deepEqual(gestureMove(g, draft, 3.2, D), { median: 3.1, low: 3.0, high: 3.2 });
   assert.deepEqual(gestureEnd(g, draft, false), draft, "pressing the dot without moving changes nothing");
+});
+
+test("slider handles report the axis, widened for a Draft that lies off it", () => {
+  const dom = { lo: 3, hi: 4 };
+  assert.deepEqual(sliderBounds(dom, null), { min: 3, max: 4 });
+  assert.deepEqual(sliderBounds(dom, { median: 3.5, low: null, high: null }), { min: 3, max: 4 });
+  assert.deepEqual(sliderBounds(dom, { median: 3.5, low: 2.5, high: 4.5 }), { min: 2.5, max: 4.5 });
 });
