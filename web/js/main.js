@@ -502,11 +502,13 @@ async function main() {
     minimapQueued = true;
     requestAnimationFrame(() => { minimapQueued = false; minimap.rebuild(); });
   };
+  let pendingLens = null;
 
   function setLens(lens) {
     const changed = lens !== state.lens;
     state.lens = lens;
     state.band = null;
+    pendingLens = null;
     applyLens(w, lens, null);
     dock.render(lens, null);
     rebuildMinimap();
@@ -615,7 +617,7 @@ async function main() {
           state: stateHashRef && stateHashRef.idx === state.selectedState ? stateHashRef.raw : w.raw.states[state.selectedState]?.fips,
         } : {};
       return {
-        lens: state.lens?.id || null,
+        lens: state.lens?.id || pendingLens || null,
         ...sel,
         // at = [x km, y km, log2(scale / home-fit scale)]; during a flight, where it will land.
         at: userMoved ? (cam.flight ? [cam.flight.x1, cam.flight.y1, Math.log2(cam.flight.s1 / fitScale())]
@@ -626,6 +628,7 @@ async function main() {
       const lens = p.lens ? lensById.get(p.lens) || null : null;
       if (lens !== state.lens || state.band) setLens(lens);
       if (lens) dock.remember(lens.id);
+      pendingLens = p.lens && !lens ? p.lens : null;
       const city = p.city ? cities.find((c) => c.id === p.city) : null;
       const sIdx = p.state ? stateFromHash(p.state) : -1;
       stateHashRef = sIdx >= 0 ? { idx: sIdx, raw: p.state } : null;
@@ -1166,6 +1169,32 @@ async function main() {
     requestDraw();
     return true;
   }
+  function registerLens(lens, { group } = {}) {
+    if (!lens?.id || !Array.isArray(lens.ramp) || !Array.isArray(lens.domain) || lens.values?.length !== w.grid.size) {
+      throw new Error("registerLens({id, name, values, ramp, domain, ...}, {group: {id, name}})");
+    }
+    if (group) lens.group = group.id;
+    if (lens.group != null && !lensFile.groups.some((g) => g.id === lens.group)) {
+      lensFile.groups.push(group ?? { id: lens.group, name: lens.group });
+    }
+    const k = lensFile.lenses.findIndex((l) => l.id === lens.id);
+    if (k >= 0) lensFile.lenses[k] = lens;
+    else lensFile.lenses.push(lens);
+    lensById.set(lens.id, lens);
+    dock.addLens(lens);
+    if (pendingLens === lens.id) {
+      setLens(lens);
+      dock.remember(lens.id);
+    } else if (state.lens?.id === lens.id) {
+      state.lens = lens;
+      applyLens(w, lens, state.band);
+      dock.render(lens, state.band);
+      cache.key = null;
+      rebuildMinimap();
+      describeCanvas();
+      requestDraw();
+    }
+  }
   Object.assign(app, {
     // data. Optional files arrive via loadData(name) (and the "data" event); see docs/DATA_CONTRACTS.md.
     data: { world, cities, states, nation, lenses: lensFile, resources, sources: sources || [], counties: null },
@@ -1220,6 +1249,7 @@ async function main() {
       // A mode's own lens (an advisor colouring the map) shows on the lens button but does not take a quick slot.
       if (lens && !modes.mode) dock.remember(lens.id);
     },
+    registerLens,
     setBand,
     flyTo(x, y, scale = cam.scale, ms = 750) { flyToVisible(x, y, scale, ms); },
     fitBounds,

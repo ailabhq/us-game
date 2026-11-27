@@ -88,6 +88,7 @@ export function initLensDock(opts) {
   recent = recent.slice(0, 3);
   let restoreFocus = null;
   const histCache = new Map();
+  const registered = new Set();
 
   // ---- quick row + picker -------------------------------------------------------------------------------------
   // CSS gradient stops: a smooth ramp, or hard-edged blocks for a categorical lens.
@@ -202,7 +203,7 @@ export function initLensDock(opts) {
   function sourceLine(lens) {
     const src = sources.find((s) => s.id === lens.source);
     const name = src ? src.publisher && src.title.length > 44 ? src.publisher : src.title : lens.source;
-    const vintage = src?.vintage || lensFile?.vintage || "";
+    const vintage = src?.vintage || (registered.has(lens.id) ? lens.vintage : lensFile?.vintage) || "";
     return [name, vintage].filter(Boolean).map(esc).join(" · ");
   }
 
@@ -305,7 +306,7 @@ export function initLensDock(opts) {
       </div>
       <div class="ticks">${ticks}</div>
       ${l.unit ? `<div class="lg-unit">${esc(l.unit)}</div>` : ""}
-      <div class="lg-meta">${hib}<span class="src">${l.unit ? esc(l.unit) + " · " : ""}${sourceLine(l)}</span></div>
+      <div class="lg-meta">${hib}<span class="src">${[l.unit && esc(l.unit), sourceLine(l)].filter(Boolean).join(" · ")}</span></div>
       <div class="lg-hint" aria-live="polite">Hover or drag the scale to show only that range</div>`;
     legend.querySelector(".lg-close").onclick = () => opts.onPick(null);
     legend.classList.toggle("expanded", legendExpanded);
@@ -458,6 +459,14 @@ export function initLensDock(opts) {
       recent = [id, ...recent].slice(0, 3);
       saveRecent(recent);
       renderQuick();
+    },
+    addLens(lens) {
+      byId.set(lens.id, lens);
+      registered.add(lens.id);
+      histCache.delete(lens.id);
+      histCache.delete(`cat:${lens.id}`);
+      renderQuick();
+      if (!picker.hidden) renderPicker();
     },
     openPicker,
     closePicker,
