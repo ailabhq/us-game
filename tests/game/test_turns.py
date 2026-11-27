@@ -22,6 +22,7 @@ from game.ledger import LEDGER_DIR, Ledger, path_for
 from game.model import Adjustment, Cadence, Place, Print, Release, Series, Week
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "game" / "turns"
+RAW_DIR = FIXTURES.parent / "raw"
 GAS = tuple(f"GAS-{c}" for c in "ABCDEFGHIJKL")
 W49_LOCK = datetime(2026, 11, 30, 5, tzinfo=UTC)
 W50_LOCK = datetime(2026, 12, 7, 5, tzinfo=UTC)
@@ -89,7 +90,7 @@ class TurnCase(unittest.TestCase):
         led.save(path)
 
     def inputs(self):
-        return turns.Inputs(self.data, self.ledger, self.sources, lambda source: None)
+        return turns.Inputs(self.data, self.ledger, self.sources, lambda source: lambda url: None)
 
     def open(self, turn, now):
         return turns.open(turn, now, self.inputs())[0]
@@ -149,12 +150,12 @@ class OpenTest(TurnCase):
         laus = [Release("bls-state", at, period, ("LAUS-OH",))]
         ces = [Release("bls-state", at, period, ("CES-OH", "CES-CLE")), Release("bls-metro", at + timedelta(days=7), period, ("LAUS-CLE",))]
         moved = {"bls-metro": turns.Postponement("bls-metro", at + timedelta(days=14), at)}
-        self.assertEqual(turns.calendar(lambda t: [laus, ces], at, moved), [
+        self.assertEqual(turns.calendar(lambda t: [laus, ces], at, moved, {}), [
             Release("bls-state", at, period, ("CES-CLE", "CES-OH", "LAUS-OH")),
             Release("bls-metro", at + timedelta(days=14), period, ("LAUS-CLE",)),
         ])
         with self.assertRaisesRegex(ValueError, "bls-state is listed at two times"):
-            turns.calendar(lambda t: [laus, [Release("bls-state", at + timedelta(hours=1), period, ("CES-OH",))]], at, {})
+            turns.calendar(lambda t: [laus, [Release("bls-state", at + timedelta(hours=1), period, ("CES-OH",))]], at, {}, {})
 
     def test_the_registry_decides_discontinued_even_when_the_ledger_header_lags(self):
         header = json.loads(path_for(self.ledger, "GAS-D").read_text())["series"]
@@ -350,7 +351,7 @@ class PostponementTest(TurnCase):
 
     def test_an_unknown_release_id_is_refused_and_nothing_is_written(self):
         self.postpone("gas-2027-01-20", "2027-01-21T15:00:00.000Z", "2026-11-20T17:00:00.000Z")
-        with self.assertRaisesRegex(turns.Refused, "no source schedules Release gas-2027-01-20"):
+        with self.assertRaisesRegex(turns.Refused, "no written packet lists Release gas-2027-01-20"):
             self.open("2026-W50", W49_LOCK)
         self.assertFalse((self.data / "turns").exists())
         self.assertFalse((self.data / "current.json").exists())
@@ -470,7 +471,8 @@ class CommandTest(unittest.TestCase):
         (self.data / "postponements.json").write_text(
             '[{"release": "eia-2026-12-8", "at": "2026-12-16T15:00:00.000Z", "announced_at": "2026-12-03T17:00:00.000Z"}]')
         files = {f: f.read_bytes() for f in self.data.rglob("*") if f.is_file()}
-        unknown = "postponements.json: no source schedules Release eia-2026-12-8 as of its announcement at 2026-12-03T17:00:00.000Z"
+        unknown = ("postponements.json: no written packet lists Release eia-2026-12-8, and no source schedules it "
+                   "as of now or as of its announcement at 2026-12-03T17:00:00.000Z")
         for command, now, turn in (("open", "2026-11-30T05:00Z", "2026-W50"), ("refresh", "2026-12-03T18:00Z", "2026-W50"),
                                    ("baselines", "2026-12-07T05:00Z", "2026-W50"), ("open", "2026-12-07T05:00Z", "2026-W51")):
             code, _, _ = self.run_cli(command, "--now", now, "--offline")
@@ -481,9 +483,58 @@ class CommandTest(unittest.TestCase):
         (self.data / "postponements.json").write_text(
             '[{"release": "eia-2027-01-19", "at": "2027-01-13T15:00:00.000Z", "announced_at": "2026-11-20T17:00:00.000Z"}]')
         code, _, _ = self.run_cli("open", "--now", "2026-11-30T05:00Z", "--offline")
-        self.assertEqual(code, "turn open 2026-W50: postponements.json: no source schedules Release eia-2027-01-19 "
-                               "as of its announcement at 2026-11-20T17:00:00.000Z")
+        self.assertEqual(code, "turn open 2026-W50: postponements.json: no written packet lists Release eia-2027-01-19, "
+                               "and no source schedules it as of now or as of its announcement at 2026-11-20T17:00:00.000Z")
         self.assertEqual([f.name for f in self.data.rglob("*") if f.is_file()], ["postponements.json"])
+
+    def schedule_listing(self, week, day):
+        """The saved EIA schedule page with a holiday row that moves `week`'s release to `day`."""
+        raw = self.data.parent / f"{self.data.name}-raw"
+        self.addCleanup(shutil.rmtree, raw, True)
+        (raw / "eia").mkdir(parents=True)
+        page = "www.eia.gov_petroleum_gasdiesel_schedule.php"
+        shutil.copy(RAW_DIR / "eia" / f"{page}.meta.json", raw / "eia")
+        row = f'<tr class="holiday"><th scope="row">{week}</th><td>{day}</td><td>Wednesday</td><td>Delayed</td></tr>'
+        text = (RAW_DIR / "eia" / page).read_text(encoding="utf-8")
+        (raw / "eia" / page).write_text(text.replace("<tbody>", "<tbody>" + row, 1), encoding="utf-8")
+        return str(raw)
+
+    def settle_w50_with_the_schedule_moved_to(self, day):
+        self.run_cli("open", "--now", "2026-11-30T05:00Z", "--offline")
+        shutil.copy(FIXTURES / "postponements.json", self.data)
+        raw = self.schedule_listing("December 7, 2026", day)
+        for command, now in (("refresh", "2026-12-04T12:00Z"), ("baselines", "2026-12-07T05:00Z"),
+                             ("open", "2026-12-07T05:00Z"), ("baselines", "2026-12-14T05:00Z")):
+            code, _, _ = self.run_cli(command, "--now", now, "--offline", "--raw", raw)
+            self.assertEqual(code, 0, (command, code))
+        turn = self.data / "turns"
+        w50 = json.loads((turn / "2026-W50" / "baselines.json").read_text())["questions"]
+        w51 = json.loads((turn / "2026-W51" / "packet.json").read_text())
+        settled = json.loads((turn / "2026-W51" / "baselines.json").read_text())["questions"]
+        self.assertEqual(w50, [])
+        self.assertEqual([r["id"] for r in w51["releases"]], ["eia-2026-12-15"])
+        carried = [q for q in w51["questions"] if "carried_from" in q]
+        self.assertEqual({q["release"]["id"] for q in carried}, {"eia-2026-12-08"})
+        self.assertEqual({q["period"] for q in carried}, {"2026-12-07"})
+        self.assertEqual(len(settled), 20)
+        return carried
+
+    def test_a_delay_the_schedule_lists_under_its_new_id_settles_once(self):
+        carried = self.settle_w50_with_the_schedule_moved_to("December 16, 2026")
+        self.assertEqual({q["release"]["at"] for q in carried}, {"2026-12-16T15:00:00.000Z"})
+
+    def test_postponements_json_wins_over_a_different_date_on_the_schedule(self):
+        carried = self.settle_w50_with_the_schedule_moved_to("December 9, 2026")
+        self.assertEqual({q["release"]["at"] for q in carried}, {"2026-12-16T15:00:00.000Z"})
+
+    def test_a_delay_the_schedule_shows_but_postponements_json_lacks_stops_the_next_open(self):
+        self.run_cli("open", "--now", "2026-11-30T05:00Z", "--offline")
+        raw = self.schedule_listing("December 7, 2026", "December 16, 2026")
+        code, _, _ = self.run_cli("open", "--now", "2026-12-07T05:00Z", "--offline", "--raw", raw)
+        self.assertEqual(code, "turn open 2026-W51: Release eia-2026-12-16 publishes period 2026-12-07, which a "
+                               "written packet holds as Release eia-2026-12-08; record the delay of eia-2026-12-08 "
+                               "in postponements.json")
+        self.assertFalse((self.data / "turns" / "2026-W51").exists())
 
 
 if __name__ == "__main__":

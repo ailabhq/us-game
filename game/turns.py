@@ -45,6 +45,9 @@ class Postponement:
     announced_at: datetime
 
 
+Question = tuple[str, str]
+
+
 @dataclass(frozen=True)
 class Inputs:
     """`get(source)` is the page getter for that source's schedule."""
@@ -59,8 +62,10 @@ class Inputs:
         return {s.id: s for mod in self.sources.values() for s in mod.SERIES}
 
     def scheduled(self) -> Callable[[datetime], list[list[Release]]]:
-        """Every source's schedule as of t, read once per t."""
-        return cache(lambda t: [mod.schedule(t, self.get(name)) for name, mod in self.sources.items()])
+        """Every source's schedule as of t. Each source's getter is made once and reads each page
+        once, so a command makes one request per page."""
+        gets = {name: cache(self.get(name)) for name in self.sources}
+        return cache(lambda t: [mod.schedule(t, gets[name]) for name, mod in self.sources.items()])
 
 
 def next_turn(turn: str) -> str:
@@ -86,22 +91,35 @@ def instant(t: datetime) -> str:
 
 def calendar(
     scheduled: Callable[[datetime], Iterable[Iterable[Release]]], now: datetime, postponed: Mapping[str, Postponement],
+    written: Mapping[str, frozenset[Question]],
 ) -> list[Release]:
     """Every source's Releases as one calendar, from `scheduled(t)`, each source's schedule as of t.
-    A postponed Release moves to its new time even when the schedule as of `now` no longer lists
-    it, because the schedule as of its announcement does."""
+
+    A postponed Release is the Questions it answers, its (Series, period) pairs, because a source
+    renames a delayed Release after its new date. It keeps the id postponements.json gives it and
+    sits at that file's `at`, over whatever date the schedule shows, and a Release the schedule
+    lists for any of its pairs gives way to it. The schedule as of `now`, then a written packet
+    (`written`, by id), then the schedule as of the announcement tell which pairs the id names."""
     merged = _merge(scheduled(now))
     for p in postponed.values():
-        if p.release not in merged:
-            found = _merge(scheduled(p.announced_at)).get(p.release)
-            if found is None:
-                raise Refused(f"postponements.json: no source schedules Release {p.release} "
-                              f"as of its announcement at {instant(p.announced_at)}")
-            merged[p.release] = found
-    return sorted(
-        (replace(r, at=postponed[r.id].at) if r.id in postponed else r for r in merged.values()),
-        key=lambda r: (r.at, r.id),
-    )
+        found = merged.get(p.release)
+        mine = _questions(found) if found else written.get(p.release)
+        if found is None and (then := _merge(scheduled(p.announced_at)).get(p.release)):
+            found, mine = then, mine or _questions(then)
+        if mine is None:
+            raise Refused(f"postponements.json: no written packet lists Release {p.release}, and no source schedules "
+                          f"it as of now or as of its announcement at {instant(p.announced_at)}")
+        for rid, r in list(merged.items()):
+            if rid != p.release and _questions(r) & mine:
+                del merged[rid]
+                found = found or r
+        if found is not None:
+            merged[p.release] = replace(found, id=p.release, at=p.at)
+    return sorted(merged.values(), key=lambda r: (r.at, r.id))
+
+
+def _questions(r: Release) -> frozenset[Question]:
+    return frozenset((sid, str(r.period)) for sid in r.series)
 
 
 def _merge(schedules: Iterable[Iterable[Release]]) -> dict[str, Release]:
@@ -125,11 +143,12 @@ def open(turn: str, now: datetime, inputs: Inputs) -> tuple[dict, bool]:
     already open keeps its packet. Returns the packet and whether this call drew it."""
     path = inputs.data / "turns" / turn / "packet.json"
     scheduled = inputs.scheduled()
-    postponed = _checked_postponements(inputs.data, scheduled, now)
+    postponed = _checked_postponements(inputs, scheduled, now)
     drawn = not path.exists()
     if drawn:
-        releases = calendar(scheduled, now, postponed)
-        packet = _draw_packet(turn, now, releases, inputs, _featured(inputs.data, turn), postponed)
+        written = _written(inputs.data)
+        releases = calendar(scheduled, now, postponed, written)
+        packet = _draw_packet(turn, now, releases, inputs, _featured(inputs.data, turn), postponed, written)
         _write(path, packet)
     else:
         packet = _read(path)
@@ -140,7 +159,7 @@ def open(turn: str, now: datetime, inputs: Inputs) -> tuple[dict, bool]:
 
 def _draw_packet(
     turn: str, now: datetime, releases: list[Release], inputs: Inputs, featured: list[str],
-    postponed: Mapping[str, Postponement],
+    postponed: Mapping[str, Postponement], written: Mapping[str, frozenset[Question]],
 ) -> dict:
     series = inputs.series
     ledgers = _Ledgers(inputs.ledger)
@@ -150,6 +169,11 @@ def _draw_packet(
     for r in releases:
         if turn_id(r.at) != turn or r.id in held:
             continue
+        if r.id not in postponed and (
+            before := next((rid for rid, k in written.items() if rid != r.id and k & _questions(r)), None)
+        ):
+            raise Refused(f"Release {r.id} publishes period {r.period}, which a written packet holds as Release "
+                          f"{before}; record the delay of {before} in postponements.json")
         eligible = []
         for sid in r.series:
             try:
@@ -185,7 +209,8 @@ def _draw_packet(
         "seed": slate.seed,
         "featured": [{"series": s.featured, "replaces": s.replaces} for s in slate.swaps],
         "releases": [
-            {**_release_json(p.release), "period": str(p.release.period), "questions": n,
+            {**_release_json(p.release), "period": str(p.release.period),
+             "series": sorted(p.release.series), "questions": n,
              "eligible": sorted(s.id for s in p.eligible)}
             for p, n in zip(slate.pools, slate.quotas)
         ],
@@ -200,7 +225,7 @@ def refresh(turn: str, now: datetime, inputs: Inputs) -> bool:
     if now >= lock_at(turn):
         raise Refused(f"{turn} locked at {instant(lock_at(turn))}; its packet no longer changes")
     path, packet = _packet(inputs.data, turn)
-    postponed = _checked_postponements(inputs.data, inputs.scheduled(), now)
+    postponed = _checked_postponements(inputs, inputs.scheduled(), now)
     series, ledgers = inputs.series, _Ledgers(inputs.ledger)
     questions = []
     for q in packet["questions"]:
@@ -228,7 +253,7 @@ def baselines(turn: str, inputs: Inputs) -> dict:
     this Turn, rebuilt from the ledger as of lock_at."""
     _, packet = _packet(inputs.data, turn)
     locked = lock_at(turn)
-    postponed = _checked_postponements(inputs.data, inputs.scheduled(), locked)
+    postponed = _checked_postponements(inputs, inputs.scheduled(), locked)
     series, ledgers = inputs.series, _Ledgers(inputs.ledger)
     out = []
     for q in packet["questions"]:
@@ -268,14 +293,24 @@ def _void(q: dict, s: Series) -> dict:
 
 
 def _checked_postponements(
-    data: Path, scheduled: Callable[[datetime], list[list[Release]]], now: datetime,
+    inputs: Inputs, scheduled: Callable[[datetime], list[list[Release]]], now: datetime,
 ) -> dict[str, Postponement]:
     """The postponements announced at or before `now`. Every entry in the file, announced yet or
-    not, must name a Release that a source schedules, so a typo stops every `turn` command."""
-    every = _postponements(data)
+    not, must name a Release that a written packet lists or a source schedules, so a typo stops
+    every `turn` command."""
+    every = _postponements(inputs.data)
     if every:
-        calendar(scheduled, now, every)
+        calendar(scheduled, now, every, _written(inputs.data))
     return {rid: p for rid, p in every.items() if p.announced_at <= now}
+
+
+def _written(data: Path) -> dict[str, frozenset[Question]]:
+    """Each Release a written packet lists, by id, with its (Series, period) pairs."""
+    return {
+        r["id"]: frozenset((sid, r["period"]) for sid in r["series"])
+        for path in sorted((data / "turns").glob("*/packet.json"))
+        for r in _read(path)["releases"]
+    }
 
 
 def _postponements(data: Path) -> dict[str, Postponement]:

@@ -283,7 +283,21 @@ def cmd_schedule(args) -> int:
 def _turn_inputs(args) -> turns.Inputs:
     from . import sources
 
-    return turns.Inputs(args.data, args.ledger, sources.SOURCES, lambda source: _getter(args, source))
+    return turns.Inputs(args.data, args.ledger, sources.SOURCES, lambda source: _turn_getter(args, source))
+
+
+def _turn_getter(args, source: str) -> raw.Get:
+    get = _getter(args, source)
+    if args.offline:
+        return get
+
+    def live(url: str) -> raw.Raw:
+        try:
+            return get(url)
+        except (OSError, HTTPException) as exc:
+            raise OSError(f"GET {url}: {exc}; to read saved pages instead, run with --offline") from exc
+
+    return live
 
 
 TURN_ERRORS = (turns.Refused, OSError, HTTPException, ValueError)
