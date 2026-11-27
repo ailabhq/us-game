@@ -117,9 +117,13 @@ class DueTest(unittest.TestCase):
         self.assertEqual(dol_claims.dol_release(date(2020, 12, 19)), et(2020, 12, 23, 8, 30))
         self.assertEqual(dol_claims.dol_release(date(2025, 1, 4)), et(2025, 1, 8, 8, 30))
 
-    def test_a_week_before_the_csv_was_timely_is_first_seen_when_its_page8_posted(self):
+    def test_a_week_is_first_seen_at_the_release_that_posts_its_page8(self):
         self.assertEqual(dol_claims.first_seen(date(2016, 12, 3)), et(2016, 12, 15, 8, 30))
-        self.assertEqual(dol_claims.first_seen(dol_claims.TIMELY_CSV_FROM), dol_claims.due(dol_claims.TIMELY_CSV_FROM))
+        self.assertEqual(dol_claims.first_seen(date(2026, 7, 4)), et(2026, 7, 16, 8, 30))
+
+    def test_a_cancelled_release_posts_nothing_so_the_next_one_does(self):
+        self.assertEqual(dol_claims.first_seen(date(2025, 11, 1)), et(2025, 11, 20, 8, 30))
+        self.assertEqual(dol_claims.first_seen(date(2025, 11, 8)), et(2025, 11, 20, 8, 30))
 
     def test_the_schedule_page_lists_the_moved_releases(self):
         moved = dol_claims.parse_schedule(get(dol_claims.SCHEDULE_URL).body.decode("latin-1"))
@@ -145,7 +149,7 @@ class BackfillTest(unittest.TestCase):
         self.ledger = Path(tempfile.mkdtemp())
         pages = self.raw / "dol_claims"
         seen = datetime(2026, 11, 27, 17, 0, tzinfo=UTC)
-        listings = {2012: ["070712.html"], 2020: ["032120.html", "032109.html", "032220.html"]}
+        listings = {2012: ["070712.html"], 2020: ["032120.html", "032109.html", "031920.html"]}
         for year in range(dol_claims.FIRST_YEAR, 2021):
             body = "".join(f'<li><a href="{name}"> {name}</a></li>' for name in listings.get(year, []))
             raw.save(pages, raw.Raw(dol_claims.PAGE8_YEAR_URL.format(year=year), body.encode(), seen))

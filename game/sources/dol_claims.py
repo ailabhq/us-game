@@ -32,13 +32,11 @@ KNOWN_MOVES = {
     date(2020, 12, 24): datetime(2020, 12, 23, 8, 30, tzinfo=ET),
     date(2025, 1, 9): datetime(2025, 1, 8, 8, 30, tzinfo=ET),
 }
-TIMELY_CSV_FROM = date(2020, 10, 10)
-"""The first week ar539.csv is known to carry the day after DOL's release.
+CANCELLED = frozenset(date(2025, 10, 2) + timedelta(weeks=k) for k in range(7))
+"""Thursdays with no release: the lapse in appropriations cancelled 2 October to 13 November 2025.
 
-Wayback copies of ar539.csv from 24 Dec 2016 and 18 Feb 2017 end 3 to 4 weeks before their capture
-date, and the copy from 19 Oct 2020 already holds the week ending 10 Oct 2020. No copy in between
-shows when the CSV became timely, so a week before this one is first seen when its own page 8
-posted, with the next week's release, and never at the earlier due time.
+claims_arch.asp lists moved releases but never cancelled ones, so this table and KNOWN_MOVES hold
+what the page leaves out.
 """
 
 
@@ -119,7 +117,16 @@ def due(week: date, moved: dict[date, datetime] | None = None) -> datetime:
 
 
 def first_seen(week: date) -> datetime:
-    return due(week) if week >= TIMELY_CSV_FROM else dol_release(week + timedelta(weeks=1))
+    """The first release that posts the week's page 8, the next release after its own.
+
+    ar539.csv can carry a week on its due day, but it has lagged by up to 4 weeks (2016-17 and
+    July 2026 Wayback copies), and DOL's due-day release shows the advance figure, which differs
+    from the 539 figure. The release that posts page 8 is the first document known to show it.
+    """
+    posting = week + timedelta(weeks=1)
+    while posting + timedelta(days=5) in CANCELLED:
+        posting += timedelta(weeks=1)
+    return dol_release(posting)
 
 
 class _Table(HTMLParser):
@@ -265,7 +272,7 @@ def fetch_latest(now: datetime, get: Get) -> list[Print]:
 
 
 def backfill(now: datetime, get: Get) -> list[Print]:
-    """Every page-8 week from 2003 to now as posted, first seen when its Release was due, or when its page 8 posted before TIMELY_CSV_FROM."""
+    """Every page-8 week from 2003 to now as posted, first seen at the release that posted its page 8."""
     out: list[Print] = []
     for year in range(FIRST_YEAR, now.astimezone(ET).year + 1):
         for week in _posted(get, year):
