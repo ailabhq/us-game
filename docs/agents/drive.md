@@ -122,6 +122,20 @@ A source module exports four names, and the commands call them like this:
 
 A saved page's file name is its URL without the scheme, with each run of characters other than letters, digits, `.`, `_` and `-` replaced by `_`, as `game.raw.file_name(url)` computes. Next to it, `<name>.meta.json` holds the URL and the fetch time. `game.raw.save(dir, raw)` writes both, which is how a test or a fixture adds a page.
 
+### EIA gasoline
+
+Source `eia` holds the weekly retail price of regular gasoline, all formulations, in dollars per gallon with 3 decimals, for 9 states and 10 metros. Each Series is NSA, and its weeks end on Monday, the day EIA surveys prices. The ledger files are `web/data/game/series/EIA-*.json`. A state's id is its postal code, such as `EIA-CA`. A metro's id is its city's name, such as `EIA-NEW-YORK-CITY`.
+
+| Command | What it does |
+|---|---|
+| `python3 -m game fetch eia` | One request to `https://www.eia.gov/dnav/pet/pet_pri_gnd_a_epmr_pte_dpgal_w.htm`, which shows regular gasoline in every area for the last 6 weeks. It records the latest week's 19 prices, first seen at the fetch time. A second run the same day prints `eia: 19 Series, 0 new Prints`. |
+| `python3 -m game backfill eia` | 20 requests, about a minute. It reads the holiday schedule and each Series' dnav history page, and records every week since 2000 or 2003. `first_seen_at` is the agency's release time. Up to the week of 31 March 2025 that is the week's Monday at 17:00 ET. From the week of 7 April 2025 it is the Tuesday at 10:00 ET, or the alternate date the schedule page lists for a holiday. |
+| `python3 -m game schedule eia --now <ISO>` | One request to `https://www.eia.gov/petroleum/gasdiesel/schedule.php`. It lists each week's Release, Tuesday 10:00 ET or the holiday date, through the last week the page covers. |
+
+EIA's no-value symbols, `NA`, `W`, `-` and `--`, become Void Prints whose reason quotes the symbol. Houston's week of 8 July 2024 and Miami's week of 11 September 2017 are `NA`.
+
+`tests/fixtures/game/raw/eia/` holds the area page and the schedule page as fetched on 27 November 2026, with the week of 23 November 2026, and California's history page. `--offline` runs `fetch` and `schedule` from them. `backfill eia --offline` needs all 19 history pages, which a live `backfill eia` saves under `data/raw/game/eia/`. Then `python3 -m game backfill eia --offline --raw data/raw/game --ledger <empty dir>` rebuilds the committed ledger files byte for byte.
+
 ### Fixture ledger
 
 `tests/fixtures/game/ledger` holds six made-up Series from source `fixture`. Each monthly Print is first seen on the 20th of the next month at 15:00Z. Each weekly Print is first seen 6 days after its week ends, at 14:00Z.

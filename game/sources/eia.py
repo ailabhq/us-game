@@ -1,0 +1,271 @@
+"""EIA weekly retail prices of regular gasoline, all formulations, for 9 states and 10 metros.
+
+The Print for a week is the price EIA surveys on its Monday, so a week ends on Monday. EIA
+never revises these prices (#16), so the dnav history pages are the first-Print history. Until
+the week of 7 April 2025 EIA published on Monday at about 17:00 ET (#16). From then on it
+publishes on Tuesday at about 10:00 ET, or on the date its holiday schedule lists.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime, time, timedelta
+from html.parser import HTMLParser
+from pathlib import Path
+
+from ..clock import ET
+from ..model import Adjustment, Cadence, Place, Print, Release, Series, Week
+from ..raw import Get, Raw
+
+LATEST_URL = "https://www.eia.gov/dnav/pet/pet_pri_gnd_a_epmr_pte_dpgal_w.htm"
+SCHEDULE_URL = "https://www.eia.gov/petroleum/gasdiesel/schedule.php"
+HISTORY_URL = "https://www.eia.gov/dnav/pet/hist/LeafHandler.ashx?n=PET&s=EMM_EPMR_PTE_{}_DPG&f=W"
+TUESDAY_FROM = date(2025, 4, 7)
+MONDAY_RELEASE = time(17, 0)
+TUESDAY_RELEASE = time(10, 0)
+VOIDS = {"-": "- (No Data Reported)", "--": "-- (Not Applicable)", "NA": "NA (Not Available)",
+         "W": "W (Withheld to avoid disclosure of individual company data)"}
+
+WEB_DATA = Path(__file__).resolve().parents[2] / "web" / "data"
+
+
+@dataclass(frozen=True)
+class Area:
+    series_id: str
+    kind: str
+    place_id: str
+    code: str
+    label: str
+
+
+AREAS = (
+    Area("EIA-CA", "state", "06", "SCA", "California"),
+    Area("EIA-CO", "state", "08", "SCO", "Colorado"),
+    Area("EIA-FL", "state", "12", "SFL", "Florida"),
+    Area("EIA-MA", "state", "25", "SMA", "Massachusetts"),
+    Area("EIA-MN", "state", "27", "SMN", "Minnesota"),
+    Area("EIA-NY", "state", "36", "SNY", "New York"),
+    Area("EIA-OH", "state", "39", "SOH", "Ohio"),
+    Area("EIA-TX", "state", "48", "STX", "Texas"),
+    Area("EIA-WA", "state", "53", "SWA", "Washington"),
+    Area("EIA-BOSTON", "metro", "14460", "YBOS", "Boston"),
+    Area("EIA-CHICAGO", "metro", "16980", "YORD", "Chicago"),
+    Area("EIA-CLEVELAND", "metro", "17410", "YCLE", "Cleveland"),
+    Area("EIA-DENVER", "metro", "19740", "YDEN", "Denver"),
+    Area("EIA-HOUSTON", "metro", "26420", "Y44HO", "Houston"),
+    Area("EIA-LOS-ANGELES", "metro", "31080", "Y05LA", "Los Angeles"),
+    Area("EIA-MIAMI", "metro", "33100", "YMIA", "Miami"),
+    Area("EIA-NEW-YORK-CITY", "metro", "35620", "Y35NY", "New York City"),
+    Area("EIA-SAN-FRANCISCO", "metro", "41860", "Y05SF", "San Francisco"),
+    Area("EIA-SEATTLE", "metro", "42660", "Y48SE", "Seattle"),
+)
+
+
+def _series() -> tuple[Series, ...]:
+    states = {s["fips"]: s for s in json.loads((WEB_DATA / "states.json").read_text(encoding="utf-8"))}
+    metros = {c["id"]: c for c in json.loads((WEB_DATA / "cities.json").read_text(encoding="utf-8"))}
+    out = []
+    for a in AREAS:
+        if a.kind == "state":
+            s = states[a.place_id]
+            place, population = Place("state", a.place_id, s["name"], s["abbr"]), s["population"]
+        else:
+            m = metros[a.place_id]
+            place, population = Place("metro", a.place_id, m["name"], m["states"][0]), m["population"]
+        out.append(Series(a.series_id, "eia", place, "dollars per gallon", 3, Adjustment.NSA, Cadence.WEEKLY,
+                          int(population), week_ends="Monday"))
+    return tuple(out)
+
+
+SERIES = _series()
+
+
+def release_for(week: date, holidays: dict[date, date]) -> Release:
+    if week < TUESDAY_FROM:
+        day, at = week, MONDAY_RELEASE
+    else:
+        day, at = holidays.get(week, week + timedelta(days=1)), TUESDAY_RELEASE
+    return Release(f"eia-{day}", datetime.combine(day, at, tzinfo=ET).astimezone(UTC))
+
+
+def schedule(now: datetime, get: Get) -> list[Release]:
+    holidays = _holidays(get(SCHEDULE_URL))
+    today = now.astimezone(ET).date()
+    monday = today - timedelta(days=today.weekday() + 7)
+    releases = []
+    while monday <= max(holidays):
+        releases.append(release_for(monday, holidays))
+        monday += timedelta(days=7)
+    return releases
+
+
+def fetch_latest(now: datetime, get: Get) -> list[Print]:
+    page = get(LATEST_URL)
+    table = _Table.read(page)
+    dates = [c.text for c in table.cells("Series5")]
+    if not dates:
+        raise ValueError(f"{page.url}: no weekly price table (no week-ending dates in th.Series5)")
+    week = datetime.strptime(dates[-1], "%m/%d/%y").date()
+    released = re.search(r"(?<!Next )Release Date:\s*(\d{1,2}/\d{1,2}/\d{4})", table.text)
+    if not released:
+        raise ValueError(f"{page.url}: no Release Date")
+    release_id = f"eia-{datetime.strptime(released[1], '%m/%d/%Y').date()}"
+    rows = {row.label: row for row in table.data_rows()}
+    prints = []
+    for a in AREAS:
+        row = rows.get(a.label)
+        if row is None:
+            raise ValueError(f"{page.url}: the weekly price table has no row for {a.label}")
+        if row.history_code != a.code:
+            raise ValueError(f"{page.url}: {a.label} links to history {row.history_code}, expected {a.code}")
+        if len(row.values) != len(dates):
+            raise ValueError(f"{page.url}: {a.label} has {len(row.values)} prices for {len(dates)} weeks")
+        reading = _reading(row.values[-1], f"{page.url}: {a.label} {week}")
+        if reading is not None:
+            prints.append(Print(a.series_id, Week(week), *reading, release_id, page.fetched_at, page.evidence))
+    return prints
+
+
+def backfill(now: datetime, get: Get) -> list[Print]:
+    holidays = _holidays(get(SCHEDULE_URL))
+    prints = []
+    for a in AREAS:
+        page = get(HISTORY_URL.format(a.code))
+        for week, reading in _history(page):
+            r = release_for(week, holidays)
+            prints.append(Print(a.series_id, Week(week), *reading, r.id, min(r.at, page.fetched_at), page.evidence))
+    return prints
+
+
+def _reading(text: str, where: str) -> tuple[float | None, str | None] | None:
+    """None marks a cell EIA has not filled in yet; its no-value symbols are Void Prints."""
+    if not text:
+        return None
+    if text in VOIDS:
+        return None, VOIDS[text]
+    if not re.fullmatch(r"\d+\.\d{3}", text):
+        raise ValueError(f"{where}: price {text!r} is not dollars with 3 decimals")
+    return float(text), None
+
+
+def _history(page: Raw) -> list[tuple[date, tuple[float | None, str | None]]]:
+    found = []
+    for row in _Table.read(page).rows:
+        if not row.cells or row.cells[0].cls != "B6":
+            continue
+        month = datetime.strptime(row.cells[0].text, "%Y-%b").date()
+        pairs = [c for c in row.cells[1:] if c.cls in ("B5", "B3")]
+        for end, price in zip(pairs[::2], pairs[1::2], strict=True):
+            if end.cls != "B5" or price.cls != "B3":
+                raise ValueError(f"{page.url}: {row.cells[0].text} does not pair end dates with prices")
+            if not end.text:
+                continue
+            mm, dd = (int(x) for x in end.text.split("/"))
+            week = date(month.year, mm, dd)
+            reading = _reading(price.text, f"{page.url}: {week}")
+            if reading is not None:
+                found.append((week, reading))
+    if not found:
+        raise ValueError(f"{page.url}: no weekly history table (no td.B6 year-month rows with prices)")
+    return found
+
+
+def _holidays(page: Raw) -> dict[date, date]:
+    found = {}
+    for row in _Table.read(page).rows:
+        texts = [c.text for c in row.cells]
+        if len(texts) < 2:
+            continue
+        try:
+            week, alternate = (datetime.strptime(t, "%B %d, %Y").date() for t in texts[:2])
+        except ValueError:
+            continue
+        found[week] = alternate
+    if not found:
+        raise ValueError(f"{page.url}: no holiday release table")
+    return found
+
+
+@dataclass
+class _Cell:
+    cls: str
+    text: str = ""
+    href: str = ""
+
+
+@dataclass
+class _Row:
+    cls: str
+    cells: list[_Cell] = field(default_factory=list)
+
+    @property
+    def label(self) -> str:
+        return self.cells[0].text if self.cells else ""
+
+    @property
+    def values(self) -> list[str]:
+        return [c.text for c in self.cells if c.cls in ("DataB", "Current2")]
+
+    @property
+    def history_code(self) -> str | None:
+        for c in self.cells:
+            if c.cls == "DataHist":
+                m = re.search(r"s=EMM_EPMR_PTE_(\w+)_DPG", c.href)
+                return m[1] if m else None
+        return None
+
+
+class _Table(HTMLParser):
+    """Every table row with its cells' class, text and link. A cell's text includes the text of the
+    tables nested in it, because dnav puts each row's label in a nested table."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.rows: list[_Row] = []
+        self._open_rows: list[_Row] = []
+        self._open_cells: list[_Cell] = []
+        self._text: list[str] = []
+
+    @classmethod
+    def read(cls, page: Raw) -> _Table:
+        table = cls()
+        table.feed(page.body.decode("utf-8", errors="replace"))
+        table.close()
+        return table
+
+    @property
+    def text(self) -> str:
+        return " ".join(" ".join(self._text).split())
+
+    def cells(self, cls: str) -> list[_Cell]:
+        return [c for row in self.rows for c in row.cells if c.cls == cls]
+
+    def data_rows(self) -> list[_Row]:
+        return [row for row in self.rows if row.cls == "DataRow"]
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        a = dict(attrs)
+        if tag == "tr":
+            row = _Row(a.get("class") or "")
+            self._open_rows.append(row)
+            self.rows.append(row)
+        elif tag in ("td", "th") and self._open_rows:
+            cell = _Cell(a.get("class") or "")
+            self._open_rows[-1].cells.append(cell)
+            self._open_cells.append(cell)
+        elif tag == "a" and self._open_cells:
+            self._open_cells[-1].href = a.get("href") or ""
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "tr" and self._open_rows:
+            self._open_rows.pop()
+        elif tag in ("td", "th") and self._open_cells:
+            cell = self._open_cells.pop()
+            cell.text = " ".join(cell.text.split())
+
+    def handle_data(self, data: str) -> None:
+        self._text.append(data)
+        for cell in self._open_cells:
+            cell.text += data
