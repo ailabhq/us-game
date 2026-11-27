@@ -311,6 +311,38 @@ A write at or after the Question's `lock_at` by the Worker's clock answers 409 `
 
 Characters are counted as Unicode code points. A write writes `forecast_versions`.
 
+## Read Lock dumps and run the stamp
+
+A Lock is every Question that shares one `lock_at`. Its name is `lock_at` as `YYYYMMDDTHHMMZ`, such as `20261207T0500Z` for `2026-12-07T05:00:00.000Z`, the name of its dump file (#24 item 1).
+
+1. Read the dump. Before `lock_at` by the Worker's clock, and for a name that holds no Question, the answer is 404 `not_found` for everyone:
+
+	```sh
+	curl -s -H 'X-Dev-Now: 2026-12-07T05:00:00.000Z' "$base/api/locks/20261207T0500Z/dump"
+	```
+
+	The dump is one line of JSON and a newline, `{"forecasts":[…],"lock_at":"…","questions":[…]}`. `questions` lists the ids that close at this Lock, sorted. `forecasts` holds each Player's last version at or before `lock_at`, sorted by Question and then Player id, with the keys of `GET /api/forecasts`. A Player whose last version is a tombstone has no entry. An Agent retired before `lock_at` has no entry, and one retired at or after it keeps its entry. Players appear only by opaque id, so a later account deletion leaves the bytes unchanged.
+
+2. Run the stamp. The Worker exports a `scheduled` handler for the Cron Trigger `*/5 4-6 * * 1` that P24 declares (#22). Each run stamps every Lock whose `lock_at` is at least one minute before the run's scheduled time and that has no row in `lock_stamps`. The minute lets a write that passed the Lock check just before `lock_at` reach D1 before the dump is read. Locally, set the scheduled time in milliseconds since the epoch:
+
+	```sh
+	curl -s "$base/cdn-cgi/handler/scheduled?cron=*/5+4-6+*+*+1&time=$(( $(date -u -j -f %Y-%m-%dT%H:%M:%SZ 2026-12-07T05:05:00Z +%s) * 1000 ))&format=json"
+	```
+
+	The answer is `{"outcome":"ok","noRetry":false}`. `wrangler dev --test-scheduled` also opens `/__scheduled?cron=…`, which runs at the real clock and ignores `time`. A run takes the dump's sha256, POSTs it to `/digest` on every calendar in parallel, checks that each answer parses as an OpenTimestamps timestamp, and needs at least two. It then stores the digest and the `.ots` file in `lock_stamps`. With fewer than two answers it stores nothing and the run fails, so the next run tries again. A run that finds no Lock to stamp sends no request.
+
+	The calendars are `https://a.pool.opentimestamps.org`, `https://ots.btc.catallaxy.com`, `https://b.pool.opentimestamps.org` and `https://a.pool.eternitywall.com`. Set `OTS_CALENDARS` in `worker/.dev.vars` to a comma-separated list of origins to send the digest elsewhere, such as a stub server for a perf probe. A live lane POSTs only digests of its own test dumps.
+
+3. Fetch the `.ots` file. It is 404 until the stamp has run:
+
+	```sh
+	curl -s -H 'X-Dev-Now: 2026-12-07T05:05:00.000Z' "$base/api/locks/20261207T0500Z/ots" -o dump.json.ots
+	```
+
+	`ots info dump.json.ots` from `pip install opentimestamps-client` in a throwaway venv prints the file's sha256, equal to the dump's, and one `PendingAttestation` per calendar that answered.
+
+The stamp writes `lock_stamps`.
+
 ## Serve pristine usaciv as the baseline
 
 Run these commands to serve the unchanged upstream site on port 8799:

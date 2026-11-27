@@ -31,18 +31,22 @@ export function sessionCookie(response) {
     ?.split(";")[0];
 }
 
-export async function signIn(githubId, createdAt = oldAccount) {
-  const response = await call(`/auth/dev?github_id=${githubId}&created_at=${createdAt}`);
+function devNow(at) {
+  return at ? { "X-Dev-Now": at } : {};
+}
+
+export async function signIn(githubId, { createdAt = oldAccount, at } = {}) {
+  const response = await call(`/auth/dev?github_id=${githubId}&created_at=${createdAt}`, { headers: devNow(at) });
   return sessionCookie(response);
 }
 
-export function register(cookie, displayName) {
-  return call("/api/players", { method: "POST", cookie, body: { display_name: displayName } });
+export function register(cookie, displayName, { at } = {}) {
+  return call("/api/players", { method: "POST", cookie, body: { display_name: displayName }, headers: devNow(at) });
 }
 
-export async function signUp(githubId, displayName) {
-  const cookie = await signIn(githubId);
-  const response = await register(cookie, displayName);
+export async function signUp(githubId, displayName, { at } = {}) {
+  const cookie = await signIn(githubId, { at });
+  const response = await register(cookie, displayName, { at });
   return { cookie, player: (await response.json()).player };
 }
 

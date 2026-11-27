@@ -31,3 +31,13 @@ export function publishedForecast(row) {
     version: row.version,
   };
 }
+
+export function canonicalDump(lockAt, questionIds, rows) {
+  const forecasts = rows.map(publishedForecast).sort((a, b) => compare(a.question, b.question) || compare(a.player, b.player));
+  return `${JSON.stringify({ forecasts, lock_at: lockAt, questions: [...questionIds].sort(compare) })}\n`;
+}
+
+function compare(a, b) {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
