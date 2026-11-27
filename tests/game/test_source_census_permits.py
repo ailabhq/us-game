@@ -167,11 +167,16 @@ class BackfillTest(unittest.TestCase):
         p = next(p for p in self.prints if p.series_id == "BPS-ST-01" and p.period == Month(2011, 10))
         self.assertEqual((p.release_id, p.first_seen_at, p.evidence), ("bps-2011-10", datetime(2011, 11, 28, 13, tzinfo=UTC), None))
 
-    def test_a_county_that_stops_printing_gets_a_void_each_month(self):
+    def test_a_county_that_stops_printing_gets_a_void_for_each_of_the_next_12_files(self):
         autauga = {p.period: p for p in self.prints if p.series_id == "BPS-CO-01001"}
         self.assertEqual(autauga[Month(2009, 12)].value, 3)
         self.assertEqual(autauga[Month(2010, 1)].void, "not in co1001c.txt")
-        self.assertEqual(autauga[OCT].void, "not in co2610c.txt")
+        self.assertEqual(autauga[Month(2010, 12)].void, "not in co1012c.txt")
+        self.assertNotIn(Month(2011, 1), autauga)
+
+    def test_a_county_missing_for_12_files_up_to_the_latest_is_discontinued(self):
+        robertson = next(s for s in cp.SERIES if s.id == "BPS-CO-48395")
+        self.assertEqual(robertson.discontinued, "not listed since 2024-11")
 
     def test_july_2018_county_prints_date_from_the_reissue_listing(self):
         july = {p.series_id: p for p in self.prints if p.period == Month(2018, 7) and p.value is not None
@@ -200,7 +205,8 @@ class CommandTest(unittest.TestCase):
 
     def test_each_release_publishes_its_survey_month_for_every_live_series(self):
         june = next(r for r in cp.schedule(None, raw.offline(FIXTURES)) if r.id == "bps-2027-06")
-        self.assertEqual((june.period, len(june.series)), (Month(2027, 6), len(cp.SERIES) - len(cp.FOLDED)))
+        live = [s for s in cp.SERIES if s.discontinued is None]
+        self.assertEqual((june.period, len(june.series)), (Month(2027, 6), len(live)))
 
     def test_a_second_fetch_records_nothing(self):
         ledger = Path(tempfile.mkdtemp())

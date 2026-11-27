@@ -3,7 +3,8 @@
 The Print is the with-imputation estimate, summed over 1-unit, 2-unit, 3-4 unit and 5+ unit
 buildings (ticket #6 point 2). Census says it does not revise the monthly county, state and metro
 `c` files (ticket #16), but it has re-posted two of them, which REPOSTED dates. A place that a
-released file leaves out after it has printed gets a Void Print (#6 point 4).
+released file leaves out after it has printed gets a Void Print (#6 point 4), for up to GAP_MONTHS
+files in a row. A place still missing after that is discontinued in UNLISTED.
 
 The Series are the places on usaciv's map that Census lists, with their population from web/data
 (#24 item 8), plus Alaska and Hawaii, which the map does not draw and which carry population 0.
@@ -30,6 +31,7 @@ RELEASE_TIME = time(8)
 USACIV_DATA = Path(__file__).resolve().parents[2] / "web" / "data"
 OFF_MAP_STATES = {"02": ("Alaska", "AK"), "15": ("Hawaii", "HI")}
 FETCH_MONTHS = 3
+GAP_MONTHS = 12
 
 
 @dataclass(frozen=True)
@@ -172,6 +174,25 @@ FOLDED = {
 }
 """Counties Census stopped listing and now counts in its state's "Balance of State" row."""
 
+UNLISTED = {
+    "BPS-CO-21115": "not listed since 2023-01",
+    "BPS-CO-21225": "not listed since 2018-03",
+    "BPS-CO-21231": "not listed since 2023-01",
+    "BPS-CO-28037": "not listed since 2023-01",
+    "BPS-CO-29223": "not listed since 2023-01",
+    "BPS-CO-31075": "not listed since 2023-01",
+    "BPS-CO-32023": "not listed since 2003-04",
+    "BPS-CO-46017": "not listed since 2023-01",
+    "BPS-CO-48023": "not listed since 2023-03",
+    "BPS-CO-48151": "not listed since 2005-03",
+    "BPS-CO-48235": "not listed since 2023-01",
+    "BPS-CO-48275": "not listed since 2023-01",
+    "BPS-CO-48395": "not listed since 2024-11",
+    "BPS-CO-51620": "not listed since 2005-01",
+    "BPS-CO-54017": "not listed since 2023-01",
+}
+"""Places missing from GAP_MONTHS or more released files in a row, up to the latest one."""
+
 
 def _declare() -> list[Series]:
     def series(geo: Geography, kind: str, place_id: str, name: str, state: str, population: float) -> Series:
@@ -184,7 +205,7 @@ def _declare() -> list[Series]:
             adjustment=Adjustment.NSA,
             cadence=Cadence.MONTHLY,
             population=int(population),
-            discontinued=FOLDED.get(geo.prefix + place_id),
+            discontinued=FOLDED.get(geo.prefix + place_id) or UNLISTED.get(geo.prefix + place_id),
         )
 
     def load(name: str):
@@ -378,12 +399,16 @@ def backfill(now: datetime, get) -> list[Print]:
     scheduled = _schedule_page(get)
     last = latest_released(now, scheduled)
     printed: dict[str, set[str]] = {}
+    misses: dict[str, int] = {}
     out = []
     for geo in GEOGRAPHIES:
         for month in _months(geo.first, min(last, geo.last or last)):
             seen = printed.setdefault(geo.prefix, set())
-            out += _prints(geo, month, _page(get, geo, month).body.decode("latin-1"), seen, scheduled)
-            seen &= _LIVE
+            found = _prints(geo, month, _page(get, geo, month).body.decode("latin-1"), seen, scheduled)
+            for p in found:
+                misses[p.series_id] = misses.get(p.series_id, 0) + 1 if p.value is None else 0
+            seen -= {sid for sid in seen if misses.get(sid, 0) >= GAP_MONTHS or sid in FOLDED}
+            out += found
     return out
 
 
