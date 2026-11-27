@@ -163,6 +163,31 @@ EIA's no-value symbols, `NA`, `W`, `-` and `--`, become Void Prints whose reason
 
 `tests/fixtures/game/raw/eia/` holds the area page and the schedule page as fetched on 27 November 2026, with the week of 23 November 2026, and California's history page. `--offline` runs `fetch` and `schedule` from them. `backfill eia --offline` needs all 19 history pages, which a live `backfill eia` saves under `data/raw/game/eia/`. Then `python3 -m game backfill eia --offline --raw data/raw/game --ledger <empty dir>` rebuilds the ledger files that live run wrote, byte for byte. Only the pages the committed files came from rebuild the committed files. A new fetch can return other bytes, so its sha256 and fetch time differ.
 
+### Census building permits
+
+Source `census_permits` reads Census's monthly `c` files for counties (`County/coYYMMc.txt`), states (`State/stYYMMc.txt`) and CBSAs (`CBSA (beginning Jan 2024)/cbsaYYMMc.txt`) under `https://www2.census.gov/econ/bps/`. A Print is the month's permitted housing units with imputation, summed over all building sizes. The files also carry a "reported only" estimate, which the game never uses.
+
+| Series | Places | History from |
+|---|---|---|
+| `BPS-CO-<5-digit FIPS>` | The counties on usaciv's map that Census lists. | January 2000 for about 750 counties, January 2022 for most others |
+| `BPS-ST-<2-digit FIPS>` | The 50 states and DC. Alaska and Hawaii are off the map and carry population 0. | January 2000 |
+| `BPS-CBSA-<CBSA code>` | The metros and micros on usaciv's map, place kind `metro` or `micro`. | January 2024 |
+
+Census releases a month's files at 08:00 ET on the day the schedule page `https://www.census.gov/construction/bps/schedule.html` lists. For months the page no longer lists, the Release is the day a government shutdown moved it to in 2013, 2018-19 and 2025-26, or else the 17th workday of the next month. `schedule` prints the page's dates.
+
+`fetch` records the latest month released by `--now`, 3 requests plus the schedule page. `backfill` records every month from the first file. Either way a Print is first seen at its Release, as for EIA. July 2018 county Prints are the exception. They date from the county file's reissue on 20 September 2018, because Census never said which counties the first file had missed. Backfilled Prints carry no evidence, because their release id, `bps-YYYY-MM`, names the file.
+
+The saved fixtures in `tests/fixtures/game/raw/census_permits/` hold the schedule table and the October 2026 files, cut to a few places. These commands run offline on them:
+
+```sh
+python3 -m game schedule census_permits --offline --now 2027-07-19T12:00Z
+python3 -m game fetch census_permits --offline --now 2026-11-27T18:00Z --ledger /tmp/<lane>-ledger
+```
+
+A live `backfill census_permits` makes 679 requests and saves about 55 MB under `data/raw/game/census_permits/`. To rebuild the committed ledger from those saved files without a request, run `python3 -m game backfill census_permits --offline --raw data/raw/game`.
+
+Census's firewall answers "Request Rejected" with status 200 for `State/st0811c.txt`, so the source requests that file as `State/st0811%63.txt`. The run fails on any other page that is not a permits file.
+
 ### Fixture ledger
 
 `tests/fixtures/game/ledger` holds six made-up Series from source `fixture`. Each monthly Print is first seen on the 20th of the next month at 15:00Z. Each weekly Print is first seen 6 days after its week ends, at 14:00Z.
