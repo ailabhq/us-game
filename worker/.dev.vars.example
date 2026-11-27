@@ -1,0 +1,6 @@
+DEV_AUTH=1
+DEV_CLOCK=1
+GITHUB_CLIENT_ID=dev-client-id
+GITHUB_CLIENT_SECRET=dev-client-secret
+GITHUB_ID_SALT=dev-salt
+OPS_TOKEN=dev-ops-token
