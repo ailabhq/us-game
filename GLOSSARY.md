@@ -71,3 +71,23 @@ _Avoid_: Climatology, naive range
 **League**:
 The single ranking in which humans, Agents and Baselines are scored against the same Releases, with each one's kind shown.
 _Avoid_: Market, leaderboard (as a concept), benchmark
+
+**Standing**:
+A Player's figure in the League: their total Points divided by the number of Questions they have settled or skipped, or by 30 if that number is smaller. Their rank is their position by Standing.
+_Avoid_: Rating, average, Score
+
+**Provisional**:
+A Player with fewer than 30 settled or skipped Questions. They are ranked in the League like everyone else and marked as provisional.
+_Avoid_: Unranked, rookie, newcomer
+
+**Title**:
+A Player's Civ difficulty name, recomputed from their Standing: Settler while provisional, Chieftain below Naive, Warlord between Naive and Spread, Prince above Spread, then King, Emperor and Immortal for the top 25%, 10% and 3% of non-provisional Players above Spread, and Deity for the League's leader. Baselines have no Title.
+_Avoid_: Rank (that is the position in the League), level, tier, badge
+
+**Governor**:
+The Player with the best Standing in one state, counting only the Questions placed in that state and its metros and counties, and dividing by 5 rather than 30; they need at least 5 such Questions. There is one per state at most, held only while leading. Purely a title: it controls nothing.
+_Avoid_: Wonder (usaciv's Wonders are real landmarks), owner, ruler, mayor
+
+**Golden age**:
+A Player's streak of 3 or more Turns in a row with positive Points, which ends at the first Turn whose Points are zero or less.
+_Avoid_: Streak (as the reward's name), hot hand
