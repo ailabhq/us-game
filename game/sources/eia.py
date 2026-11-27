@@ -1,9 +1,13 @@
 """EIA weekly retail prices of regular gasoline, all formulations, for 9 states and 10 metros.
 
 The Print for a week is the price EIA surveys on its Monday, so a week ends on Monday. EIA
-never revises these prices (#16), so the dnav history pages are the first-Print history. Until
-the week of 7 April 2025 EIA published on Monday at about 17:00 ET (#16). From then on it
-publishes on Tuesday at about 10:00 ET, or on the date its holiday schedule lists.
+never revises these prices (#16), so the dnav history pages are the first-Print history.
+
+Until the week of 31 March 2025 EIA published on the Monday at about 17:00 ET (#16), or on
+Tuesday when the Monday was a government holiday. From the week of 7 April 2025 it publishes on
+Tuesday at about 10:00 ET, or on Wednesday when the Monday or the Tuesday is a holiday. Its
+schedule page lists those holiday dates for the coming year; before that, the federal holiday
+rule rebuilds them. EIA's archived schedule pages from 2003 to 2025 state both rules.
 """
 
 from __future__ import annotations
@@ -15,7 +19,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from html.parser import HTMLParser
 from pathlib import Path
 
-from ..clock import ET
+from ..clock import ET, is_federal_holiday
 from ..model import Adjustment, Cadence, Place, Print, Release, Series, Week
 from ..raw import Get, Raw
 
@@ -27,6 +31,7 @@ MONDAY_RELEASE = time(17, 0)
 TUESDAY_RELEASE = time(10, 0)
 VOIDS = {"-": "- (No Data Reported)", "--": "-- (Not Applicable)", "NA": "NA (Not Available)",
          "W": "W (Withheld to avoid disclosure of individual company data)"}
+YEAR_OF_WEEKS = 53
 
 WEB_DATA = Path(__file__).resolve().parents[2] / "web" / "data"
 
@@ -82,23 +87,29 @@ def _series() -> tuple[Series, ...]:
 SERIES = _series()
 
 
-def release_for(week: date, holidays: dict[date, date]) -> Release:
-    if week < TUESDAY_FROM:
-        day, at = week, MONDAY_RELEASE
+def release_for(week: date, listed: dict[date, date]) -> Release:
+    """`listed` is the schedule page's holiday table. It decides every week in its span, and the
+    federal holiday rule decides the weeks outside it."""
+    usual = week if week < TUESDAY_FROM else week + timedelta(days=1)
+    if listed and min(listed) <= week <= max(listed):
+        day = listed.get(week, usual)
     else:
-        day, at = holidays.get(week, week + timedelta(days=1)), TUESDAY_RELEASE
+        day = usual + timedelta(days=1) if is_federal_holiday(week) else usual
+        while is_federal_holiday(day):
+            day += timedelta(days=1)
+    return _release(week, day)
+
+
+def _release(week: date, day: date) -> Release:
+    at = MONDAY_RELEASE if week < TUESDAY_FROM else TUESDAY_RELEASE
     return Release(f"eia-{day}", datetime.combine(day, at, tzinfo=ET).astimezone(UTC))
 
 
 def schedule(now: datetime, get: Get) -> list[Release]:
-    holidays = _holidays(get(SCHEDULE_URL))
+    listed = _holidays(get(SCHEDULE_URL))
     today = now.astimezone(ET).date()
     monday = today - timedelta(days=today.weekday() + 7)
-    releases = []
-    while monday <= max(holidays):
-        releases.append(release_for(monday, holidays))
-        monday += timedelta(days=7)
-    return releases
+    return [release_for(monday + timedelta(weeks=n), listed) for n in range(YEAR_OF_WEEKS + 1)]
 
 
 def fetch_latest(now: datetime, get: Get) -> list[Print]:
@@ -107,11 +118,12 @@ def fetch_latest(now: datetime, get: Get) -> list[Print]:
     dates = [c.text for c in table.cells("Series5")]
     if not dates:
         raise ValueError(f"{page.url}: no weekly price table (no week-ending dates in th.Series5)")
-    week = datetime.strptime(dates[-1], "%m/%d/%y").date()
+    weeks = [datetime.strptime(d, "%m/%d/%y").date() for d in dates]
     released = re.search(r"(?<!Next )Release Date:\s*(\d{1,2}/\d{1,2}/\d{4})", table.text)
     if not released:
         raise ValueError(f"{page.url}: no Release Date")
-    release_id = f"eia-{datetime.strptime(released[1], '%m/%d/%Y').date()}"
+    releases = [release_for(w, {}) for w in weeks[:-1]]
+    releases.append(_release(weeks[-1], datetime.strptime(released[1], "%m/%d/%Y").date()))
     rows = {row.label: row for row in table.data_rows()}
     prints = []
     for a in AREAS:
@@ -120,21 +132,22 @@ def fetch_latest(now: datetime, get: Get) -> list[Print]:
             raise ValueError(f"{page.url}: the weekly price table has no row for {a.label}")
         if row.history_code != a.code:
             raise ValueError(f"{page.url}: {a.label} links to history {row.history_code}, expected {a.code}")
-        if len(row.values) != len(dates):
-            raise ValueError(f"{page.url}: {a.label} has {len(row.values)} prices for {len(dates)} weeks")
-        reading = _reading(row.values[-1], f"{page.url}: {a.label} {week}")
-        if reading is not None:
-            prints.append(Print(a.series_id, Week(week), *reading, release_id, page.fetched_at, page.evidence))
+        if len(row.values) != len(weeks):
+            raise ValueError(f"{page.url}: {a.label} has {len(row.values)} prices for {len(weeks)} weeks")
+        for week, r, text in zip(weeks, releases, row.values, strict=True):
+            reading = _reading(text, f"{page.url}: {a.label} {week}")
+            if reading is not None:
+                prints.append(Print(a.series_id, Week(week), *reading, r.id, min(r.at, page.fetched_at), page.evidence))
     return prints
 
 
 def backfill(now: datetime, get: Get) -> list[Print]:
-    holidays = _holidays(get(SCHEDULE_URL))
+    listed = _holidays(get(SCHEDULE_URL))
     prints = []
     for a in AREAS:
         page = get(HISTORY_URL.format(a.code))
         for week, reading in _history(page):
-            r = release_for(week, holidays)
+            r = release_for(week, listed)
             prints.append(Print(a.series_id, Week(week), *reading, r.id, min(r.at, page.fetched_at), page.evidence))
     return prints
 
