@@ -169,11 +169,11 @@ Source `census_permits` reads Census's monthly `c` files for counties (`County/c
 
 | Series | Places | History from |
 |---|---|---|
-| `BPS-CO-<5-digit FIPS>` | The 3,010 counties on usaciv's map that a county file lists. | January 2000 for about 750 counties, January 2022 for most others |
+| `BPS-CO-<5-digit FIPS>` | The 3,010 counties on usaciv's map that a county file lists. | January 2000 for 699 counties, January 2022 for most others |
 | `BPS-ST-<2-digit FIPS>` | The 50 states and DC. Alaska and Hawaii are off the map and carry population 0. | January 2000 |
-| `BPS-CBSA-<CBSA code>` | The 383 metros and 141 micros on usaciv's map, place kind `metro` or `micro`. | January 2004 for 375 metros under the same CBSA code, January 2024 for the rest |
+| `BPS-CBSA-<CBSA code>` | The 383 metros and 141 micros on usaciv's map, place kind `metro` or `micro`. | `Metro (ending 2023)` files list 368 of the metros and 7 of the micros under the same CBSA code: 341 from January 2004 and 34 from 2006 to 2019, 23 of them from January 2014. The rest start in January 2024. |
 
-A place that a released file leaves out, after the place has printed, gets a Void Print whose reason names the file, such as `not in co2610c.txt` (#6 point 4). Census stopped listing 11 counties in Michigan, New Mexico and Oregon and now counts them in its "Balance of State" rows. Those Series are `discontinued` and get no Voids.
+A place that a released file leaves out, after the place has printed, gets a Void Print whose reason names the file, such as `not in co2610c.txt` (#6 point 4). The Voids stop after 12 files in a row. A county still missing from the last 12 files is `discontinued` with the reason `not listed since YYYY-MM`, which covers 15 counties. Census stopped listing 11 more counties, in Michigan, New Mexico and Oregon, and now counts them in its "Balance of State" rows. Those Series are `discontinued` with a `folded into` reason and get no Voids.
 
 A month's Release is at 08:00 ET on the day the schedule page `https://www.census.gov/construction/bps/schedule.html` lists. For a month the page no longer lists, the day comes from Census's `historic_release_dates.xls`, copied into the source as `RELEASE_DAYS` for January 2000 to November 2027. Past that table, the Release is the 17th workday of the next month. `schedule` prints the page's dates.
 
