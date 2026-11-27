@@ -95,9 +95,9 @@ The `game` package is the game's pipeline. It uses only the standard library and
 | `python3 -m game ledger record <series_id> <period> <value> [--now <ISO>] [--release <id>] [--ledger <dir>]` | Adds a first Print with `first_seen_at` set to `--now`. A different value for a recorded period exits 1 and leaves the file unchanged. The same value again changes nothing. |
 | `python3 -m game fetch <source> [--now <ISO>] [--ledger <dir>] [--offline] [--raw <dir>]` | Records the Prints on the source's latest pages and prints `<source>: <n> Series, <k> new Prints`. A Print the ledger already holds is not recorded again. |
 | `python3 -m game backfill <source> [--now <ISO>] [--ledger <dir>] [--offline] [--raw <dir>]` | Records the source's first-Print history, with the same summary line. |
-| `python3 -m game schedule <source> [--now <ISO>] [--offline] [--raw <dir>]` | Lists the source's next 5 Releases after `--now` in ET and UTC. Exits 1 when none is scheduled. |
+| `python3 -m game schedule <source> [--now <ISO>] [--offline] [--raw <dir>]` | Lists the source's next 5 Releases at or after `--now`, in ET and UTC. Exits 1 when none is scheduled. |
 
-`--now` is an ISO instant with a time zone, such as `2026-12-07T05:00Z`, and defaults to the current time. It is the only way to move the pipeline's clock. `--ledger` defaults to `web/data/game/series`, which holds no Series until the source PRs add them.
+`--now` is an ISO instant with a time zone, such as `2026-12-07T05:00Z`, and defaults to the current time. It is the only way to move the pipeline's clock. `--ledger` defaults to `web/data/game/series`, which holds the committed ledger files, the 19 EIA Series so far.
 
 A monthly period is written `2026-11`. A weekly period is its week-ending date, such as `2026-11-28`. A weekly Series names the weekday its weeks end on in its ledger header's `week_ends`, and the ledger refuses a period that ends on any other day. EIA weeks end on Monday and claims weeks on Saturday. The ledger and `score` also refuse `nan` and `inf`.
 
@@ -109,9 +109,24 @@ A ledger file has three keys. `series` is the Series header. `evidence` maps eac
 
 A Print whose reading differs from the one the ledger holds is an errata candidate, not a failure. The ledger keeps its first Print, because only an erratum changes one. The command prints `errata candidate: <series> <period>: …` to stderr for each, records the other Prints, and ends its summary line with `, <c> errata candidates`.
 
-A live run makes one request at a time, 1 second apart, with a User-Agent that carries the contact email in `GAME_CONTACT_EMAIL`. It logs each request's size and time to stderr, and saves every page with its fetch time under `--raw <dir>/<source>/`, which defaults to `data/raw/game` and is ignored by git. `--offline` makes no request. It reads the saved pages from `--raw`, which then defaults to `tests/fixtures/game/raw`. An offline run over the pages a live run saved writes the same ledger files byte for byte.
+A live run makes one request at a time, 1 second apart, with a User-Agent that carries a contact email. The email comes from `GAME_CONTACT_EMAIL`. When that variable is unset, it is the development address `131272511+fnefh@users.noreply.github.com`. The run logs each request's size and time to stderr, and saves every page with its fetch time under `--raw <dir>/<source>/`, which defaults to `data/raw/game` and is ignored by git. `--offline` makes no request. It reads the saved pages from `--raw`, which then defaults to `tests/fixtures/game/raw`. An offline run over the pages a live run saved writes the same ledger files byte for byte.
 
-The agencies serve HTTPS, so a proxy sees only the `CONNECT` line, which carries no User-Agent. To see the header the getter sends, point it at a local HTTP server, such as `python3 -c 'from pathlib import Path; from game import raw; raw.Live(Path("/tmp/ua"))("http://127.0.0.1:8799/")'`.
+The agencies serve HTTPS, so a proxy sees only the `CONNECT` line, which carries no User-Agent. To see the header the getter sends, point it at a local HTTP server that prints the header. Port 8799 belongs to the pristine baseline, so use another port, such as 8811:
+
+```sh
+tmux -L <lane> new-session -d -s ua 'python3 -c "
+import http.server as s
+class H(s.BaseHTTPRequestHandler):
+	def do_GET(self):
+		print(self.headers[\"User-Agent\"], flush=True)
+		self.send_response(200)
+		self.end_headers()
+s.HTTPServer((\"127.0.0.1\", 8811), H).serve_forever()
+" > /tmp/ua.txt'
+until nc -z 127.0.0.1 8811; do sleep 0.2; done
+python3 -c 'from pathlib import Path; from game import raw; raw.Live(Path("/tmp/ua-pages"))("http://127.0.0.1:8811/")'
+cat /tmp/ua.txt
+```
 
 An agency's CDN can inject a script that holds the requesting machine's IP address into a page, and EIA's does for some history pages. So a page's sha256 can differ between two fetches of the same data, and a saved page under `data/raw/game` can hold your IP address. Check a page with `grep clientip` before you commit it as a fixture.
 
@@ -134,13 +149,15 @@ Source `eia` holds the weekly retail price of regular gasoline, all formulations
 
 | Command | What it does |
 |---|---|
-| `python3 -m game fetch eia` | One request to `https://www.eia.gov/dnav/pet/pet_pri_gnd_a_epmr_pte_dpgal_w.htm`, which shows regular gasoline in every area for the last 6 weeks. It records the latest week's 19 prices, first seen at the fetch time. A second run the same day prints `eia: 19 Series, 0 new Prints`. |
-| `python3 -m game backfill eia` | 20 requests, about a minute. It reads the holiday schedule and each Series' dnav history page, and records every week since 2000 or 2003. `first_seen_at` is the agency's release time. Up to the week of 31 March 2025 that is the week's Monday at 17:00 ET. From the week of 7 April 2025 it is the Tuesday at 10:00 ET, or the alternate date the schedule page lists for a holiday. |
-| `python3 -m game schedule eia --now <ISO>` | One request to `https://www.eia.gov/petroleum/gasdiesel/schedule.php`. It lists each week's Release, Tuesday 10:00 ET or the holiday date, through the last week the page covers. |
+| `python3 -m game fetch eia` | One request to `https://www.eia.gov/dnav/pet/pet_pri_gnd_a_epmr_pte_dpgal_w.htm`, which shows regular gasoline in every area for the last 6 weeks. It records all 6 weeks, 114 Prints, so a missed run fills itself. A Print is first seen at its release time, or at the fetch time when EIA published early. The latest week's Release is the page's "Release Date". A second run the same day prints `eia: 19 Series, 0 new Prints`. |
+| `python3 -m game backfill eia` | 20 requests, about a minute. It reads the holiday schedule and each Series' dnav history page, and records every week since 2000 or 2003. `first_seen_at` is the agency's release time, by the rule below. |
+| `python3 -m game schedule eia --now <ISO>` | One request to `https://www.eia.gov/petroleum/gasdiesel/schedule.php`. It prints the next 5 Releases at or after `--now`, by the rule below. |
+
+EIA's release time follows two rules. Up to the week of 31 March 2025, EIA released a week on its Monday at 17:00 ET, or on Tuesday at 17:00 ET when the Monday was a federal holiday. From the week of 7 April 2025, EIA releases on Tuesday at 10:00 ET, or on Wednesday when the Monday or the Tuesday is a federal holiday. `game.clock.federal_holidays()` computes the holidays OPM observes, with Juneteenth from 2021 and a weekend holiday on the nearest weekday. For the weeks that the schedule page's holiday table spans, the table decides the release date.
 
 EIA's no-value symbols, `NA`, `W`, `-` and `--`, become Void Prints whose reason quotes the symbol. Houston's week of 8 July 2024 and Miami's week of 11 September 2017 are `NA`.
 
-`tests/fixtures/game/raw/eia/` holds the area page and the schedule page as fetched on 27 November 2026, with the week of 23 November 2026, and California's history page. `--offline` runs `fetch` and `schedule` from them. `backfill eia --offline` needs all 19 history pages, which a live `backfill eia` saves under `data/raw/game/eia/`. Then `python3 -m game backfill eia --offline --raw data/raw/game --ledger <empty dir>` rebuilds the committed ledger files byte for byte.
+`tests/fixtures/game/raw/eia/` holds the area page and the schedule page as fetched on 27 November 2026, with the week of 23 November 2026, and California's history page. `--offline` runs `fetch` and `schedule` from them. `backfill eia --offline` needs all 19 history pages, which a live `backfill eia` saves under `data/raw/game/eia/`. Then `python3 -m game backfill eia --offline --raw data/raw/game --ledger <empty dir>` rebuilds the ledger files that live run wrote, byte for byte. Only the pages the committed files came from rebuild the committed files. A new fetch can return other bytes, so its sha256 and fetch time differ.
 
 ### Fixture ledger
 
