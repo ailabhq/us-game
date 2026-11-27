@@ -3,7 +3,8 @@ import { HttpError, iso, now, readJson } from "./http.js";
 import { bearerToken, readAgent, readSession, requireSession } from "./session.js";
 
 const maxNameLength = 40;
-const reservedKeys = new Set(["naive", "spread", "mmf ensemble"]);
+const baselineKeys = new Set(["naive", "spread"]);
+const operatorKeys = new Set(["mmf ensemble"]);
 const deletedKeyPrefix = "deleted player";
 const hiddenCharacters = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u{2800}]/u;
 const emojiJoiners =
@@ -23,13 +24,13 @@ export function deletedName(playerId) {
   return `Deleted player ${playerId}`;
 }
 
-export function parseName(raw) {
+export function parseName(raw, { operator = false } = {}) {
   const name = typeof raw === "string" ? collapseSpaces(raw) : "";
   const key = displayKey(name);
   if (!key || [...name].length > maxNameLength || hiddenCharacters.test(name.replace(emojiJoiners, ""))) {
     throw new HttpError(422, "invalid_name");
   }
-  if (reservedKeys.has(key) || key.startsWith(deletedKeyPrefix)) {
+  if (baselineKeys.has(key) || key.startsWith(deletedKeyPrefix) || (operatorKeys.has(key) && !operator)) {
     throw new HttpError(409, "name_reserved");
   }
   return { name, key };

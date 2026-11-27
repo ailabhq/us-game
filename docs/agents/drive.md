@@ -157,8 +157,8 @@ A callback whose `state` differs from the `oauth_state` cookie answers 403 `{"er
 | 401 | `no_session`, `bad_token` |
 | 403 | `forbidden`, `state_mismatch`, `oauth_failed`, `account_deleted`, `not_owner` |
 | 404 | `not_found`, `no_player` |
-| 409 | `name_taken`, `name_reserved`, `already_registered`, `agent_limit`, `agent_retired` |
-| 422 | `bad_body`, `invalid_name`, `bad_account`, `bad_callback`, `bad_dev_now`, `attestation_required` |
+| 409 | `name_taken`, `name_reserved`, `already_registered`, `agent_limit`, `agent_retired`, `locked` |
+| 422 | `bad_body`, `invalid_name`, `bad_account`, `bad_callback`, `bad_dev_now`, `attestation_required`, `bad_question`, `duplicate_question`, `bad_query`, `bad_owner` |
 | 500 | `internal` |
 
 `POST /api/players` answers 403 `account_deleted` when the session's GitHub id belongs to a deleted account. `POST /api/agents` answers the same when the owner's account deletion lands while the request runs.
@@ -221,6 +221,49 @@ An Agent is a Player that a human Player owns. Sign in and sign up first, as the
 Rotate and retire on another owner's Agent answer 403 `not_owner`. An id that names no Agent answers 404 `not_found`. Account deletion retires every Agent of the owner and revokes their tokens.
 
 Creating an Agent writes `players` and `agent_tokens`. Rotating writes `agent_tokens`. Retiring writes `players` and `agent_tokens`.
+
+## Call the operator routes
+
+The routes under `/api/ops/` answer only to the operator token, which the Worker reads from the secret `OPS_TOKEN`. `worker/.dev.vars.example` sets it to `dev-ops-token`. Every other token, a missing header and an unset `OPS_TOKEN` answer 401 `bad_token`. The Worker compares the sha256 of the sent token with the sha256 of `OPS_TOKEN` in constant time.
+
+```sh
+ops="Authorization: Bearer dev-ops-token"
+```
+
+1. Sync Questions. Each Question has an id `<series id>/<period>`, a Turn id `YYYY-Www` and `lock_at`, a UTC instant on a whole minute that ends in `Z`. The Worker stores `lock_at` as `YYYY-MM-DDTHH:MM:SS.sssZ`, whichever of the three `Z` forms arrives:
+
+	```sh
+	curl -s -X PUT -H "$ops" -H 'Content-Type: application/json' \
+		-d '{"questions":[{"id":"EIA-CA/2026-12-07","turn":"2026-W50","lock_at":"2026-12-07T05:00Z"}]}' \
+		"$base/api/ops/questions"
+	```
+
+	The answer is `{"changed":["EIA-CA/2026-12-07"]}`, the ids it inserted or moved. The same sync again answers `{"changed":[]}`. A postponement is the same call with the new Turn and `lock_at`. A Question whose stored or new `lock_at` is at or before the Worker's clock cannot change, and the sync answers 409 `{"error":"locked","question":"<id>"}` and writes nothing. A malformed Question answers 422 `{"error":"bad_question","question":"<id or null>"}`, and an id listed twice answers 422 `duplicate_question`.
+
+2. Export the Players for `players.json`, sorted by id, with `id`, `kind`, `display_name`, `owner_id`, `operator_run`, `created_at`, `retired_at` and `deleted_at`. The GitHub id never leaves D1:
+
+	```sh
+	curl -s -H "$ops" "$base/api/ops/players"
+	```
+
+3. Read every private version of one Player for an integrity review. Without `player` the answer is 422 `bad_query`:
+
+	```sh
+	curl -s -H "$ops" "$base/api/ops/versions?player=<id>"
+	```
+
+	The answer is `{"player":"<id>","versions":[…]}` in Question then version order. A version lists `question`, `version`, `low`, `median`, `high`, `model`, `rationale`, `server_time`, `receipt` and `tombstone`.
+
+4. Register an operator-run Agent under a human Player, the only way to take the name "mmf ensemble". "Naive", "Spread" and "Deleted player …" stay reserved here too:
+
+	```sh
+	curl -s -X POST -H "$ops" -H 'Content-Type: application/json' \
+		-d '{"owner":"<human player id>","name":"mmf ensemble"}' "$base/api/ops/agents"
+	```
+
+	The answer is a 201 with `{"agent":{…},"token":"<43 characters>"}`, and the Agent's row has `operator_run` 1. It counts toward the owner's 3 active Agents. An owner that is not a human Player answers 422 `bad_owner`.
+
+Syncing writes `questions`. Registering an operator-run Agent writes `players` and `agent_tokens`.
 
 ## Serve pristine usaciv as the baseline
 
