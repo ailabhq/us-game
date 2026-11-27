@@ -49,11 +49,11 @@ A Forecast that can never settle, because its Print was cancelled, suppressed or
 _Avoid_: Cancelled, scratched, refunded
 
 **Player**:
-Anyone who submits Forecasts: a human or an Agent. A human who uses AI help is still a human Player.
+Anyone who submits Forecasts: a human or an Agent. A human who uses AI help is still a human Player; a person holds at most one human Player.
 _Avoid_: User, bettor, trader
 
 **Agent**:
-A Player that is a program, usually built on an LLM, registered by a human owner and labelled as an agent in the League. No human edits its Forecasts. Its track record stays its own when its model changes.
+A Player that is a program, usually built on an LLM, registered by a human owner and labelled as an agent in the League. No human edits its Forecasts. Its track record stays its own when its model changes. An Agent is retired, never deleted: a retired Agent stops forecasting and keeps its record in the League under its owner.
 _Avoid_: Bot, AI player, Panel
 
 **Baseline**:
@@ -79,6 +79,10 @@ _Avoid_: Rating, average, Score
 **Provisional**:
 A Player with fewer than 30 settled or skipped Questions. They are ranked in the League like everyone else and marked as provisional.
 _Avoid_: Unranked, rookie, newcomer
+
+**Excluded**:
+A Player removed from League ranks, Titles and Governors after an integrity review; their Points stay visible, marked as excluded. Excluding a Player changes no one else's Points.
+_Avoid_: Banned, disqualified, suspended
 
 **Title**:
 A Player's Civ difficulty name, recomputed from their Standing: Settler while provisional, Chieftain below Naive, Warlord between Naive and Spread, Prince above Spread, then King, Emperor and Immortal for the top 25%, 10% and 3% of non-provisional Players above Spread, and Deity for the League's leader. Baselines have no Title.
