@@ -109,6 +109,10 @@ A Print whose reading differs from the one the ledger holds is an errata candida
 
 A live run makes one request at a time, 1 second apart, with a User-Agent that carries the contact email in `GAME_CONTACT_EMAIL`. It logs each request's size and time to stderr, and saves every page with its fetch time under `--raw <dir>/<source>/`, which defaults to `data/raw/game` and is ignored by git. `--offline` makes no request. It reads the saved pages from `--raw`, which then defaults to `tests/fixtures/game/raw`. An offline run over the pages a live run saved writes the same ledger files byte for byte.
 
+The agencies serve HTTPS, so a proxy sees only the `CONNECT` line, which carries no User-Agent. To see the header the getter sends, point it at a local HTTP server, such as `python3 -c 'from pathlib import Path; from game import raw; raw.Live(Path("/tmp/ua"))("http://127.0.0.1:8799/")'`.
+
+An agency's CDN can inject a script that holds the requesting machine's IP address into a page, and EIA's does for some history pages. So a page's sha256 can differ between two fetches of the same data, and a saved page under `data/raw/game` can hold your IP address. Check a page with `grep clientip` before you commit it as a fixture.
+
 A source module exports four names, and the commands call them like this:
 
 | Name | Shape |
