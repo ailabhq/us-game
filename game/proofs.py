@@ -59,7 +59,6 @@ from .turns import instant
 
 MAX_REPLY = 1 << 16
 CALENDAR_TIMEOUT = 30
-LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 LOOPBACK_ENV = "GAME_ALLOW_LOOPBACK_CALENDARS"
 
 Fetch = Callable[[str, bytes], "Timestamp | None"]
@@ -107,7 +106,7 @@ def calendar_url(uri: str) -> str:
     """A calendar a `.ots` names is contacted over https only. Plain http is allowed to a loopback
     host when GAME_ALLOW_LOOPBACK_CALENDARS=1, which is how a lane reaches the stub calendar."""
     parts = urllib.parse.urlsplit(uri)
-    loopback = parts.scheme == "http" and parts.hostname in LOOPBACK_HOSTS and os.environ.get(LOOPBACK_ENV) == "1"
+    loopback = parts.scheme == "http" and parts.hostname in raw.LOOPBACK_HOSTS and os.environ.get(LOOPBACK_ENV) == "1"
     if not (parts.scheme == "https" or loopback) or not parts.hostname:
         raise ValueError(f"calendar {uri!r} is not an https URL" + ("" if os.environ.get(LOOPBACK_ENV) else
                          f"; a loopback http calendar needs {LOOPBACK_ENV}=1"))

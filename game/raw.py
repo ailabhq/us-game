@@ -125,3 +125,6 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 NO_REDIRECT = urllib.request.build_opener(_NoRedirect)
 """An opener that raises the 3xx as an HTTPError, for a request that carries a credential or
 whose host must not change."""
+
+LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+"""The hosts a credential or an http request may go to without TLS."""

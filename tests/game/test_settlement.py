@@ -851,7 +851,7 @@ class CommandTest(Scenario):
         rows = {"players": [{"id": "a", "kind": "human", "display_name": "Ada", "owner_id": None, "operator_run": False,
                              "created_at": "2026-11-01T00:00:00.000Z", "retired_at": None, "deleted_at": None}]}
         with mock.patch("game.worker_client.Worker.players", return_value=rows), \
-                mock.patch.dict("os.environ", {"WORKER_ORIGIN": "http://x", "OPS_TOKEN": "t"}):
+                mock.patch.dict("os.environ", {"WORKER_ORIGIN": "https://x", "OPS_TOKEN": "t"}):
             first = self.run_main("players", "export", "--data", str(self.data))
             second = self.run_main("players", "export", "--data", str(self.data))
         self.assertEqual(first[1], "players.json: 1 Players, written\n")
@@ -862,7 +862,7 @@ class CommandTest(Scenario):
         sent = []
         packet = self.open("2026-W51", W50_LOCK)
         with mock.patch("game.worker_client.Worker.sync_questions", side_effect=lambda qs: sent.append(qs) or [qs[0]["id"]]), \
-                mock.patch.dict("os.environ", {"WORKER_ORIGIN": "http://x", "OPS_TOKEN": "t"}):
+                mock.patch.dict("os.environ", {"WORKER_ORIGIN": "https://x", "OPS_TOKEN": "t"}):
             code, out, _ = self.run_main("questions", "sync", "--data", str(self.data), "--now", "2026-12-07T06:00Z")
         self.assertEqual(code, 0)
         self.assertEqual({q["turn"] for q in sent[0]}, {"2026-W51"})

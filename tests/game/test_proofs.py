@@ -1,10 +1,12 @@
 """Lock proofs and Print evidence: `lock commit`, `lock upgrade`, the Worker client and snapshots,
 per ADR 0001, #9 point 5 and #22."""
 
+import contextlib
 import gzip
 import hashlib
 import http.client
 import http.server
+import io
 import json
 import os
 import shutil
@@ -17,6 +19,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from game import ots, proofs, raw, settlement, worker_client
+from game.__main__ import main
 from game.clock import lock_at
 from game.model import Evidence, Print, Week
 from game.turns import instant
@@ -566,7 +569,7 @@ class ClientTest(unittest.TestCase):
                 worker_client.Worker.from_env(self.now, operator=True)
         with unittest.mock.patch.dict("os.environ", {"WORKER_ORIGIN": self.origin}, clear=True):
             worker_client.Worker.from_env(self.now, operator=False)
-        with self.assertRaisesRegex(ValueError, "not an http"):
+        with self.assertRaisesRegex(ValueError, "is not an https origin"):
             worker_client.Worker("ftp://x", "t", None)
 
     def test_a_moved_question_goes_under_the_lock_it_moved_to(self):
@@ -575,6 +578,123 @@ class ClientTest(unittest.TestCase):
             {"id": "A/2026-12-07", "turn": TURN, "lock_at": "2026-12-07T05:00:00.000Z"},
             {"id": "B/2026-12-07", "turn": "2026-W51", "lock_at": "2026-12-14T05:00:00.000Z"},
         ])
+
+    def test_http_is_accepted_only_for_a_loopback_host(self):
+        for origin in ("https://worker.example", "http://127.0.0.1:8787", "http://localhost:8787/", "http://[::1]:8787"):
+            with self.subTest(origin=origin):
+                worker_client.Worker(origin, "t", None)
+        for origin in ("http://worker.example", "http://127.0.0.1.example", "http://localhost@worker.example",
+                       "ftp://127.0.0.1", "worker.example", ""):
+            with self.subTest(origin=origin), self.assertRaisesRegex(ValueError, "is not an https origin"):
+                worker_client.Worker(origin, "t", None)
+
+    def test_a_redirect_is_never_followed_so_the_token_stays_with_the_worker(self):
+        other = http.server.ThreadingHTTPServer(("127.0.0.1", 0), StubWorker)
+        threading.Thread(target=other.serve_forever, daemon=True).start()
+        self.addCleanup(other.server_close)
+        self.addCleanup(other.shutdown)
+
+        class Redirect(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                self.send_response(302)
+                self.send_header("Location", f"http://127.0.0.1:{other.server_port}/steal")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            do_PUT = do_GET
+
+        first = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Redirect)
+        threading.Thread(target=first.serve_forever, daemon=True).start()
+        self.addCleanup(first.server_close)
+        self.addCleanup(first.shutdown)
+        worker = worker_client.Worker(f"http://127.0.0.1:{first.server_port}", "SECRET-OPS-TOKEN", None)
+        for call in (worker.players, lambda: worker.sync_questions([]), lambda: worker.lock_dump(NAME)):
+            with self.assertRaisesRegex(worker_client.WorkerError, "302 redirect, not followed"):
+                call()
+        self.assertEqual(StubWorker.seen, [])
+
+
+class ShapeServer(http.server.BaseHTTPRequestHandler):
+    body = b""
+
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(self.body)))
+        self.end_headers()
+        self.wfile.write(self.body)
+
+    do_PUT = do_GET
+
+
+class WorkerCommandTest(DataCase):
+    """`players export` and `questions sync` against a Worker that answers the wrong shape."""
+
+    def setUp(self):
+        super().setUp()
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), ShapeServer)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        env = unittest.mock.patch.dict(os.environ, {"WORKER_ORIGIN": f"http://127.0.0.1:{server.server_port}", "OPS_TOKEN": "t"})
+        env.start()
+        self.addCleanup(env.stop)
+        self.players_file = self.data / "players.json"
+
+    def run_main(self, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                code = main(list(argv))
+            except SystemExit as exc:
+                code = 1 if isinstance(exc.code, str) else exc.code
+                if isinstance(exc.code, str):
+                    err.write(exc.code + "\n")
+        return code, out.getvalue(), err.getvalue()
+
+    def test_players_export_validates_the_shape_before_it_writes_anything(self):
+        keep = b'{"players":[{"id":"kept"}]}\n'
+        self.players_file.write_bytes(keep)
+        for body in (b"{}", b"[]", b"null", b'{"players":"x"}', b'{"players":[3]}', b'{"players":[{"id":3}]}',
+                     b'{"players":[{"id":"a","retired_at":"yesterday"}]}',
+                     b'{"players":[{"id":"a","deleted_at":"2026-12-01T00:00:00"}]}', b'{"players":[{"id":"a","retired_at":5}]}',
+                     b"not json"):
+            with self.subTest(body=body):
+                ShapeServer.body = body
+                code, out, err = self.run_main("players", "export", "--data", str(self.data))
+                self.assertEqual((code, out), (1, ""))
+                self.assertTrue(err.startswith("players export: "), err)
+                self.assertNotIn("Traceback", err)
+                self.assertEqual(self.players_file.read_bytes(), keep)
+
+    def test_players_export_with_no_players_json_yet_leaves_none_after_a_bad_answer(self):
+        ShapeServer.body = b"{}"
+        self.assertEqual(self.run_main("players", "export", "--data", str(self.data))[0], 1)
+        self.assertFalse(self.players_file.exists())
+
+    def test_a_well_formed_players_list_is_written(self):
+        ShapeServer.body = b'{"players":[{"id":"a","retired_at":"2026-12-01T00:00:00.000Z","deleted_at":null}]}'
+        code, out, _ = self.run_main("players", "export", "--data", str(self.data))
+        self.assertEqual((code, out), (0, "players.json: 1 Players, written\n"))
+
+    def test_questions_sync_validates_the_answer_shape(self):
+        now = (LOCK - timedelta(days=1)).isoformat()
+        for body in (b"{}", b"[]", b"null", b'{"changed":"x"}', b'{"changed":[1]}', b"not json"):
+            with self.subTest(body=body):
+                ShapeServer.body = body
+                code, out, err = self.run_main("questions", "sync", "--data", str(self.data), "--now", now)
+                self.assertEqual((code, out), (1, ""))
+                self.assertTrue(err.startswith(f"questions sync {TURN}: "), err)
+                self.assertNotIn("Traceback", err)
+        ShapeServer.body = b'{"changed":["EIA-CA/2026-12-07"]}'
+        code, out, _ = self.run_main("questions", "sync", "--data", str(self.data), "--now", now)
+        self.assertEqual(code, 0)
+        self.assertIn("1 Questions sent, 1 changed", out)
 
 
 if __name__ == "__main__":
