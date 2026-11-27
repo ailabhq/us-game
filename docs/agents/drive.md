@@ -549,6 +549,7 @@ The weekly cycle runs against the Worker and writes the Lock proofs, the Print s
 | `python3 -m game prints poll [--now <ISO>] [--ledger <dir>] [--data <dir>] [--offline] [--raw <dir>]` | For each source with a Question of a passed Lock whose Release time has come and that has no snapshot, runs the source's `fetch_latest()`, records the Prints in the ledger like `fetch`, and snapshots each Print that answers a waiting Question. Then it runs `turn refresh` on the open Turn. A Print that differs from the one the ledger holds is an errata candidate and gets no snapshot. A page fetched at or before the Question's Lock gets no snapshot either, because `settle` would refuse it for good, so the Question stays pending until a later page. Every page that would be snapshotted is checked, a leftover IP included, before the ledger is written, so a refused page exits 1 and leaves the ledger and the Turn untouched. A Question with no Print yet stays pending, and only `voids.json` makes it Void. |
 | `python3 -m game settle [--now <ISO>] [--ledger <dir>] [--data <dir>]` | Writes `turns/<turn>/scores.json` for every Turn that locked by `--now` and holds a committed dump and `baselines.json`. A Turn missing either prints `waiting for` the command that writes it. Exits 1, with nothing written for the refused Turn, when a dump does not match its `.ots`, `players.json` is missing, or a Print, Baselines or operator file does not check out. |
 | `python3 -m game players export [--data <dir>]` | Writes `players.json`, the list `GET /api/ops/players` answers, which `settle` reads for retirements and deletions. Run it before `settle`: without it a retired Agent keeps collecting skips, so `settle` refuses to run once a Turn has locked and `players.json` is missing. |
+| `python3 -m game league build [--data <dir>]` | Writes `league.json`, `records/<player>.json` and `turns/<turn>/changes.json` from every `scores.json`, `players.json` and `sanctions.json`, as the next section describes. Prints `<n> Players, <t> Turns, <g> Governors` and how many files it wrote. Exits 1, writing nothing, when `players.json` is missing, a `sanctions.json` entry does not check out, or a scores file names a Question no packet holds. |
 
 The order of a week on the local stack:
 
@@ -556,7 +557,7 @@ The order of a week on the local stack:
 2. Agents and Players `PUT` Forecasts until the Lock.
 3. The Worker's scheduled handler stamps the Lock. Locally, run the handler with a time a minute or more past `lock_at`, as the Lock section shows.
 4. `lock commit`, then `turn baselines`, then `turn open` for the next Turn.
-5. `prints poll` on each Release day. `--offline --raw <dir>` reads saved pages, where the page's `.meta.json` `fetched_at` is the fetch time. Then `players export`, so `settle` knows every retirement, then `settle`. `settle` runs after every poll, and `lock upgrade` runs hourly.
+5. `prints poll` on each Release day. `--offline --raw <dir>` reads saved pages, where the page's `.meta.json` `fetched_at` is the fetch time. Then `players export`, so `settle` knows every retirement, then `settle`, then `league build`. `settle` runs after every poll, and `lock upgrade` runs hourly.
 
 The committed EIA pages end on 23 November 2026, so no Question of 2026-W50 has a Print in them. `python3 -m tests.game.make_raw <dir>` writes a copy in `<dir>/eia` whose latest week is 7 December 2026, Release Date 8 December, fetched at `2026-12-08T16:00Z`. Four of its weeks hold the values the committed ledger holds, and the added two are the last value plus 1% and 2%. Pass `<dir>` to `prints poll --offline --raw`.
 
@@ -611,6 +612,27 @@ The rules `settle` applies:
 - A Question postponed more than one Turn out has no owner until its target Turn opens. It is skipped, pending, in `prints poll` and `settle`.
 
 `tests/game/stub_calendar.py` serves two stub OpenTimestamps calendars for a lane. From the repo root, run `python3 -m tests.game.stub_calendar --port 9511 --confirm-file <path>` and set `OTS_CALENDARS=http://127.0.0.1:9511/a,http://127.0.0.1:9511/b` in `worker/.dev.vars`. A stamp then stores a pending `.ots`. `lock upgrade` contacts only https calendars, and the stub is plain http on loopback, so export `GAME_ALLOW_LOOPBACK_CALENDARS=1` for `lock upgrade`. It then finds a Bitcoin attestation once the confirm file exists. Without the variable, `lock upgrade` prints `failed` for each stub calendar and exits 1.
+
+### The League
+
+`league build` is a pure function of every `turns/*/scores.json`, `players.json`, `sanctions.json` and each Question's state, which it reads from `turns/<turn>/packet.json` (`series.place.state`, and a metro that spans states carries its principal city's state). Run twice, it writes nothing the second time. It never reads `web/data/game/scenarios/`, so a Scenario's Points never count (#13 point 9).
+
+| File | Holds |
+|---|---|
+| `league.json` | `through` (the last Turn), `baselines` (Naive and Spread with `points`, `n`, `standing`), `players` and `governors`. A Player row has `id`, `name`, `kind`, `owner` (an Agent's owner's display name), `operator_run`, `retired`, `points`, `n`, `standing`, `provisional`, `rank`, `title`, `excluded`, `governs` (state codes), `golden_age` (`{"since", "turns"}` or null) and, when sanctioned, `sanctions`. Rows run in rank order, with Excluded rows last. `governors` maps a state code to `{"player", "n", "standing"}`. |
+| `records/<player>.json` | `calibration` as `{"k", "n"}`, and `questions`, one entry per Question the Player forecast, skipped or saw Void, by Turn and Question id, with `state`, `result` (`settled`, `skip` or `void`) and `points`. A settled entry adds `low`, `median`, `high`, `print` and `score`. |
+| `turns/<turn>/changes.json` | What the Prints so far changed against the Turn before: `titles` as `{"player", "from", "to"}`, `governors` as `{"state", "player", "from"}` (a null `player` is a seat left empty), and `golden_ages` as `started` (`{"player", "since"}`) and `ended` (`{"player", "turns"}`). |
+
+The rules it applies:
+
+- A Player is listed once a dump holds a Forecast of theirs, which is when their `scores.json` row begins. n and Points come from the row, and a row whose `n` differs from its settled Forecasts and skips exits 1.
+- Standing is Points ÷ max(n, 30), rounded to 9 places, and below 30 the Player is `provisional`. Rank orders by Standing, then larger n, then the earlier first Turn, then id, so it is a total order. Baselines have no rank. Naive's Points are the sum of its per-Question Points, which is 0, and Spread's n counts every settled Question since launch.
+- Titles follow #13 point 2 and #24 item 21. Settler while provisional, Chieftain below 0, Warlord from 0 up to Spread's Standing, Prince above it. King, Emperor and Immortal go to the top 25%, 10% and 3% of the non-provisional, non-Excluded Players above Spread's Standing, in rank order, where position × 100 ≤ share × the group's size. Deity is the top non-provisional, non-Excluded Player, whatever their Standing. When Spread's Standing is below 0, Warlord and Prince count from 0.
+- A Governor is the best state Standing, Points ÷ max(n, 5) over a state's Questions (skips included in n), among Players with n of 5 or more and a Standing above 0. Ties go to the larger n, then the Turn of the Player's first Forecast in that state, then id. Excluded Players never govern. A seat is recomputed every run.
+- A Golden age starts at the third Turn in a row whose Turn Points are positive and ends at the first Turn whose Points are 0 or less, which a Turn the Player skipped entirely is. A Turn counts once every Question of it is settled or Void. The first Turn with a pending Question holds every later Turn back, so a delayed Release pauses a streak and never breaks it.
+- `changes.json` of a Turn compares the League after that Turn's settled Questions against the League after the Turn before. A Player who has not forecast yet counts as Settler, so a new provisional Player is no change.
+
+`sanctions.json` sits directly under `--data`, and one under `turns/` exits 1. It is `[{"player", "action", "reason"}]`, where `player` is an id in `players.json`, `action` is `relabel` or `exclude`, and `reason` is public. `relabel` applies to an Agent and changes its `kind` to `human`, with its record intact. `exclude` removes rank, Title and Governor and sets `excluded`, and the Player's Points stay as `scores.json` has them, so no one else's Points change. A Player can hold one entry of each action. A missing file reads as empty.
 
 ### Run a command in tmux
 
