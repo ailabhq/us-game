@@ -201,6 +201,9 @@ def _draw_packet(
         for p in slate.picks
     ]
     for release_id, (holder, kept) in carried.items():
+        if any("moved_to" not in q for q in kept):
+            raise Refused(f"{holder}'s packet does not mark the Questions of Release {release_id} moved; run turn "
+                          f"baselines --now {instant(lock_at(holder))} first")
         moved = {"id": release_id, "at": instant(postponed[release_id].at)}
         for q in kept:
             s = series[q["series"]["id"]]
@@ -262,17 +265,20 @@ def refresh(turn: str, now: datetime, inputs: Inputs) -> bool:
 
 def baselines(turn: str, inputs: Inputs) -> dict:
     """Writes turns/<turn>/baselines.json: Naive and Spread for every Question that closes with
-    this Turn, rebuilt from the ledger as of lock_at."""
-    _, packet = _packet(inputs.data, turn)
+    this Turn, rebuilt from the ledger as of lock_at. A delay announced before the Lock but
+    recorded after it reaches the locked packet only here, which marks its Questions `moved_to`."""
+    path, packet = _packet(inputs.data, turn)
     locked = lock_at(turn)
     scheduled = inputs.scheduled()
     postponed, recorded = _checked_postponements(inputs, scheduled, locked)
     _check_renames(_merge(scheduled(locked)).values(), _pairs(packet), recorded)
     series, ledgers = inputs.series, _Ledgers(inputs.ledger)
-    out = []
+    out, questions = [], []
     for q in packet["questions"]:
-        if _moved_to(q["release"]["id"], turn, postponed):
+        if moved := _moved_to(q["release"]["id"], turn, postponed):
+            questions.append({**q, "moved_to": moved})
             continue
+        questions.append(q)
         s = series[q["series"]["id"]]
         if s.discontinued is not None:
             out.append({"id": q["id"], "void": _discontinued(s), "scale": q["scale"]})
@@ -285,6 +291,8 @@ def baselines(turn: str, inputs: Inputs) -> dict:
             raise Refused(f"{q['id']}: no Baselines at lock: {exc}") from exc
         out.append({"id": q["id"], **_baselines_json(b, s.decimals), "scale": q["scale"]})
     doc = {"turn": turn, "lock_at": instant(locked), "questions": out}
+    if questions != packet["questions"]:
+        _write(path, {**packet, "questions": questions})
     _write(inputs.data / "turns" / turn / "baselines.json", doc)
     return doc
 

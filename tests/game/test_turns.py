@@ -469,6 +469,10 @@ class CommandTest(unittest.TestCase):
         shutil.copy(FIXTURES / "postponements.json", self.data)
         self.run_cli("open", "--now", "2026-11-30T05:00Z", "--offline")
         with self.discontinue_ca():
+            code, _, _ = self.run_cli("open", "--now", "2026-12-07T05:00Z", "--offline")
+            self.assertEqual(code, "turn open 2026-W51: 2026-W50's packet does not mark the Questions of Release "
+                                   "eia-2026-12-08 moved; run turn baselines --now 2026-12-07T05:00:00.000Z first")
+            self.assertEqual(self.run_cli("baselines", "--now", "2026-12-07T05:00Z", "--offline")[0], 0)
             self.assertEqual(self.run_cli("open", "--now", "2026-12-07T05:00Z", "--offline")[0], 0)
             code, out, _ = self.run_cli("baselines", "--now", "2026-12-14T05:00Z", "--offline")
         self.assertEqual(code, 0)
@@ -552,10 +556,12 @@ class CommandTest(unittest.TestCase):
             self.assertEqual(code, f"turn {command} {'2026-W51' if command == 'open' else '2026-W50'}: {self.RENAMED}")
         self.assertEqual(sorted(p.name for p in (self.data / "turns").rglob("*.json")), ["packet.json"])
         shutil.copy(FIXTURES / "postponements.json", self.data)
-        for command, now in (("refresh", "2026-12-03T18:00Z"), ("baselines", "2026-12-07T05:00Z"),
-                             ("open", "2026-12-07T05:00Z"), ("baselines", "2026-12-14T05:00Z")):
+        for command, now in (("baselines", "2026-12-07T05:00Z"), ("open", "2026-12-07T05:00Z"),
+                             ("baselines", "2026-12-14T05:00Z")):
             self.assertEqual(self.run_cli(command, "--now", now, "--offline", "--raw", raw)[0], 0, command)
         self.assertEqual(self.settled("2026-W50"), [])
+        w50 = json.loads((self.data / "turns" / "2026-W50" / "packet.json").read_text())["questions"]
+        self.assertEqual({q.get("moved_to") for q in w50}, {"2026-W51"})
         w51 = self.settled("2026-W51")
         self.assertEqual(len(w51), 20)
         self.assertEqual(len({q for q in w51 if q.endswith("/2026-12-07")}), 10)
