@@ -163,6 +163,31 @@ EIA's no-value symbols, `NA`, `W`, `-` and `--`, become Void Prints whose reason
 
 `tests/fixtures/game/raw/eia/` holds the area page and the schedule page as fetched on 27 November 2026, with the week of 23 November 2026, and California's history page. `--offline` runs `fetch` and `schedule` from them. `backfill eia --offline` needs all 19 history pages, which a live `backfill eia` saves under `data/raw/game/eia/`. Then `python3 -m game backfill eia --offline --raw data/raw/game --ledger <empty dir>` rebuilds the ledger files that live run wrote, byte for byte. Only the pages the committed files came from rebuild the committed files. A new fetch can return other bytes, so its sha256 and fetch time differ.
 
+### DOL state claims
+
+Source `dol_claims` has 52 Series, `DOL-AL` to `DOL-WY` plus `DOL-DC` and `DOL-PR`. Each is the state's initial claims as reported on ETA 539, NSA, a whole number, for the week ending on a Saturday. The Print is `c3 + c7` in `ar539.csv`, the same number as the state's row on DOL's weekly page 8. DOL's Thursday advance figure (ETA 538) is not read. `DOL-AK`, `DOL-HI` and `DOL-PR` have population 0, because usaciv's `web/data` covers only the contiguous states and DC.
+
+| Command | What it does |
+|---|---|
+| `python3 -m game backfill dol_claims` | Reads each year's page-8 folder listing, `https://oui.doleta.gov/unemploy/page8/YYYY/`, from 2003, then every page it lists, about 1,230 requests. A Print's `first_seen_at` is its Release's due time. Today's `ar539.csv` is never read, because it holds revised values. |
+| `python3 -m game fetch dol_claims` | Reads `ar539.csv` for its newest week, then the page-8 listings for that year and the year before, then the newest posted page 8, which fills the states and weeks the CSV snapshot lacks. A Print's `first_seen_at` is the fetch time of the file that carried it. |
+| `python3 -m game schedule dol_claims --now <ISO>` | Reads `https://oui.doleta.gov/unemploy/claims_arch.asp` for the releases DOL moves off Thursday, and prints the next 5 Releases at or after `--now`. |
+
+DOL publishes a week on the Thursday after it ends, at 8:30 ET. It publishes on Wednesday instead when that Thursday is a federal holiday by `game.clock.federal_holidays()`, or when `claims_arch.asp` lists the Wednesday. The game's Release is due one day later, Friday or Thursday at 8:30 ET, in the same ET week. Its id names the week it reports, such as `dol_claims-2026-11-21`.
+
+A page 8 posts with the next week's release, a week after `ar539.csv` first carries its week. So `fetch` takes a week's first Print from the CSV, and a later page-8 reading that differs is an errata candidate.
+
+The archive has gaps, and each gap is a period with no Print. The folder listings lack 38 weeks: those ending 2 March 2019, 30 March to 5 October 2019, 24 December 2022, 30 August 2025, and 20 September to 1 November 2025. The page for the week ending 7 July 2012 is a copy of the next week's page, so `backfill` skips it. A blank page-8 cell, such as Puerto Rico for the week ending 29 July 2006, records no Print.
+
+`tests/fixtures/game/raw/dol_claims/` holds the saved pages that `fetch` and `schedule` read with `--offline`. They are `ar539.csv` cut to the weeks ending 21 March 2020, 14 November 2026 and 21 November 2026, `claims_arch.asp`, the 2025 and 2026 page-8 listings, and page 8 for 21 March 2020 and 14 November 2026. The newest CSV week, 21 November 2026, has no row for Nevada, Puerto Rico or Wyoming and no page 8.
+
+The committed `DOL-*.json` files are `backfill`'s output over the pages a live `backfill` saved under `data/raw/game/dol_claims/`. To rebuild them from those pages, without a request, run:
+
+```sh
+python3 -m game backfill dol_claims --offline --raw data/raw/game --ledger /tmp/dol-ledger
+(cd /tmp/dol-ledger && shasum -a 256 DOL-*.json) | (cd web/data/game/series && shasum -a 256 -c --quiet)
+```
+
 ### Fixture ledger
 
 `tests/fixtures/game/ledger` holds six made-up Series from source `fixture`. Each monthly Print is first seen on the 20th of the next month at 15:00Z. Each weekly Print is first seen 6 days after its week ends, at 14:00Z.
