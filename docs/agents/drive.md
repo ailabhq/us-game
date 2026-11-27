@@ -407,8 +407,8 @@ The `game` package is the game's pipeline. It uses only the standard library and
 | `python3 -m game score --low <l> --median <m> --high <h> --print <y> --naive <n> --scale <s>` | Prints the Score, Naive's Score and the Points for one Forecast. `--print void` scores a Void Print, which earns 0 Points. |
 | `python3 -m game eligible [--source <name>] [--now <ISO>] [--ledger <dir>]` | Prints one line per Series in the ledger, eligible or the reason it isn't, then a count. A Series is discontinued when its source module or its ledger header says so, and the source module's reason wins. `baselines` and the `turn` commands read it the same way. |
 | `python3 -m game ledger record <series_id> <period> <value> [--now <ISO>] [--release <id>] [--ledger <dir>]` | Adds a first Print with `first_seen_at` set to `--now`. A different value for a recorded period exits 1 and leaves the file unchanged. The same value again changes nothing. |
-| `python3 -m game fetch <source> [--now <ISO>] [--ledger <dir>] [--offline] [--raw <dir>]` | Records the Prints on the source's latest pages and prints `<source>: <n> Series, <k> new Prints`. A Print the ledger already holds is not recorded again. A Print keeps its release time as `first_seen_at` only when no Lock, a Monday 00:00 ET, passed between that release and the fetch. Otherwise it is first seen at the fetch time. A late fetch then never changes what the ledger held at a passed Lock, so the Baselines frozen at that Lock still rebuild from the ledger (#24 item 3). |
-| `python3 -m game backfill <source> [--now <ISO>] [--ledger <dir>] [--offline] [--raw <dir>]` | Records the source's first-Print history at the agency's release times, with the same summary line. It builds the history before launch only. After launch, `fetch` fills a gap. |
+| `python3 -m game fetch <source> [--now <ISO>] [--ledger <dir>] [--offline] [--raw <dir>]` | Records the Prints on the source's latest pages and prints `<source>: <n> Series, <k> new Prints`. A Print the ledger already holds is not recorded again. A Print keeps its release time as `first_seen_at` only when no Lock, a Monday 00:00 ET, passed between that release and the fetch. Otherwise it is first seen at the fetch time. A late fetch then never changes what the ledger held at a passed Lock, so the Baselines frozen at that Lock still rebuild from the ledger (#24 item 3). A source that sets `VOIDS_TO_DISCONTINUE` to N gets one more rule, in `fetch` and `backfill` alike. A Series whose latest N Prints are Voids is `discontinued` in its ledger header, with the reason `not listed after <last period with a value>`, and takes no further Void. Its next value clears the flag, and a rerun changes nothing. A reason the source declares always wins. |
+| `python3 -m game backfill <source> [--now <ISO>] [--ledger <dir>] [--offline] [--raw <dir>]` | Records the source's first-Print history at the agency's release times, with the same summary line. It builds the history before launch only. After launch, `fetch` fills a gap, as far back as its source re-reads, such as the last 3 months for `census_permits`. |
 | `python3 -m game schedule <source> [--now <ISO>] [--offline] [--raw <dir>]` | Lists the source's next 5 Releases at or after `--now`, in ET and UTC. Exits 1 when none is scheduled. |
 
 `--now` is an ISO instant with a time zone, such as `2026-12-07T05:00Z`, and defaults to the current time. It is the only way to move the pipeline's clock. `--ledger` defaults to `web/data/game/series`, which holds the committed ledger files, one per Series.
@@ -477,6 +477,35 @@ EIA's no-value symbols, `NA`, `W`, `-` and `--`, become Void Prints whose reason
 
 `tests/fixtures/game/raw/eia/` holds the area page and the schedule page as fetched on 27 November 2026, with the week of 23 November 2026, and California's history page. `--offline` runs `fetch` and `schedule` from them. `backfill eia --offline` needs all 19 history pages, which a live `backfill eia` saves under `data/raw/game/eia/`. Then `python3 -m game backfill eia --offline --raw data/raw/game --ledger <empty dir>` rebuilds the ledger files that live run wrote, byte for byte. Only the pages the committed files came from rebuild the committed files. A new fetch can return other bytes, so its sha256 and fetch time differ.
 
+### Census building permits
+
+Source `census_permits` reads Census's monthly `c` files for counties (`County/coYYMMc.txt`), states (`State/stYYMMc.txt`) and metros, under `https://www2.census.gov/econ/bps/`. Metro files sit in `Metro (ending 2023)/maYYMMc.txt` up to December 2023 and in `CBSA (beginning Jan 2024)/cbsaYYMMc.txt` after. A Print is the month's permitted housing units with imputation, summed over all building sizes. The files also carry a "reported only" estimate, which the game never uses.
+
+| Series | Places | History from |
+|---|---|---|
+| `BPS-CO-<5-digit FIPS>` | The 3,010 counties on usaciv's map that a county file lists. | January 2000 for 699 counties, January 2022 for most others |
+| `BPS-ST-<2-digit FIPS>` | The 50 states and DC. Alaska and Hawaii are off the map and carry population 0. | January 2000 |
+| `BPS-CBSA-<CBSA code>` | The 383 metros and 141 micros on usaciv's map, place kind `metro` or `micro`. | `Metro (ending 2023)` files list 368 of the metros and 7 of the micros under the same CBSA code: 341 from January 2004 and 34 from 2006 to 2019, 23 of them from January 2014. The rest start in January 2024. |
+
+A place that a released file leaves out, after the place has printed, gets a Void Print whose reason names the file, such as `not in co2610c.txt` (#6 point 4). The source sets `VOIDS_TO_DISCONTINUE` to 12, so after 12 Voids in a row the CLI marks the Series `discontinued` and records no more Voids for it. If Census lists the place again, its value is recorded and the flag clears, and eligibility follows the usual #14 rule. In the committed ledger 15 counties carry such a reason, such as Robertson County, TX, `not listed after 2024-10`. Census stopped listing 11 more counties, in Michigan, New Mexico and Oregon, and now counts them in its "Balance of State" rows. The source declares those Series `discontinued` with a `folded into` reason, and they get no Voids.
+
+A month's Release is at 08:00 ET on the day the schedule page `https://www.census.gov/construction/bps/schedule.html` lists. For a month the page no longer lists, the day comes from `RELEASE_DAYS` in the source, which covers January 2000 to November 2027. Census posted revised permits on their own schedule until November 2017. Through 2009 that was mostly the New Residential Sales day, and from 2011 mostly one workday later. Those months take Census's revised-permits day from Wayback captures of its own pages, except two stretches that no capture lists. December 2009 to February 2010 take the 18th workday, which every captured month without a holiday follows. January to March 2000 and every month from December 2017 take the New Residential Sales day from Census's `historic_release_dates.xls`. From December 2017 revised permits come out that day. Past that table, the Release is the 17th workday of the next month. `schedule` prints the page's dates.
+
+`fetch` records the last 3 months released by `--now`, which takes 9 requests plus the schedule page. It catches a missed run and two months released on one day, as on 13 January 2026. A fetched Print is first seen at its Release, unless the fetch came first. The command also uses the fetch time when a Lock passed between the Release and the fetch. `backfill` records every month from the first file, each first seen at its Release.
+
+Census re-posted two files, so their Prints date from the time its directory listing gives. The July 2018 county file was replaced at 16:13 ET on 20 September 2018 to add counties the first file missed, and Census never said which. The September 2006 state file gained the District of Columbia's row at 15:24 ET on 23 May 2018. Backfilled Prints carry no evidence, because their release id, `bps-YYYY-MM`, names the file.
+
+The saved fixtures in `tests/fixtures/game/raw/census_permits/` hold the schedule table, the full county, state and CBSA files for August to October 2026, and the July 2018 county file cut to a few places. These commands run offline on them:
+
+```sh
+python3 -m game schedule census_permits --offline --now 2027-07-19T12:00Z
+python3 -m game fetch census_permits --offline --now 2026-11-27T18:00Z --ledger /tmp/<lane>-ledger
+```
+
+A live `backfill census_permits` makes 919 requests and saves about 66 MB under `data/raw/game/census_permits/`. To rebuild the committed ledger from those saved files without a request, run `python3 -m game backfill census_permits --offline --raw data/raw/game`.
+
+Census's firewall answers "Request Rejected" with status 200 for `State/st0811c.txt`, so the source requests that file as `State/st0811%63.txt`. The run fails on any other page that is not a permits file.
+
 ### DOL state claims
 
 Source `dol_claims` has 52 Series, `DOL-AL` to `DOL-WY` plus `DOL-DC` and `DOL-PR`. Each is the state's initial claims as reported on ETA 539, NSA, a whole number, for the week ending on a Saturday. The Print is `c3 + c7` in `ar539.csv`, or the state's row on DOL's weekly page 8. The two can differ even before page 8 posts, because a state revises the CSV in between: California for the week ending 10 October 2020 read 226,179 in the CSV and 176,083 on page 8, and Nebraska for the week ending 24 October 2026 read 465 and 488. DOL's Thursday advance figure (ETA 538) is not read. `DOL-AK`, `DOL-HI` and `DOL-PR` have population 0, because usaciv's `web/data` covers only the contiguous states and DC.
@@ -503,7 +532,6 @@ The committed `DOL-*.json` files are `backfill`'s output over the pages a live `
 python3 -m game backfill dol_claims --offline --raw data/raw/game --ledger /tmp/dol-ledger
 (cd /tmp/dol-ledger && shasum -a 256 DOL-*.json) | (cd web/data/game/series && shasum -a 256 -c --quiet)
 ```
-
 ### Fixture ledger
 
 `tests/fixtures/game/ledger` holds six made-up Series from source `fixture`. Each monthly Print is first seen on the 20th of the next month at 15:00Z. Each weekly Print is first seen 6 days after its week ends, at 14:00Z.

@@ -196,10 +196,13 @@ def _getter(args, source: str) -> raw.Get:
 
 
 def _record_all(
-    directory: Path, declared: Iterable[Series], prints: list[Print]
+    directory: Path, declared: Iterable[Series], prints: list[Print], voids_to_discontinue: int | None = None
 ) -> tuple[list[tuple[Path, Ledger]], int, list[str]]:
     """Records the Prints in memory. Returns the ledgers to save, the number of new Prints, and the
-    errata candidates: Prints whose reading differs from the one the ledger holds, which stays."""
+    errata candidates: Prints whose reading differs from the one the ledger holds, which stays.
+
+    With `voids_to_discontinue`, a Series whose latest that many Prints are Voids is discontinued
+    and takes no further Void. Its next value lifts the flag. A reason the source declares wins."""
     by_id = {s.id: s for s in declared}
     opened: dict[str, Ledger] = {}
     changed: set[str] = set()
@@ -210,11 +213,9 @@ def _record_all(
             raise ValueError(f"a Print for {p.series_id}, which the source does not declare")
         if s.id not in opened:
             path = ledger.path_for(directory, s.id)
-            led = Ledger.load(path) if path.exists() else Ledger(s)
-            if led.series != s:
-                led.series = s
-                changed.add(s.id)
-            opened[s.id] = led
+            opened[s.id] = Ledger.load(path) if path.exists() else Ledger(s)
+        if p.value is None and _last_value_before_voids(opened[s.id], voids_to_discontinue, p.period):
+            continue
         try:
             added = opened[s.id].record(p)
         except Conflict as exc:
@@ -223,7 +224,25 @@ def _record_all(
         if added:
             new += 1
             changed.add(s.id)
+    for sid, led in opened.items():
+        s = by_id[sid]
+        last = None if s.discontinued else _last_value_before_voids(led, voids_to_discontinue)
+        header = replace(s, discontinued=f"not listed after {last}") if last else s
+        if led.series != header:
+            led.series = header
+            changed.add(sid)
     return [(ledger.path_for(directory, sid), opened[sid]) for sid in sorted(changed)], new, candidates
+
+
+def _last_value_before_voids(led: Ledger, n: int | None, before=None):
+    """The last period with a value, when the ledger's latest `n` Prints, or its latest `n` before
+    period `before`, are all Voids."""
+    if not n:
+        return None
+    periods = sorted(q for q in led.versions if before is None or q < before)
+    if len(periods) < n or any(led.current(q).value is not None for q in periods[-n:]):
+        return None
+    return next((q for q in reversed(periods) if led.current(q).value is not None), None)
 
 
 def _seen_since_the_last_lock(p: Print, now: datetime) -> Print:
@@ -242,7 +261,9 @@ def _collect(args, step: str) -> int:
         prints = getattr(mod, step)(args.now, _getter(args, args.source))
         if step == "fetch_latest":
             prints = [_seen_since_the_last_lock(p, args.now) for p in prints]
-        changed, new, candidates = _record_all(args.ledger, mod.SERIES, prints)
+        changed, new, candidates = _record_all(
+            args.ledger, mod.SERIES, prints, getattr(mod, "VOIDS_TO_DISCONTINUE", None)
+        )
     except (OSError, HTTPException, ValueError) as exc:
         sys.exit(f"{args.source} {args.command}: {exc}")
     for path, led in changed:
