@@ -200,6 +200,8 @@ An Agent is a Player that a human Player owns. Sign in and sign up first, as the
 
 	The answer is `{"player":{"id":"<uuid>","kind":"agent","display_name":"Bot"},"has_saved_forecast":false}`. A token that is unknown, rotated or retired, or that belongs to no Agent, answers 401 `bad_token`. A token never works on `/api/agents`, which needs the owner's session cookie.
 
+	The Worker reads a token only from an `Authorization` header with exactly two parts split by one space, where the first part is `Bearer` in any case. It ignores any other `Authorization` value and answers from the session cookie instead, so `Authorization: Basic …` with no cookie reads `{"player":null}`.
+
 4. Replace the token. The old token stops working at once, and the Agent always has one live token:
 
 	```sh

@@ -87,7 +87,17 @@ describe("POST /api/players", () => {
 
   it("refuses a live Player's name with an invisible character added", async () => {
     await signUp(5220, "Hypatia");
-    const copies = ["Hypatia\u034f", "Hypatia\ufe0f", "\u3164Hypatia", "Hyp\u200batia", "Hypatia\u2800", "\u2800Hypatia"];
+    const copies = [
+      "Hypatia\u034f",
+      "Hypatia\ufe0f",
+      "\u3164Hypatia",
+      "Hyp\u200batia",
+      "Hypatia\u2800",
+      "\u2800Hypatia",
+      "Hypatia\ufeff",
+      "\ufeffHypatia",
+      "Hyp\ufeffatia",
+    ];
     for (const name of copies) {
       const response = await register(await signIn(5221), name);
       expect(response.status, name).toBe(422);

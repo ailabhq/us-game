@@ -78,9 +78,12 @@ export async function requireSession(request, env, nowMs) {
   return session;
 }
 
-export async function requireAgent(request, env) {
-  const [scheme, token] = (request.headers.get("Authorization") ?? "").split(" ");
-  if (scheme !== "Bearer" || !token) throw new HttpError(401, "bad_token");
+export function bearerToken(request) {
+  const parts = (request.headers.get("Authorization") ?? "").split(" ");
+  return parts.length === 2 && parts[0].toLowerCase() === "bearer" && parts[1] ? parts[1] : null;
+}
+
+export async function readAgent(env, token) {
   const row = await env.DB.prepare(
     `SELECT p.id, p.kind, p.display_name,
        EXISTS (SELECT 1 FROM forecast_versions f WHERE f.player_id = p.id) AS has_saved_forecast

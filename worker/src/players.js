@@ -1,6 +1,6 @@
 import { githubIdHash } from "./auth.js";
 import { HttpError, iso, now, readJson } from "./http.js";
-import { readSession, requireAgent, requireSession } from "./session.js";
+import { bearerToken, readAgent, readSession, requireSession } from "./session.js";
 
 const maxNameLength = 40;
 const reservedKeys = new Set(["naive", "spread", "mmf ensemble"]);
@@ -10,7 +10,7 @@ const emojiJoiners =
   /(?<=\p{Extended_Pictographic})\u{FE0F}|\u{FE0F}(?=\u{20E3})|(?<=\p{Extended_Pictographic}[\u{FE0F}\p{Emoji_Modifier}]?)\u{200D}(?=\p{Extended_Pictographic})/gu;
 
 function collapseSpaces(text) {
-  return text.replace(/\s+/gu, " ").trim();
+  return text.replace(/[^\S\u{FEFF}]+/gu, " ").replace(/^ | $/g, "");
 }
 
 export function displayKey(name) {
@@ -36,8 +36,9 @@ export function parseName(raw) {
 }
 
 async function getSession(request, env) {
-  if (request.headers.has("Authorization")) {
-    const agent = await requireAgent(request, env);
+  const token = bearerToken(request);
+  if (token) {
+    const agent = await readAgent(env, token);
     return Response.json({ player: agent.player, has_saved_forecast: agent.hasSavedForecast });
   }
   const session = await readSession(request, env, now(request, env));
