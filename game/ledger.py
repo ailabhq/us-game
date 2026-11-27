@@ -1,7 +1,8 @@
 """The first-Print ledger: one JSON file per Series under web/data/game/series/.
 
-The file holds the Series and every version of every Print, one Print per line. A period's
-first version is its first Print. Each later version is an erratum and carries its notice URL.
+The file holds the Series, each evidence object once under its page's sha256, and every version
+of every Print, one Print per line. A Print cites its evidence by sha256. A period's first
+version is its first Print. Each later version is an erratum and carries its notice URL.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ class Conflict(Exception):
 class Ledger:
     series: Series
     versions: dict[Period, list[Print]] = field(default_factory=dict)
+    _evidence: dict[str, Evidence] = field(default_factory=dict, repr=False, compare=False)
 
     def current(self, period: Period) -> Print | None:
         found = self.versions.get(period)
@@ -34,11 +36,13 @@ class Ledger:
     def record(self, p: Print) -> bool:
         """Add a first Print. Returns False when the ledger already holds the same reading for its period."""
         self._own(p)
+        p = self._known_evidence(p)
         if p.notice is not None:
             raise ValueError(f"{p.series_id} {p.period}: a first Print carries no notice; only errata() records one")
         current = self.current(p.period)
         if current is None:
             self.versions[p.period] = [p]
+            self._keep_evidence(p)
             return True
         if (current.value, current.void) == (p.value, p.void):
             return False
@@ -49,12 +53,15 @@ class Ledger:
 
     def errata(self, p: Print, notice_url: str) -> None:
         self._own(p)
+        p = self._known_evidence(p)
         current = self.current(p.period)
         if current is None:
             raise Conflict(f"{p.series_id} {p.period}: no Print to correct")
         if p.first_seen_at <= current.first_seen_at:
             raise Conflict(f"{p.series_id} {p.period}: an erratum must be seen after the version it corrects")
-        self.versions[p.period].append(replace(p, notice=notice_url))
+        p = replace(p, notice=notice_url)
+        self.versions[p.period].append(p)
+        self._keep_evidence(p)
 
     def as_of(self, t: datetime) -> list[Print]:
         """The latest version of each period seen at or before t, in period order."""
@@ -76,6 +83,16 @@ class Ledger:
                 f"whose weeks end on {self.series.week_ends}"
             )
 
+    def _known_evidence(self, p: Print) -> Print:
+        """A file stores one evidence object per page body. A Print whose page bytes the ledger
+        already holds takes the stored url and fetch time."""
+        known = self._evidence.get(p.evidence.sha256) if p.evidence is not None else None
+        return p if known is None or known == p.evidence else replace(p, evidence=known)
+
+    def _keep_evidence(self, p: Print) -> None:
+        if p.evidence is not None:
+            self._evidence.setdefault(p.evidence.sha256, p.evidence)
+
     @classmethod
     def load(cls, path: Path) -> Ledger:
         doc = json.loads(path.read_text(encoding="utf-8"))
@@ -83,10 +100,17 @@ class Ledger:
         if series.id != path.stem:
             raise ValueError(f"{path}: holds Series {series.id}")
         ledger = cls(series)
+        for sha, ev in doc["evidence"].items():
+            ledger._evidence[sha] = Evidence(ev["url"], sha, _parse_instant(ev["fetched_at"]))
+        cited = set()
         for raw in doc["prints"]:
-            p = _parse_print(raw, series)
+            p = _parse_print(raw, series, ledger._evidence)
             ledger._own(p)
             ledger.versions.setdefault(p.period, []).append(p)
+            if p.evidence is not None:
+                cited.add(p.evidence.sha256)
+        if uncited := set(ledger._evidence) - cited:
+            raise ValueError(f"{path}: no Print cites evidence {', '.join(sorted(uncited))}")
         for period, versions in ledger.versions.items():
             versions.sort(key=lambda p: p.first_seen_at)
             if versions[0].notice is not None or any(v.notice is None for v in versions[1:]):
@@ -96,13 +120,18 @@ class Ledger:
         return ledger
 
     def save(self, path: Path) -> None:
-        lines = [
-            json.dumps(_print_json(p, self.series.decimals), ensure_ascii=False)
-            for period in sorted(self.versions)
-            for p in self.versions[period]
+        prints = [p for period in sorted(self.versions) for p in self.versions[period]]
+        evidence = {p.evidence.sha256: p.evidence for p in prints if p.evidence is not None}
+        entries = [
+            f"{json.dumps(e.sha256)}: {json.dumps({'url': e.url, 'fetched_at': instant_text(e.fetched_at)}, ensure_ascii=False)}"
+            for e in sorted(evidence.values(), key=lambda e: (e.fetched_at, e.url, e.sha256))
         ]
-        body = "[\n  " + ",\n  ".join(lines) + "\n ]" if lines else "[]"
-        text = f'{{"series": {json.dumps(_series_json(self.series), ensure_ascii=False)},\n "prints": {body}}}\n'
+        lines = [json.dumps(_print_json(p, self.series.decimals), ensure_ascii=False) for p in prints]
+        text = (
+            f'{{"series": {json.dumps(_series_json(self.series), ensure_ascii=False)},\n'
+            f' "evidence": {_block(entries, "{", "}")},\n'
+            f' "prints": {_block(lines, "[", "]")}}}\n'
+        )
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(path.name + ".tmp")
         tmp.write_text(text, encoding="utf-8")
@@ -111,6 +140,10 @@ class Ledger:
 
 def path_for(directory: Path, series_id: str) -> Path:
     return directory / f"{series_id}.json"
+
+
+def _block(lines: list[str], open_: str, close: str) -> str:
+    return f"{open_}\n  " + ",\n  ".join(lines) + f"\n {close}" if lines else open_ + close
 
 
 def load_all(directory: Path) -> list[Ledger]:
@@ -174,14 +207,16 @@ def _print_json(p: Print, decimals: int) -> dict:
     out["release"] = p.release_id
     out["first_seen_at"] = instant_text(p.first_seen_at)
     if p.evidence is not None:
-        out["evidence"] = {"url": p.evidence.url, "sha256": p.evidence.sha256, "fetched_at": instant_text(p.evidence.fetched_at)}
+        out["evidence"] = p.evidence.sha256
     if p.notice is not None:
         out["notice"] = p.notice
     return out
 
 
-def _parse_print(d: dict, series: Series) -> Print:
-    ev = d.get("evidence")
+def _parse_print(d: dict, series: Series, evidence: dict[str, Evidence]) -> Print:
+    sha = d.get("evidence")
+    if sha is not None and sha not in evidence:
+        raise ValueError(f"{series.id} {d['period']}: cites evidence {sha}, which the file does not hold")
     return Print(
         series_id=series.id,
         period=series.cadence.period(d["period"]),
@@ -189,6 +224,6 @@ def _parse_print(d: dict, series: Series) -> Print:
         void=d.get("void"),
         release_id=d["release"],
         first_seen_at=_parse_instant(d["first_seen_at"]),
-        evidence=Evidence(ev["url"], ev["sha256"], _parse_instant(ev["fetched_at"])) if ev else None,
+        evidence=evidence[sha] if sha is not None else None,
         notice=d.get("notice"),
     )

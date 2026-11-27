@@ -2,6 +2,7 @@
 
 import contextlib
 import io
+import json
 import math
 import tempfile
 import unittest
@@ -10,8 +11,8 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from game.__main__ import main
-from game.ledger import Conflict, Ledger, path_for
-from game.model import Adjustment, Cadence, Month, Place, Print, Series, Week
+from game.ledger import LEDGER_DIR, Conflict, Ledger, path_for
+from game.model import Adjustment, Cadence, Evidence, Month, Place, Print, Series, Week
 
 SERIES = Series("LASST390000000000003", "test", Place("state", "39", "Ohio", "OH"), "percent", 1,
                 Adjustment.SA, Cadence.MONTHLY, 11_800_000)
@@ -125,6 +126,55 @@ class LedgerTest(unittest.TestCase):
         self.path.write_text(text)
         with self.assertRaises(ValueError):
             Ledger.load(self.path)
+
+
+class EvidenceTest(unittest.TestCase):
+    PAGE = Evidence("https://example.invalid/page", "ab" * 32, T0)
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        self.path = path_for(self.dir, SERIES.id)
+
+    def test_prints_from_one_page_share_one_evidence_object(self):
+        ledger = Ledger(SERIES)
+        ledger.record(replace(p(Month(2026, 9), 4.2), evidence=self.PAGE))
+        ledger.record(replace(p(Month(2026, 10), 4.3), evidence=self.PAGE))
+        ledger.save(self.path)
+        doc = json.loads(self.path.read_text())
+        self.assertEqual(doc["evidence"], {self.PAGE.sha256: {"url": self.PAGE.url, "fetched_at": "2026-11-20T15:00:00Z"}})
+        self.assertEqual({x["evidence"] for x in doc["prints"]}, {self.PAGE.sha256})
+        self.assertEqual(Ledger.load(self.path).current(Month(2026, 10)).evidence, self.PAGE)
+
+    def test_the_same_page_bytes_fetched_again_keep_the_first_url_and_fetch_time(self):
+        ledger = Ledger(SERIES)
+        ledger.record(replace(p(Month(2026, 9), 4.2), evidence=self.PAGE))
+        again = Evidence("https://example.invalid/mirror", self.PAGE.sha256, T1)
+        ledger.record(replace(p(Month(2026, 10), 4.3), evidence=again))
+        self.assertEqual(ledger.current(Month(2026, 10)).evidence, self.PAGE)
+
+    def test_load_refuses_a_print_citing_evidence_the_file_lacks(self):
+        ledger = Ledger(SERIES)
+        ledger.record(replace(p(Month(2026, 10), 4.3), evidence=self.PAGE))
+        ledger.save(self.path)
+        self.path.write_text(self.path.read_text().replace(f'"evidence": "{self.PAGE.sha256}"', '"evidence": "' + "cd" * 32 + '"'))
+        with self.assertRaisesRegex(ValueError, "cites evidence"):
+            Ledger.load(self.path)
+
+    def test_load_refuses_evidence_no_print_cites(self):
+        ledger = Ledger(SERIES)
+        ledger.record(replace(p(Month(2026, 10), 4.3), evidence=self.PAGE))
+        ledger.save(self.path)
+        self.path.write_text(self.path.read_text().replace(f', "evidence": "{self.PAGE.sha256}"', ""))
+        with self.assertRaisesRegex(ValueError, "no Print cites"):
+            Ledger.load(self.path)
+
+    def test_every_committed_ledger_saves_back_to_the_same_bytes(self):
+        files = sorted(LEDGER_DIR.glob("*.json")) + sorted((Path(__file__).parents[1] / "fixtures/game/ledger").glob("*.json"))
+        self.assertGreater(len(files), 19)
+        for f in files:
+            with self.subTest(f.name):
+                Ledger.load(f).save(self.path)
+                self.assertEqual(self.path.read_bytes(), f.read_bytes())
 
 
 class WeekEndingTest(unittest.TestCase):
