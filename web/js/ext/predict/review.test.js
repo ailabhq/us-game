@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { agentForecastsHtml, agentRowHtml, errorText, HONOUR_LINE, menuChoice, refusalHtml, refusalText, signupHtml, tokenPanelHtml } from "./account.js";
+import { agentForecastsHtml, agentRowHtml, errorHtml, errorText, HONOUR_LINE, menuChoice, refusalHtml, refusalText, signupHtml, tokenPanelHtml } from "./account.js";
+import { esc } from "../../format.js";
 import { createApi, parseSession } from "./api.js";
 import { createCoach } from "./coach.js";
 import { createDrafts } from "./drafts.js";
@@ -298,4 +299,23 @@ test("every Worker error a screen can meet has words, and an unknown one still s
     assert.notEqual(errorText(code), `Something went wrong (${code}).`, code);
   }
   assert.equal(errorText("weird"), "Something went wrong (weird).");
+});
+
+test("a 404 reads as the call that got it: an Agent, a Forecast save, or a withdraw", () => {
+  assert.equal(errorText("not_found", "agent"), "That Agent is not yours, or no longer exists.");
+  assert.match(errorText("not_found", "forecast"), /isn't open for saving yet/);
+  assert.doesNotMatch(errorText("not_found", "forecast"), /Agent/);
+  assert.match(errorText("not_found", "withdraw"), /no saved Forecast/);
+  assert.equal(errorText("not_found"), "Something went wrong (not_found).");
+  assert.equal(errorText("locked", "forecast"), errorText("locked"), "a code with one meaning has one text in every scope");
+});
+
+test("a lost session offers the way to sign in again, and no other error carries a link", () => {
+  const href = `/auth/github?return=${encodeURIComponent("/#turn=review")}`;
+  const html = errorHtml("no_session", "agent", href);
+  assert.match(html, /^Your session ended\. <a [^>]*data-pr="signin"[^>]*href="\/auth\/github\?return=%2F%23turn%3Dreview"[^>]*>Sign in with GitHub again<\/a>\.$/);
+  assert.equal(errorHtml("internal", "agent", href).includes("<a"), false);
+  assert.equal(errorHtml("not_found", "forecast", href), esc(errorText("not_found", "forecast")));
+  assert.equal(errorHtml("no_session", "agent", `"><img src=x>`).includes("<img"), false, "the link is escaped");
+  assert.equal(errorHtml(X, "agent", href).includes("<img"), false, "so is a code the Worker made up");
 });

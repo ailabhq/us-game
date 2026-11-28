@@ -147,6 +147,7 @@ button.pr-row:hover { border-color: var(--gold); }
 .pr-menuitem:hover, .pr-menuitem:focus-visible { background: rgba(201,164,92,.2); outline: none; }
 .pr-err { margin: 8px 0; padding: 6px 9px; font-size: 12px; border-left: 3px solid #d9674c; border-radius: 4px; background: rgba(217,103,76,.14); }
 .pr-err[hidden] { display: none; }
+.pr-errlink { color: var(--gold-bright); font-weight: 600; }
 .pr-row[data-state="error"] { border-color: #d9674c; }
 .pr-row[data-state="saved"] { border-color: rgba(95,174,106,.6); }
 .pr-row[data-state="error"], .pr-row[data-state="saved"] { grid-template-columns: 22px 1fr; }

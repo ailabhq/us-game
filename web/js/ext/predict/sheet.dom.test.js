@@ -239,3 +239,52 @@ test("an Agent's token is shown once and is written to no storage, no URL and no
   }
   assert.equal(m.storages.every((s) => s.written.every((w) => !/token/i.test(w))), true);
 });
+
+test("a save the server answers 404 says the Question is not open for saving, not that an Agent is missing", async () => {
+  const m = mount({ api: recordingApi({ saveForecast: () => refused("not_found", 404) }) });
+  m.sheet.setSession(PLAYER, []);
+  holdDrafts(m, [3.5, null, null]);
+  m.sheet.open({ kind: "review" });
+  m.$('[data-pr="save"]').click();
+  await settle();
+  const row = m.text('[data-pr="row"][data-i="0"]');
+  assert.match(row, /isn't open for saving yet/);
+  assert.doesNotMatch(row, /Agent/);
+  assert.equal(m.drafts.ids().length, 1, "the Draft is kept");
+});
+
+const SIGN_IN = "/auth/github?return=%2F%23turn%3Dreview";
+
+test("a lost session on the sign-up form offers sign-in", async () => {
+  const m = mount({ api: recordingApi({ register: refused("no_session", 401) }) });
+  m.sheet.open({ kind: "review" });
+  m.sheet.setSession(NO_PLAYER, []);
+  m.$('[data-pr="signup-name"]').enter("Ada");
+  m.$('[data-pr="signup-form"]').submit();
+  await settle();
+  assert.equal(m.$('[data-pr="signin"]').getAttribute("href"), SIGN_IN);
+  assert.equal(m.$('[data-pr="signup-error"]').hidden, false);
+});
+
+test("a lost session on My Agents offers sign-in", async () => {
+  const m = mount({ api: recordingApi({ createAgent: refused("no_session", 401) }) });
+  await openAgents(m);
+  m.$('[data-pr="agent-name"]').enter("Bot");
+  m.$('[data-pr="agent-attest"]').check(true);
+  m.$('[data-pr="agent-form"]').submit();
+  await settle();
+  assert.equal(m.$('[data-pr="signin"]').getAttribute("href"), SIGN_IN);
+  assert.equal(m.$('[data-pr="agents-error"]').hidden, false);
+});
+
+test("a lost session on Delete account offers sign-in", async () => {
+  const m = mount({ api: recordingApi({ deleteAccount: refused("no_session", 401) }) });
+  m.sheet.setSession(PLAYER, []);
+  m.sheet.open({ kind: "q", i: 0 });
+  m.$('[data-pr="account-open"]').click();
+  m.$('[data-pr="menu-delete"]').click();
+  m.$('[data-pr="delete-confirm"]').click();
+  await settle();
+  assert.equal(m.$('[data-pr="signin"]').getAttribute("href"), SIGN_IN);
+  assert.equal(m.$('[data-pr="delete-error"]').hidden, false);
+});

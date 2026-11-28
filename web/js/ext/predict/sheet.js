@@ -11,11 +11,10 @@ import { effective } from "./drafts.js";
 import { createFields } from "./fields.js";
 import { renderRules } from "./rules.js";
 import {
-  errorText, menuChoice, menuHtml, refusalHtml, renderAgents, renderDelete, renderSignup,
+  errorText, menuChoice, menuHtml, refusalHtml, renderAgents, renderDelete, renderSignup, signInHref,
 } from "./account.js";
 
 const WIDTH = 520;
-const BACK_TARGET = "#turn=review";
 
 const NO_SESSION = { player: null, signedIn: false, hasSavedForecast: false };
 
@@ -275,8 +274,7 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
   function saveBarHtml(nDraft, nSaved) {
     const { session } = st;
     if (!session.signedIn) {
-      const target = location.pathname + location.search + BACK_TARGET;
-      return `<a class="pr-btn pr-primary pr-signin" data-pr="signin" href="${esc(api.signInUrl(target))}">Sign in with GitHub to save</a>
+      return `<a class="pr-btn pr-primary pr-signin" data-pr="signin" href="${esc(signInHref(api))}">Sign in with GitHub to save</a>
         <p class="pr-sub">Drafts stay on this device until you save. A saved Forecast goes public under your name at Lock.</p>`;
     }
     if (!session.player) {
@@ -295,7 +293,7 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
   function renderReview() {
     const rows = model.questions.map((x, i) => {
       const draft = drafts.get(x.id);
-      const error = draft && st.saveErrors.has(x.id) ? errorText(st.saveErrors.get(x.id)) : undefined;
+      const error = draft && st.saveErrors.has(x.id) ? errorText(st.saveErrors.get(x.id), "forecast") : undefined;
       const value = reviewValue({ draft, skipped: drafts.isSkipped(x.id), saved: st.saved.get(x.id), decimals: x.series.decimals, error });
       return reviewRowHtml(x, i, error ? "error" : draftState(x.id), value);
     });

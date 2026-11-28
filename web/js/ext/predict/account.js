@@ -6,9 +6,12 @@ import { esc } from "../../format.js";
 import { AGENT_LINK } from "./coach.js";
 import { dateLabel, periodLabel, rangeText } from "./data.js";
 
+const SESSION_ENDED = "Your session ended.";
+const SIGN_IN_AGAIN = "Sign in with GitHub again";
+
 const ERRORS = {
   network: "Could not reach the server. Check your connection and try again.",
-  no_session: "Your session ended. Sign in with GitHub again.",
+  no_session: `${SESSION_ENDED} ${SIGN_IN_AGAIN}.`,
   forbidden: "The server refused this request. Reload the page and try again.",
   name_taken: "That name is taken. Names are unique, ignoring case.",
   name_reserved: "That name is reserved. Pick another.",
@@ -17,15 +20,30 @@ const ERRORS = {
   attestation_required: "Tick the box to promise that no human will edit this Agent's Forecasts.",
   agent_limit: "You already run 3 active Agents. Retire one to add another.",
   agent_retired: "This Agent is retired, so it has no token.",
-  not_found: "That Agent is not yours, or no longer exists.",
   locked: "This Question has locked and takes no more Forecasts.",
   bad_forecast: "The server refused these numbers. Low, median and high must be in order.",
   conflict: "Another save for this Question landed first. Save again.",
   internal: "The server failed. Try again in a moment.",
 };
 
-/** What a visitor reads for an error code from the Worker, or from api.js (`network`, `http_<status>`). */
-export const errorText = (code) => ERRORS[code] ?? `Something went wrong (${code}).`;
+/** Codes whose words depend on the call that got them. A 404 means one thing for an Agent and another for a Forecast. */
+const SCOPED = {
+  agent: { not_found: "That Agent is not yours, or no longer exists." },
+  forecast: { not_found: "This Question isn't open for saving yet. Try again once the Turn's Questions have been published." },
+  withdraw: { not_found: "The server holds no saved Forecast for this Question to withdraw." },
+};
+
+/** What a visitor reads for an error code from the Worker, or from api.js (`network`, `http_<status>`). `scope` names the call. */
+export const errorText = (code, scope) => SCOPED[scope]?.[code] ?? ERRORS[code] ?? `Something went wrong (${code}).`;
+
+/** Where sign-in comes back to: Review, on this page. */
+export const signInHref = (api) => api.signInUrl(`${location.pathname}${location.search}#turn=review`);
+
+/** An error as markup for a line that can hold a link. A lost session gets the way to sign in again. */
+export function errorHtml(code, scope, href) {
+  if (code !== "no_session") return esc(errorText(code, scope));
+  return `${esc(SESSION_ENDED)} <a class="pr-errlink" data-pr="signin" href="${esc(href)}">${esc(SIGN_IN_AGAIN)}</a>.`;
+}
 
 const MAX_NAME = 40;
 
@@ -34,14 +52,14 @@ const MAX_NAME = 40;
 /** The one line #20 point 3 asks for. It links to the Rules. */
 export const HONOUR_LINE = "One person, one human Player. Any tools allowed; you decide.";
 
-export function signupHtml({ name, error, busy }) {
+export function signupHtml({ name, error, busy, href }) {
   return `<section class="pr-signup" data-pr="signup">
       <h2 class="pr-q" tabindex="-1">Choose your name</h2>
       <p class="pr-sub">You are signed in with GitHub. The League shows the name you choose here, never your GitHub login. Your Drafts are still on this device, and nothing is saved until you press Save.</p>
       <form class="pr-form" data-pr="signup-form" novalidate>
         <label class="pr-field">Display name
           <input type="text" data-pr="signup-name" value="${esc(name)}" maxlength="${MAX_NAME}" autocomplete="nickname" spellcheck="false"${error ? ' aria-invalid="true"' : ""}></label>
-        <p class="pr-err" role="alert" data-pr="signup-error"${error ? "" : " hidden"}>${esc(error ? errorText(error) : "")}</p>
+        <p class="pr-err" role="alert" data-pr="signup-error"${error ? "" : " hidden"}>${error ? errorHtml(error, "signup", href) : ""}</p>
         <p class="pr-sub"><a href="#turn=rules" data-pr="signup-rules">${esc(HONOUR_LINE)}</a></p>
         <button type="submit" class="pr-btn pr-primary" data-pr="signup-submit"${busy ? " disabled" : ""}>${busy ? "Registering…" : "Register"}</button>
       </form>
@@ -56,7 +74,7 @@ export function renderSignup(parent, { api, name, onRegistered, onRules }) {
   const host = parent.appendChild(document.createElement("div"));
   const state = { name, error: null, busy: false };
   const draw = () => {
-    host.innerHTML = signupHtml(state);
+    host.innerHTML = signupHtml({ ...state, href: signInHref(api) });
     const input = host.querySelector('[data-pr="signup-name"]');
     input.addEventListener("input", () => { state.name = input.value; });
     if (state.error) input.focus();
@@ -189,7 +207,7 @@ export function agentRowHtml(agent, { open, forecastsHtml, confirm, busy }) {
     </li>`;
 }
 
-export function agentsHtml(s, { questions, turn }) {
+export function agentsHtml(s, { questions, turn, href }) {
   const active = s.agents?.filter((a) => a.retiredAt === null) ?? [];
   const retired = s.agents?.filter((a) => a.retiredAt !== null) ?? [];
   const row = (a) =>
@@ -209,7 +227,7 @@ export function agentsHtml(s, { questions, turn }) {
       <h2 class="pr-q" tabindex="-1">My Agents</h2>
       <p class="pr-sub">An Agent is a program that plays as its own Player in Turn ${esc(turn)}. Its token lets it save Forecasts and nothing else. <a href="${esc(AGENT_LINK.href)}" target="_blank" rel="noopener">${esc(AGENT_LINK.text)}</a></p>
       ${s.token ? tokenPanelHtml(s.token) : ""}
-      <p class="pr-err" role="alert" data-pr="agents-error"${s.error ? "" : " hidden"}>${esc(s.error ? errorText(s.error) : "")}</p>
+      <p class="pr-err" role="alert" data-pr="agents-error"${s.error ? "" : " hidden"}>${s.error ? errorHtml(s.error, "agent", href) : ""}</p>
       <form class="pr-form" data-pr="agent-form" novalidate>
         <label class="pr-field">New Agent's name
           <input type="text" data-pr="agent-name" value="${esc(s.form.name)}" maxlength="${MAX_NAME}" spellcheck="false" autocomplete="off"></label>
@@ -229,7 +247,7 @@ export function renderAgents(parent, { api, model, onBack }) {
   const host = parent.appendChild(document.createElement("div"));
   const s = { agents: null, error: null, form: { name: "", attested: false }, token: null, open: new Set(), forecasts: new Map(), confirm: null, busy: false };
   const draw = () => {
-    host.innerHTML = agentsHtml(s, { questions: model.questions, turn: model.turn });
+    host.innerHTML = agentsHtml(s, { questions: model.questions, turn: model.turn, href: signInHref(api) });
     const name = host.querySelector('[data-pr="agent-name"]');
     name.addEventListener("input", () => { s.form.name = name.value; });
     host.querySelector('[data-pr="agent-attest"]').addEventListener("change", (e) => { s.form.attested = e.target.checked; });
@@ -323,7 +341,7 @@ export function renderAgents(parent, { api, model, onBack }) {
 
 // --- Delete account -------------------------------------------------------------------------------------------
 
-export function deleteHtml({ error, busy, deleted }) {
+export function deleteHtml({ error, busy, deleted, href }) {
   if (deleted) {
     return `<section class="pr-account" data-pr="deleted">
         <h2 class="pr-q" tabindex="-1">Your account is deleted</h2>
@@ -335,7 +353,7 @@ export function deleteHtml({ error, busy, deleted }) {
       <button type="button" class="pr-btn" data-pr="account-back">← Back</button>
       <h2 class="pr-q" tabindex="-1">Delete account</h2>
       <p class="pr-sub">This deletes your Player and signs you out. Your Agents are retired and their tokens stop. Your unpublished Forecast versions are deleted. Forecasts published at a Lock stay in the public record under an anonymous name. The GitHub account you signed in with can never start a new Player.</p>
-      <p class="pr-err" role="alert" data-pr="delete-error"${error ? "" : " hidden"}>${esc(error ? errorText(error) : "")}</p>
+      <p class="pr-err" role="alert" data-pr="delete-error"${error ? "" : " hidden"}>${error ? errorHtml(error, "delete", href) : ""}</p>
       <div class="pr-nav">
         <button type="button" class="pr-btn" data-pr="account-back">Cancel</button>
         <button type="button" class="pr-btn pr-danger" data-pr="delete-confirm"${busy ? " disabled" : ""}>${busy ? "Deleting…" : "Delete my account"}</button>
@@ -347,7 +365,7 @@ export function deleteHtml({ error, busy, deleted }) {
 export function renderDelete(parent, { api, onDeleted, onBack }) {
   const host = parent.appendChild(document.createElement("div"));
   const s = { error: null, busy: false, deleted: false };
-  const draw = () => { host.innerHTML = deleteHtml(s); };
+  const draw = () => { host.innerHTML = deleteHtml({ ...s, href: signInHref(api) }); };
   host.addEventListener("click", async (e) => {
     const t = e.target.closest("[data-pr]");
     if (!t) return;
