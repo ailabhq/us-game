@@ -96,16 +96,24 @@ async function getForecast(request, env, params) {
   return Response.json({ forecast: publishedForecast(row) });
 }
 
-async function listForecasts(request, env) {
-  const player = await requirePlayer(request, env, now(request, env));
+export function turnOf(request) {
   const turn = new URL(request.url).searchParams.get("turn");
   if (!turnPattern.test(turn ?? "")) throw new HttpError(422, "bad_query");
+  return turn;
+}
+
+export async function turnForecasts(env, playerId, turn) {
   const { results } = await env.DB.prepare(
     `${lastVersions} AND f.question_id IN (SELECT id FROM questions WHERE turn = ?2) ORDER BY f.question_id`,
   )
-    .bind(player.id, turn)
+    .bind(playerId, turn)
     .all();
   return Response.json({ forecasts: results.map(publishedForecast) });
+}
+
+async function listForecasts(request, env) {
+  const player = await requirePlayer(request, env, now(request, env));
+  return turnForecasts(env, player.id, turnOf(request));
 }
 
 export const forecastRoutes = {

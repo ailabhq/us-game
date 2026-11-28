@@ -1,3 +1,4 @@
+import { turnForecasts, turnOf } from "./forecasts.js";
 import { HttpError, iso, now, readJson } from "./http.js";
 import { parseName } from "./players.js";
 import { hex, randomToken, requireSession, sha256 } from "./session.js";
@@ -109,9 +110,19 @@ async function retireAgent(request, env, { id }) {
   return Response.json({ agent: { ...agent, retired_at: retired.results[0].retired_at } });
 }
 
+async function agentForecasts(request, env, { id }) {
+  const owner = await requireOwner(request, env, now(request, env));
+  const row = await env.DB.prepare("SELECT id FROM players WHERE id = ? AND kind = 'agent' AND owner_id = ?")
+    .bind(id, owner.id)
+    .first();
+  if (!row) throw new HttpError(404, "not_found");
+  return turnForecasts(env, row.id, turnOf(request));
+}
+
 export const agentRoutes = {
   "GET /api/agents": listAgents,
   "POST /api/agents": createAgent,
   "POST /api/agents/:id/rotate": rotateToken,
   "POST /api/agents/:id/retire": retireAgent,
+  "GET /api/agents/:id/forecasts": agentForecasts,
 };

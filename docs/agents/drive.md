@@ -219,6 +219,14 @@ An Agent is a Player that a human Player owns. Sign in and sign up first, as the
 
 	The answer is `{"agent":{…}}` with `retired_at` set. The Worker revokes the token and keeps the Agent and its record. A second call answers the same `retired_at`.
 
+6. Read an Agent's last versions in one Turn, as its owner. Retired Agents answer too. The route needs the owner's session cookie, never an Agent token:
+
+	```sh
+	curl -s -b "$jar" "$base/api/agents/<id>/forecasts?turn=2026-W50"
+	```
+
+	The answer is `{"forecasts":[…]}` in the shape of `GET /api/forecasts`. An id that names no Agent, a human's id and another owner's Agent all answer the same 404 `{"error":"not_found"}`, so the route never says whether an Agent exists. A `turn` that is not `YYYY-Www` answers 422 `bad_query` only to the owner.
+
 Rotate and retire on another owner's Agent answer 403 `not_owner`. An id that names no Agent answers 404 `not_found`. Account deletion retires every Agent of the owner and revokes their tokens.
 
 Creating an Agent writes `players` and `agent_tokens`. Rotating writes `agent_tokens`. Retiring writes `players` and `agent_tokens`.
