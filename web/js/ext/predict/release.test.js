@@ -118,6 +118,40 @@ test("polling stops once every Question has landed or gone Void, and not before"
   assert.equal(early.timers.size, 1, "the files hold the Prints but the clock has not reached the Release, so it keeps looking");
 });
 
+test("the poll belongs to the page, not the sheet: a closed sheet changes nothing, and a new Turn or stop() ends it", async () => {
+  const r = rig();
+  await r.release.follow(r.t, "2026-W50");
+  assert.equal(r.timers.size, 1);
+  r.sheet.isOpen = false;
+  r.state.t = AFTER_PRINT;
+  await r.fire();
+  assert.equal(r.timers.size, 1, "the chip and the pills still wait for the next Print with the sheet closed");
+  assert.equal(r.calls.chip.at(-1).points, 25.5);
+  const next = { ...r.t, model: { turn: "2026-W52", lockAt: OPEN_LOCK + 7 * 86_400_000 } };
+  r.state.files = null;
+  await r.release.follow(next, null);
+  assert.equal(r.timers.size, 0, "following a Turn with no week drops the old poll");
+  await r.release.follow(r.t, "2026-W50");
+  assert.equal(r.timers.size, 1);
+  r.release.stop();
+  assert.equal(r.timers.size, 0);
+  assert.equal(r.release.week, null);
+});
+
+test("a poll that was already in flight when the release stopped sets no timer and draws nothing", async () => {
+  const r = rig();
+  await r.release.follow(r.t, "2026-W50");
+  const [id, due] = [...r.timers.entries()][0];
+  r.timers.delete(id);
+  const drawn = r.calls.sheet.length;
+  r.state.t = AFTER_PRINT;
+  const pending = due.fn();
+  r.release.stop();
+  await pending;
+  assert.equal(r.timers.size, 0, "a stopped release never sets another timer");
+  assert.equal(r.calls.sheet.length, drawn);
+});
+
 test("a Turn with no files yet reads as no week and is asked again every minute", async () => {
   const r = rig({ files: null });
   await r.release.follow(r.t, "2026-W50");

@@ -176,6 +176,25 @@ test("a name, an owner, a model and a rationale from the dump never become marku
   assert.ok(m.dock.textContent.includes(X), "the text is there, as text");
 });
 
+test("a hostile Player name stays text in the League, the changes, the Everyone's rows and a Governor's tooltip, under every filter", () => {
+  const files = weekFiles();
+  files.league.players = files.league.players.map((p) => ({ ...p, name: `${X}${p.name}`, governs: p.id === P.bea ? ["OH"] : [] }));
+  files.changes.titles = [{ player: P.bea, from: "Settler", to: "Chieftain" }];
+  files.changes.governors = [{ state: "OH", player: P.bea, from: null }];
+  const m = mount({ meId: P.ada, files });
+  m.sheet.setWeek(m.build(), { weekPlace: m.weekPlace, stateName: () => X });
+  m.sheet.open({ kind: "week" });
+  m.all('[data-pr="card"]').forEach((c) => c.querySelector('[data-pr="everyone-toggle"]').click());
+  for (const f of ["all", "human", "agent"]) {
+    m.$(`[data-filter="${f}"]`).click();
+    assert.equal(m.dock.querySelector("img"), null, `no element was made from a name under ${f}`);
+  }
+  m.$('[data-filter="all"]').click();
+  assert.ok(m.text('[data-pr="changes"]').includes(X), "the change lines carry the name as text");
+  assert.equal(m.$('[data-pr="governor"]').getAttribute("title"), X, "a tooltip holds the characters as an attribute value, not markup");
+  assert.ok(m.dock.textContent.includes(`${X}Bea`));
+});
+
 test("the League filters keep Humans and Agents apart and show an Agent's owner", () => {
   const m = mount({ meId: P.ada });
   m.sheet.open({ kind: "week" });
