@@ -14,11 +14,12 @@ import { renderRules } from "./rules.js";
 import {
   errorHtml, errorText, menuChoice, menuHtml, refusalHtml, renderAgents, renderDelete, renderSignup, signInHref,
 } from "./account.js";
-import { SCENARIO_LABEL, listHtml, resultsHtml } from "./scenarios.js";
+import { MAX_VALUE, SCENARIO_LABEL, listHtml, resultsHtml } from "./scenarios.js";
 
 const WIDTH = 520;
 const SKIPPED_TEXT = "Skipped. This Question counts as Naive. Click the chart to forecast it instead.";
 const WITHDRAWN_TEXT = "Withdrawn. Your saved Forecast is removed and this Question counts as Naive. Click the chart to forecast it again before the Lock.";
+const UNSCORABLE_TEXT = "These numbers can't be scored. Go back, change the one that is too large, and Reveal again.";
 
 const NO_SESSION = { player: null, signedIn: false, hasSavedForecast: false };
 
@@ -243,7 +244,10 @@ export function createSheet({
       </nav>`;
     const draft = drafts.get(x.id);
     chart = createChart({ host: body.querySelector(".pr-chartwrap"), q: x, draft, onDraft: (d) => store(x, d, "chart") });
-    fields = createFields({ host: body.querySelector(".pr-fieldswrap"), q: x, read: () => drafts.get(x.id), onChange: (d) => store(x, d, "fields") });
+    fields = createFields({
+      host: body.querySelector(".pr-fieldswrap"), q: x, read: () => drafts.get(x.id), onChange: (d) => store(x, d, "fields"),
+      max: scenario ? MAX_VALUE : Infinity,
+    });
     syncStatus();
     renderMark();
     addWarmup();
@@ -347,7 +351,8 @@ export function createSheet({
         <p class="pr-sub">${nDraft} Draft${nDraft === 1 ? "" : "s"}${nSaved ? ` · ${nSaved} saved` : ""} · ${nSkip} skipped. Anything not answered counts as Naive.</p>
         <ol class="pr-rows">${rows.join("")}</ol>
         ${scenario
-          ? `<p class="pr-sub">${esc(SCENARIO_LABEL)}. Reveal settles it on the first Prints. Nothing is saved or sent anywhere.</p>`
+          ? `<p class="pr-sub">${esc(SCENARIO_LABEL)}. Reveal settles it on the first Prints. Nothing is saved or sent anywhere.</p>
+        <p class="pr-err" role="alert" data-pr="reveal-error" hidden>${esc(UNSCORABLE_TEXT)}</p>`
           : saveBarHtml(nDraft, nSaved)}
         <nav class="pr-nav"><button type="button" class="pr-btn" data-pr="back">← Back</button>${scenario ? `<button type="button" class="pr-btn pr-primary" data-pr="reveal">Reveal</button>` : ""}</nav>
       </section>`;
@@ -388,8 +393,13 @@ export function createSheet({
   };
 
   function reveal() {
-    st.result = scenario.settle((id) => drafts.get(id));
-    st.record = scenarios.results.record(scenario.id, st.result.total);
+    const result = scenario.settle((id) => drafts.get(id));
+    if (!Number.isFinite(result.total) || !Number.isFinite(result.spreadTotal)) {
+      body.querySelector('[data-pr="reveal-error"]').hidden = false;
+      return;
+    }
+    st.result = result;
+    st.record = scenarios.results.record(scenario.id, result.total);
     go({ kind: "results" }, { focus: true });
     paintList();
   }

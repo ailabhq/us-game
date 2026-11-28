@@ -12,6 +12,13 @@ export const SCENARIO_LABEL = "Scenario: practice, not counted";
 const KEY_PREFIX = "predict:scenario:";
 const FOREVER = Number.MAX_SAFE_INTEGER;
 
+/**
+ * The largest figure a Scenario's Low, Median or High takes, in either direction. No Series in the packets reaches a
+ * tenth of it, and a figure this size still scores to Points that fit on a card. Anything larger is a typo, and one
+ * near the top of a double would score to infinity.
+ */
+export const MAX_VALUE = 1e9;
+
 const isNum = (x) => typeof x === "number" && Number.isFinite(x);
 
 /** Points as a Scenario shows them: whole Points, a plus sign above zero, and thousands separators. */
@@ -75,9 +82,13 @@ export function createResults({ storage }) {
   };
   return {
     get: read,
-    /** Keep `total` as the latest result, and as the best if it beats the old one. */
+    /**
+     * Keep `total` as the latest result, and as the best if it beats the old one. A total that is not a finite number
+     * is not a result: nothing is written, and the record stays as it was (null when there is none).
+     */
     record(id, total) {
       const old = read(id);
+      if (!isNum(total)) return old;
       const next = { best: old ? Math.max(old.best, total) : total, latest: total };
       try {
         storage.setItem(KEY_PREFIX + id, JSON.stringify({ v: 1, ...next }));

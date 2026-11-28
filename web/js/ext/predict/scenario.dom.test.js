@@ -141,3 +141,38 @@ test("a Scenario carries none of the account: no Withdraw, saved line, sign-in, 
   for (const hook of ["signin", "save", "finish-signup", "nothing-to-save"]) assert.equal(m.$(`[data-pr="${hook}"]`), null, hook);
   assert.equal(m.api.calls.length, 0, "nothing went to the Worker");
 });
+
+test("a figure too large to score is refused in the field and leaves the Draft as it was", () => {
+  const m = mountScenario();
+  m.sheet.open({ kind: "q", i: 0 });
+  fill(m, "4.3");
+  const field = m.$('[data-pr="field-median"]');
+  for (const typed of ["1e308", "-1e308", "1e999", "1000000001"]) {
+    field.enter(typed);
+    assert.equal(field.getAttribute("aria-invalid"), "true", typed);
+    assert.match(m.text('[data-pr="field-error"]'), /^That is too large to score\. Low, Median and High must each be at most 1,000,000,000\.$/);
+    assert.equal(m.$('[data-pr="field-error"]').hidden, false);
+    assert.equal(m.drafts.get(m.scenario.model.questions[0].id).median, 4.3, `${typed} changed nothing`);
+  }
+  field.enter("1000000000");
+  assert.equal(field.getAttribute("aria-invalid"), null, "the limit itself is taken");
+  assert.equal(m.drafts.get(m.scenario.model.questions[0].id).median, 1e9);
+  field.enter("-");
+  assert.equal(m.$('[data-pr="field-error"]').hidden, true, "half-typed text says nothing");
+});
+
+test("Reveal on a total that is not a number stays on Review with the reason and writes no record", () => {
+  const results = recordingStorage();
+  results.setItem(KEY, JSON.stringify({ v: 1, best: 80, latest: 80 }));
+  const m = mountScenario({ results });
+  m.drafts.set(m.scenario.model.questions[0].id, { median: 1e308, low: null, high: null }); // past the field, as a bug or a stale Draft could
+  m.sheet.open({ kind: "review" });
+  assert.equal(m.$('[data-pr="reveal-error"]').hidden, true);
+  m.$('[data-pr="reveal"]').click();
+  assert.equal(m.sheet.screen.kind, "review", "no results");
+  assert.equal(m.$('[data-pr="results"]'), null);
+  assert.equal(m.$('[data-pr="reveal-error"]').hidden, false);
+  assert.match(m.text('[data-pr="reveal-error"]'), /can't be scored/);
+  assert.equal(results.getItem(KEY), JSON.stringify({ v: 1, best: 80, latest: 80 }), "the earlier best is still there");
+  assert.deepEqual(results.written, [`${KEY}={"v":1,"best":80,"latest":80}`], "and nothing was written after it");
+});

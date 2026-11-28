@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { normalizeScenario } from "./data.js";
-import { createPlay, createResults, createScenarioDrafts, formatPoints, listHtml, recordText, resultsHtml, scoreScenario } from "./scenarios.js";
+import { MAX_VALUE, createPlay, createResults, createScenarioDrafts, formatPoints, listHtml, recordText, resultsHtml, scoreScenario } from "./scenarios.js";
 import { pointForecast, settle } from "./scoring.js";
 
 const ROOT = new URL("../../../data/game/scenarios/", import.meta.url);
@@ -198,4 +198,34 @@ test("a total of cards with both signs counts every card, and so does Spread's",
   const spread = result.cards.map((c) => c.spread.points);
   assert.ok(spread.some((p) => p > 0) && spread.some((p) => p < 0), "Spread has both signs here too");
   assert.equal(result.spreadTotal, spread.reduce((a, b) => a + b, 0));
+});
+
+test("a total that is not a finite number is never recorded, and the earlier record stays", () => {
+  const storage = memory();
+  const results = createResults({ storage });
+  for (const bad of [-Infinity, Infinity, NaN, null, undefined, "12"]) assert.equal(results.record("warmup-2019", bad), null, `${bad} with no record`);
+  assert.deepEqual(storage.keys(), [], "nothing was written");
+  results.record("warmup-2019", 80);
+  const before = storage.getItem("predict:scenario:warmup-2019");
+  for (const bad of [-Infinity, Infinity, NaN, null, undefined, "12"]) {
+    assert.deepEqual(results.record("warmup-2019", bad), { best: 80, latest: 80 }, `${bad} leaves the record`);
+    assert.equal(storage.getItem("predict:scenario:warmup-2019"), before);
+  }
+  assert.deepEqual(results.get("warmup-2019"), { best: 80, latest: 80 });
+});
+
+test("the largest figure a field takes still scores to Points a card can hold", () => {
+  let widest = "";
+  for (const id of IDS) {
+    const s = load(id);
+    for (const sign of [1, -1]) {
+      const result = scoreScenario(s, () => ({ median: sign * MAX_VALUE, low: sign * MAX_VALUE, high: sign * MAX_VALUE }));
+      assert.ok(Number.isFinite(result.total) && Number.isFinite(result.spreadTotal), `${id}: finite`);
+      for (const c of result.cards) assert.ok(Number.isFinite(c.yours.points), `${c.q.id}: finite`);
+      for (const text of [result.total, result.spreadTotal, ...result.cards.map((c) => c.yours.points)].map(formatPoints)) {
+        if (text.length > widest.length) widest = text;
+      }
+    }
+  }
+  assert.ok(widest.length <= 24, `the widest Points string is ${widest}`);
 });

@@ -150,6 +150,21 @@ test("editField says what an edit does", () => {
   assert.deepEqual(editField(d, "high", "x", 3), {});
 });
 
+test("editField refuses a figure beyond the limit in either direction, and one too big to be a number, and only when it has one", () => {
+  const d = { median: 3.7, low: null, high: null };
+  const big = { invalid: true, reason: "large" };
+  assert.deepEqual(editField(null, "median", "1e308", 3, false, 1e9), big);
+  assert.deepEqual(editField(null, "median", "-1e308", 3, false, 1e9), big);
+  assert.deepEqual(editField(d, "high", "1e999", 3, false, 1e9), big, "Infinity is beyond any limit");
+  assert.deepEqual(editField(d, "low", "-1e999", 3, false, 1e9), big);
+  assert.deepEqual(editField(null, "median", "1000000001", 0, false, 1e9), big);
+  assert.deepEqual(editField(null, "median", "1000000000", 0, false, 1e9), { draft: { median: 1e9, low: null, high: null } }, "the limit itself is taken");
+  assert.deepEqual(editField(null, "median", "-1000000000", 0, false, 1e9), { draft: { median: -1e9, low: null, high: null } });
+  assert.deepEqual(editField(d, "median", "", 3, false, 1e9), { draft: null }, "clearing still clears");
+  assert.deepEqual(editField(d, "median", "-", 3, false, 1e9), {}, "half-typed text is still nothing yet");
+  assert.deepEqual(editField(null, "median", "1e308", 0), { draft: { median: 1e308, low: null, high: null } }, "no limit, no refusal: a live Turn is as it was");
+});
+
 test("fieldView shows the Draft, with Low and High disabled until there is a median", () => {
   assert.deepEqual(fieldView(null, 3), {
     low: { value: "", placeholder: "", disabled: true },
