@@ -237,6 +237,12 @@ export class Element extends Target {
   hasPointerCapture() {
     return false;
   }
+  setPointerCapture() {}
+  releasePointerCapture() {}
+  /** What a visitor does with a pointer: an event of `type` at client coordinates, as one pointer would send. */
+  pointer(type, init) {
+    this.dispatchEvent(new Event(type, { button: 0, pointerId: 1, buttons: 0, ...init }));
+  }
   dispatchEvent(event) {
     event.target = this;
     const path = [];

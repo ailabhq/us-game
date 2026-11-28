@@ -491,3 +491,22 @@ test("a Series that can be negative takes a negative median", () => {
   assert.equal(m.$('[data-pr="field-error"]').hidden, true);
   assert.equal(m.drafts.get(m.model.questions[0].id).median, -50);
 });
+
+const permitsBelowZero = {
+  series: { id: "BPS-X", source: "census_permits", place: { kind: "county", id: "1", name: "X", state: "CA" }, unit: "housing units permitted", decimals: 0, adjustment: "NSA", cadence: "monthly" },
+  naive: { value: -107, period: "2027-01-18", seasonal_year: 2026, years_back: 1 },
+  spread: { low: -441, median: -107, high: 216 },
+};
+
+test("a click on the chart below 0, where the axis goes to show Naive, is held at 0 on a Series that can't be negative", () => {
+  const m = mount({ codes: ["CA"], overrides: { CA: permitsBelowZero } });
+  m.sheet.open({ kind: "q", i: 0 });
+  const chart = m.$('[data-pr="chart"]');
+  assert.ok(Number(chart.getAttribute("data-lo")) < -441, "the axis shows the band");
+  chart.getBoundingClientRect = () => ({ left: 0, top: 0, width: 480, height: 250 });
+  const slot = m.$('[data-pr="slot"]');
+  const x = Number(slot.getAttribute("x")) + 20;
+  chart.pointer("pointerdown", { target: slot, clientX: x, clientY: 224 });
+  chart.pointer("pointerup", { clientX: x, clientY: 224 });
+  assert.equal(m.drafts.get(m.model.questions[0].id).median, 0);
+});
