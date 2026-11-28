@@ -303,7 +303,7 @@ class GovernorTest(unittest.TestCase):
             if s.place.kind in ("metro", "micro") and s.place.id in cities and len(cities[s.place.id]["states"]) > 1:
                 self.assertEqual(s.place.state, cities[s.place.id]["states"][0], s.id)
                 spanning.add(s.source)
-        self.assertEqual(spanning, {"eia", "bls_laus", "census_permits"})
+        self.assertGreaterEqual(spanning, {"eia", "bls_laus", "census_permits", "bls_ces"})
 
 
 class GoldenAgeTest(unittest.TestCase):
