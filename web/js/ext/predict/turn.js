@@ -5,9 +5,12 @@ import { createChip } from "./chip.js";
 import { createCoach } from "./coach.js";
 import { createData } from "./data.js";
 import { createDrafts } from "./drafts.js";
+import { createLenses } from "./lenses.js";
 import { createPlace } from "./place.js";
+import { createPills } from "./pills.js";
 import { createRelease } from "./release.js";
 import { answeredIds, createSheet, screenFromHash, screenToHash } from "./sheet.js";
+import { createWeekData } from "./week.js";
 
 const RECHECK_MS = 5 * 60_000;
 
@@ -74,7 +77,10 @@ export function createTurnRuntime(app, pending) {
     },
   });
 
-  const release = createRelease({ app, chip, sinks: [] });
+  const weekData = createWeekData();
+  const pills = createPills(app);
+  const lenses = createLenses(app, { data: weekData });
+  const release = createRelease({ app, chip, data: weekData, sinks: [pills, lenses] });
 
   function paintPressed() {
     button?.setAttribute("aria-pressed", String(!!turn?.sheet.isOpen));
