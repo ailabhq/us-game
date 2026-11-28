@@ -198,7 +198,7 @@ def _draw_packet(
     except draw.Refused as exc:
         raise Refused(str(exc)) from exc
     questions = [
-        _question(p.series, p.release.period, _release_json(p.release), ledgers.get(p.series.id), now)
+        question(p.series, p.release.period, _release_json(p.release), ledgers.get(p.series.id), now)
         for p in slate.picks
     ]
     for release_id, (holder, kept) in carried.items():
@@ -212,7 +212,7 @@ def _draw_packet(
                 built = _void(q, s) | {"release": moved}
             else:
                 try:
-                    built = _question(s, s.cadence.period(q["period"]), moved, ledgers.get(s.id), now, q["scale"])
+                    built = question(s, s.cadence.period(q["period"]), moved, ledgers.get(s.id), now, q["scale"])
                 except bl.Ineligible as exc:
                     raise Refused(f"{q['id']}, carried from {holder}: {exc}") from exc
             questions.append({**built, "carried_from": q.get("carried_from", holder)})
@@ -250,7 +250,7 @@ def refresh(turn: str, now: datetime, inputs: Inputs) -> bool:
             built = _void(q, s)
         else:
             try:
-                built = _question(s, s.cadence.period(q["period"]), q["release"], ledgers.get(s.id), now, q["scale"])
+                built = question(s, s.cadence.period(q["period"]), q["release"], ledgers.get(s.id), now, q["scale"])
             except bl.Ineligible as exc:
                 raise Refused(f"{q['id']}: {exc}") from exc
             if "carried_from" in q:
@@ -388,8 +388,8 @@ def _ask(s: Series, led: Ledger | None, target: Period, now: datetime) -> bl.Bas
     return bl.baselines(s, prints, target)
 
 
-def _question(s: Series, target: Period, release: dict, led: Ledger | None, now: datetime,
-              scale: float | None = None) -> dict:
+def question(s: Series, target: Period, release: dict, led: Ledger | None, now: datetime,
+             scale: float | None = None) -> dict:
     b = _ask(s, led, target, now)
     return {
         "id": f"{s.id}/{target}",
@@ -411,13 +411,13 @@ def _history(led: Ledger | None, now: datetime, target: Period, decimals: int) -
     if len(valued) >= bl.WINDOW:
         start = min(start, valued[-bl.WINDOW])
     return [
-        {"period": str(p.period), "value": _number(p.value, decimals)} if p.value is not None
+        {"period": str(p.period), "value": number(p.value, decimals)} if p.value is not None
         else {"period": str(p.period), "void": p.void}
         for p in prints[start:]
     ]
 
 
-def _number(x: float, decimals: int) -> float | int:
+def number(x: float, decimals: int) -> float | int:
     return int(x) if decimals == 0 and x == int(x) else x
 
 
@@ -431,7 +431,7 @@ def _baselines_json(b: bl.Baselines, decimals: int) -> dict:
     if n.stretch is not None:
         end = n.stretch[1]
         years_back = target.year - end.year if isinstance(target, Month) else (target.ending - end.ending).days // 364
-    naive = {"value": _number(n.value, decimals), "period": str(n.period), "seasonal_year": n.seasonal_year,
+    naive = {"value": number(n.value, decimals), "period": str(n.period), "seasonal_year": n.seasonal_year,
              "years_back": years_back}
     spread = {k: round(getattr(b.spread, k), decimals + 1) for k in ("low", "median", "high")}
     return {"naive": naive, "spread": spread}
