@@ -5,11 +5,18 @@ shape of a Turn packet, so the browser reads each Question as it reads a real on
 Release, `scale`, Naive, Spread and the first-Print history seen at the Lock. A Question also
 carries its `print`, the first Print that settles it, and a one-line `happened`.
 
-The Release of a Question is the instant the ledger first saw its Print, the Turn is the ET week
-holding that instant, and the Lock is that Turn's Monday 00:00 ET. Naive, Spread and `scale` come
-from `baselines.baselines` on the ledger as of the Lock, exactly as `turn baselines` reads it.
-Every Release is checked against the agency's archive when the packet is built. Packets are built
-by hand with `python3 -m game scenario build <id>` and never rebuilt automatically.
+The Release of a Question is the one the live schedule gives its period: a BLS or EIA release at the
+agency's own time, a claims release the day after DOL's (`dol_claims.due`, #18 point 4). The Turn is
+the ET week holding that instant, and the Lock is that Turn's Monday 00:00 ET, as `turn open` assigns
+them. History, Naive and Spread come from the ledger as of the Lock, the rules of `turn baselines`.
+`scale` is recomputed as of the Lock (#17 point 7). A live Turn freezes it at open, one Turn earlier,
+so a Scenario deliberately differs there. The `print` is the ledger's first Print and keeps the time
+the ledger first saw it, which for claims is the release after the Question's own and so after its
+Release, as the live game would settle it.
+
+Every Release is checked against the agency's archive when the packet is built: its id, the time
+the live rule gives it, the time the archive first shows the Print and the page that holds it.
+Packets are built by hand with `python3 -m game scenario build <id>` and never rebuilt automatically.
 """
 
 from __future__ import annotations
@@ -71,13 +78,16 @@ SCENARIOS = (
         "Initial jobless claims in four states for the week ending 21 Mar 2020, as COVID-19 closures spread.",
         (
             Pick("DOL-KS", "2020-03-21",
-                 "Kansas filed {print} initial claims, up from {last} the week before. Naive expected {naive}."),
+                 "Kansas filed {print} initial claims, up from {last} in the week ending 7 March, the last week printed "
+                 "before the Lock. Naive expected {naive}."),
             Pick("DOL-OH", "2020-03-21",
-                 "Ohio filed {print} initial claims, up from {last}, the second most of any state that week."),
+                 "Ohio filed {print} initial claims, up from {last} in the week ending 7 March, the second most of any "
+                 "state that week."),
             Pick("DOL-PA", "2020-03-21",
-                 "Pennsylvania filed {print} initial claims, up from {last}, the most of any state that week."),
+                 "Pennsylvania filed {print} initial claims, up from {last} in the week ending 7 March, the most of any "
+                 "state that week."),
             Pick("DOL-WA", "2020-03-21",
-                 "Washington filed {print} initial claims, up from {last}. Naive expected {naive}."),
+                 "Washington filed {print} initial claims, up from {last} in the week ending 7 March. Naive expected {naive}."),
         ),
     ),
     Scenario(
@@ -116,10 +126,12 @@ BY_ID = {s.id: s for s in SCENARIOS}
 
 @dataclass(frozen=True)
 class Archive:
-    """What the agency's own archive says about a first Print: its Release and the page that holds it."""
+    """What the agency's own archive and the live schedule say about a Question: the Release the live game gives
+    its period, the instant the archive first shows its Print, and the page that holds the Print."""
 
     release_id: str
-    at: datetime
+    release_at: datetime
+    seen_at: datetime
     page: str | None
 
 
@@ -128,36 +140,37 @@ def _bls_state(s: Series, target: Period, first: Print) -> Archive:
     m = re.search(r"/news\.release/archives/\w+_(\d\d)(\d\d)(\d{4})\.htm$", cited)
     if not m:
         raise Refused(f"{s.id} {target}: the first Print cites {cited or 'no page'}, not an archived BLS news release")
-    released = datetime.combine(date(int(m[3]), int(m[1]), int(m[2])), _bls.RELEASE_TIME, ET)
-    return Archive(_bls.release_id("state", target), released.astimezone(UTC), cited)
+    released = datetime.combine(date(int(m[3]), int(m[1]), int(m[2])), _bls.RELEASE_TIME, ET).astimezone(UTC)
+    return Archive(_bls.release_id("state", target), released, released, cited)
 
 
 def _eia(s: Series, target: Period, first: Print) -> Archive:
     release = eia.release_for(target.ending, {})
-    return Archive(release.id, release.at, None)
+    return Archive(release.id, release.at, release.at, None)
 
 
 def _dol(s: Series, target: Period, first: Print) -> Archive:
     week = target.ending
-    return Archive(dol_claims.release_id(week), dol_claims.first_seen(week), dol_claims.page8_url(week))
+    return Archive(dol_claims.release_id(week), dol_claims.due(week), dol_claims.first_seen(week), dol_claims.page8_url(week))
 
 
 ARCHIVES = {"bls_laus": _bls_state, "bls_ces": _bls_state, "eia": _eia, "dol_claims": _dol}
 
 
-def _release(s: Series, target: Period, first: Print) -> dict:
-    """The Release the ledger saw `first` at, once the agency's archive agrees on its id, its time and its page."""
+def _release(s: Series, target: Period, first: Print) -> Archive:
+    """The archive's Release for `first`, once the ledger agrees on the Print's id, the time it was first seen
+    and its page. The Release time is the live schedule's. It can precede the Print, as a claims week's does."""
     archive = ARCHIVES[s.source](s, target, first)
     wrong = []
     if first.release_id != archive.release_id:
         wrong.append(f"Release {first.release_id} where the archive says {archive.release_id}")
-    if first.first_seen_at != archive.at:
-        wrong.append(f"first seen {turns.instant(first.first_seen_at)} where the archive says {turns.instant(archive.at)}")
+    if first.first_seen_at != archive.seen_at:
+        wrong.append(f"first seen {turns.instant(first.first_seen_at)} where the archive says {turns.instant(archive.seen_at)}")
     if archive.page is not None and (first.evidence is None or first.evidence.url != archive.page):
         wrong.append(f"page {first.evidence.url if first.evidence else None} where the archive says {archive.page}")
     if wrong:
         raise Refused(f"{s.id} {target}: the ledger has " + ", ".join(wrong))
-    return {"id": first.release_id, "at": turns.instant(first.first_seen_at)}
+    return archive
 
 
 def _figures(q: dict, decimals: int) -> dict[str, str]:
@@ -192,13 +205,15 @@ def _question(pick: Pick, directory: Path) -> tuple[dict, datetime]:
     first = led.versions[target][0]
     if first.value is None or first.evidence is None:
         raise Refused(f"{s.id} {target}: a Scenario settles on a first Print with a value and its evidence")
-    release = _release(s, target, first)
-    lock = lock_at(turn_id(first.first_seen_at))
+    archive = _release(s, target, first)
+    release = {"id": archive.release_id, "at": turns.instant(archive.release_at)}
+    lock = lock_at(turn_id(archive.release_at))
     try:
         q = turns.question(s, target, release, led, lock)
     except bl.Ineligible as exc:
         raise Refused(f"{s.id} {target}: no Baselines at the Lock: {exc}") from exc
-    q["print"] = {"value": turns.number(first.value, s.decimals), "first_seen_at": release["at"], "url": first.evidence.url}
+    q["print"] = {"value": turns.number(first.value, s.decimals), "first_seen_at": turns.instant(first.first_seen_at),
+                  "url": first.evidence.url}
     q["happened"] = pick.happened.format(**_figures(q, s.decimals))
     return q, lock
 

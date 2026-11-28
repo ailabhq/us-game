@@ -9,11 +9,11 @@ from datetime import date, datetime
 from pathlib import Path
 
 from game import baselines as bl
-from game import scenarios
+from game import scenarios, turns
 from game.__main__ import main
-from game.clock import lock_at
+from game.clock import ET, lock_at, turn_id
 from game.ledger import LEDGER_DIR, Ledger, path_for
-from game.sources import dol_claims
+from game.sources import dol_claims, eia
 
 COMMITTED = LEDGER_DIR.parent / "scenarios"
 PAGE8 = Path(__file__).resolve().parents[1] / "fixtures" / "game" / "raw" / "dol_claims" / "oui.doleta.gov_unemploy_page8_2020_032120.html"
@@ -65,12 +65,35 @@ class PacketTest(unittest.TestCase):
         saved = dol_claims.parse_page8(PAGE8.read_text(encoding="latin-1"), date(2020, 3, 21))
         self.assertEqual(saved["KS"], 23563, "the saved page 8 agrees")
 
-    def test_the_lockdown_week_is_the_one_the_ledger_first_saw_the_claims_in(self):
+    def test_the_lockdown_week_locks_before_dol_published_its_advance_figures(self):
         doc = packet("lockdown-claims-2020")
         kansas = next(q for q in doc["questions"] if q["series"]["id"] == "DOL-KS")
-        self.assertEqual(kansas["release"], {"id": "dol_claims-2020-03-21", "at": "2020-04-02T12:30:00.000Z"})
-        self.assertEqual((doc["turn"], doc["lock_at"]), ("2020-W14", "2020-03-30T04:00:00.000Z"))
-        self.assertEqual(kansas["history"][-1]["period"], "2020-03-14")
+        self.assertEqual(kansas["release"], {"id": "dol_claims-2020-03-21", "at": "2020-03-27T12:30:00.000Z"})
+        self.assertEqual((doc["turn"], doc["lock_at"]), ("2020-W13", "2020-03-23T04:00:00.000Z"))
+        self.assertEqual(instant(doc["lock_at"]), datetime(2020, 3, 23, tzinfo=ET))
+        self.assertEqual(kansas["history"][-1], {"period": "2020-03-07", "value": 1365})
+        self.assertEqual(kansas["print"]["first_seen_at"], "2020-04-02T12:30:00.000Z", "a late Print, as the live game would settle it")
+        self.assertLess(instant(doc["lock_at"]), datetime(2020, 3, 26, 8, 30, tzinfo=ET), "DOL's advance figures were public from Thursday 26 March")
+
+    def test_every_release_is_the_one_the_live_schedule_gives_its_period(self):
+        for name in scenarios.BY_ID:
+            doc = packet(name)
+            for q in doc["questions"]:
+                with self.subTest(q["id"]):
+                    led = Ledger.load(path_for(LEDGER_DIR, q["series"]["id"]))
+                    target = led.series.cadence.period(q["period"])
+                    first = led.versions[target][0]
+                    if led.series.source == "dol_claims":
+                        release = {"id": dol_claims.release_id(target.ending), "at": dol_claims.due(target.ending)}
+                        self.assertGreater(first.first_seen_at, release["at"], "a claims Print is first seen after its Release")
+                    elif led.series.source == "eia":
+                        due = eia.release_for(target.ending, {})
+                        release = {"id": due.id, "at": due.at}
+                    else:
+                        release = {"id": first.release_id, "at": first.first_seen_at}
+                    self.assertEqual(q["release"], {"id": release["id"], "at": turns.instant(release["at"])})
+                    self.assertEqual(turn_id(release["at"]), doc["turn"])
+                    self.assertEqual(q["print"]["first_seen_at"], turns.instant(first.first_seen_at))
 
     def test_naive_spread_and_scale_are_those_of_the_ledger_at_the_lock(self):
         for name in scenarios.BY_ID:
@@ -87,7 +110,8 @@ class PacketTest(unittest.TestCase):
     def test_kansas_naive_adds_last_years_change_to_the_latest_week(self):
         kansas = next(q for q in packet("lockdown-claims-2020")["questions"] if q["series"]["id"] == "DOL-KS")
         by_week = {h["period"]: h["value"] for h in kansas["history"]}
-        self.assertEqual(kansas["naive"]["value"], by_week["2020-03-14"] + by_week["2019-03-23"] - by_week["2019-03-16"])
+        self.assertEqual(kansas["naive"]["value"], by_week["2020-03-07"] + by_week["2019-03-23"] - by_week["2019-03-09"])
+        self.assertEqual(kansas["naive"]["value"], 1053)
 
     def test_every_question_carries_its_print_and_a_finished_note(self):
         for name in scenarios.BY_ID:
