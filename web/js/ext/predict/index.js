@@ -6,11 +6,30 @@
 // whatever this file imports delays the boot of the whole app. The Turn (turn.js and what it imports: the sheet, the
 // chart, the fields) loads after that event.
 const HASH_VIEWS = ["city", "state", "view", "advisor"];
+const SIGNIN_PARAMS = ["signin_error", "joins_at", "signup_name"];
+
+/**
+ * What a return from GitHub left in the query: a refusal (`signin_error`, `joins_at`), or the profile name for the
+ * sign-up form (`signup_name`). It is read once and taken off the URL, so a reload does not show it again.
+ */
+function takeSignin() {
+  const query = new URLSearchParams(location.search ?? "");
+  if (!SIGNIN_PARAMS.some((k) => query.has(k))) return null;
+  const signin = { error: query.get("signin_error"), joinsAt: query.get("joins_at"), signupName: query.get("signup_name") };
+  for (const k of SIGNIN_PARAMS) query.delete(k);
+  const rest = query.toString();
+  try {
+    history.replaceState(history.state, "", location.pathname + (rest ? `?${rest}` : "") + location.hash);
+  } catch {
+    /* a sandbox that forbids history writes: the link just keeps its query */
+  }
+  return signin;
+}
 
 export function install(app) {
   const params = new URLSearchParams(location.hash.replace(/^#/, ""));
   // A link that names a mode, a city or a state keeps its view. Any other landing opens the Turn sheet.
-  const pending = { want: params.get("turn"), landing: false };
+  const pending = { want: params.get("turn"), landing: false, signin: takeSignin() };
   pending.landing = pending.want === null && !HASH_VIEWS.some((k) => params.has(k));
   let runtime = null; // the Turn, once its module has loaded
 
@@ -34,6 +53,7 @@ export function install(app) {
       })
       .catch((err) => {
         pending.want = null;
+        pending.signin = null;
         console.warn("predict: the Turn did not load", err);
       });
   });

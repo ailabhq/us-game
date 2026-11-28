@@ -82,6 +82,21 @@ export function formatValue(v, decimals) {
   return v.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
 }
 
+/** "median 3.720 (3.581 to 3.854)" for a Draft or a saved Forecast. The range shows only when it is open. */
+export function rangeText(f, decimals) {
+  const fmt = (v) => formatValue(v, decimals);
+  const open = f.low != null && f.high != null && (f.low !== f.median || f.high !== f.median);
+  return `median ${fmt(f.median)}${open ? ` (${fmt(f.low ?? f.median)} to ${fmt(f.high ?? f.median)})` : ""}`;
+}
+
+/** "12 Dec 2026", the UTC date of an ISO instant, or null when it is not one. */
+export function dateLabel(iso) {
+  const ms = Date.parse(iso ?? "");
+  if (!Number.isFinite(ms)) return null;
+  const d = new Date(ms);
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()].slice(0, 3)} ${d.getUTCFullYear()}`;
+}
+
 const seriesLabel = (series) => SERIES_LABELS[series.unit] ?? series.unit;
 
 /**

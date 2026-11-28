@@ -1,18 +1,27 @@
 // The Turn sheet: a guided pass through the open Turn in the right dock, one Question per screen, then Review.
 // Hooks for tests and lanes are the data-pr attributes: sheet, dot, question, chart, slot, naive, spread, field-low,
-// field-median, field-high, back, skip, next, review, row, signin, rules, strip, coach.
+// field-median, field-high, back, skip, next, review, row, signin, save, signup, refusal, agents, delete, rules, strip,
+// coach.
 import { esc } from "../../format.js";
 import { countdown } from "./chip.js";
-import { stripText } from "./coach.js";
+import { AGENT_LINK, stripText } from "./coach.js";
 import { createChart } from "./chart.js";
-import { etLabel, formatValue, periodLabel } from "./data.js";
+import { etLabel, formatValue, periodLabel, rangeText } from "./data.js";
+import { effective } from "./drafts.js";
 import { createFields } from "./fields.js";
 import { renderRules } from "./rules.js";
+import {
+  errorText, menuChoice, menuHtml, refusalHtml, renderAgents, renderDelete, renderSignup,
+} from "./account.js";
 
 const WIDTH = 520;
 const BACK_TARGET = "#turn=review";
 
 const NO_SESSION = { player: null, signedIn: false, hasSavedForecast: false };
+
+/** Screens that stay when the Turn has locked: the ones about the account, not about the Turn's Questions. */
+const SURVIVES_LOCK = new Set(["signup", "refusal", "agents", "delete"]);
+const ACCOUNT_SCREENS = new Set(["agents", "delete"]);
 
 /** Ids of the Turn's Questions that hold a Draft or a saved Forecast. */
 export function answeredIds(model, drafts, saved) {
@@ -20,16 +29,10 @@ export function answeredIds(model, drafts, saved) {
   return new Set(model.questions.filter((q) => held.has(q.id)).map((q) => q.id));
 }
 
-/** "median 3.720 (3.581 to 3.854)" for a Draft or a saved Forecast. */
-function rangeText(f, decimals) {
-  const fmt = (v) => formatValue(v, decimals);
-  const open = f.low != null && f.high != null && (f.low !== f.median || f.high !== f.median);
-  return `median ${fmt(f.median)}${open ? ` (${fmt(f.low ?? f.median)} to ${fmt(f.high ?? f.median)})` : ""}`;
-}
-
 /** The account line under the Lock line. After the Lock the Drafts are gone, so it stops saying they are kept. */
 export function accountLine(session, isLocked) {
   if (session.player) return `Signed in as ${session.player.name}`;
+  if (session.signedIn) return isLocked ? "Signed in with GitHub" : "Signed in with GitHub · choose a name to save";
   return isLocked ? "Not signed in" : "Not signed in · drafts kept on this device";
 }
 
@@ -38,9 +41,15 @@ const STATE_WORDS = { draft: "Draft", skip: "Skipped", saved: "Saved", none: "No
 /** A progress dot's accessible name: the Question and what the visitor holds on it. */
 export const dotLabel = (i, placeName, state) => `Question ${i + 1}, ${placeName}: ${STATE_WORDS[state]}`;
 
-/** The value text of a Review row, plain: the Draft, else Skip, else the saved Forecast, else the Naive fallback. */
-export function reviewValue({ draft, skipped, saved, decimals }) {
-  if (draft) return rangeText(draft, decimals);
+/**
+ * The value text of a Review row, plain: the Draft, else Skip, else the saved Forecast, else the Naive fallback.
+ * A Draft says why it is not saved when `error` is the reason a save was refused, and says so when `notSaved`.
+ */
+export function reviewValue({ draft, skipped, saved, decimals, error, notSaved }) {
+  if (draft) {
+    const text = rangeText(draft, decimals);
+    return error ? `${text} · not saved: ${error}` : notSaved ? `${text} · not saved` : text;
+  }
   if (skipped) return "Skipped → Naive";
   if (saved) return `Saved ${rangeText(saved, decimals)} · v${saved.version} · receipt ${String(saved.receipt).slice(0, 4)}…`;
   return "Not answered → Naive";
@@ -53,6 +62,36 @@ export function reviewRowHtml(x, i, state, value) {
         <span class="v">${esc(value)}</span></button></li>`;
 }
 
+/** The Save button's text: "Save 3 Forecasts". */
+export const saveLabel = (n) => `Save ${n} Forecast${n === 1 ? "" : "s"}`;
+
+/** A saved Forecast as a Draft, for editing it: low and high that sit on the median are left unset. */
+export function draftOfSaved(f) {
+  return { median: f.median, low: f.low === f.median ? null : f.low, high: f.high === f.median ? null : f.high };
+}
+
+const sameDraft = (a, b) => a && b && a.median === b.median && a.low === b.low && a.high === b.high;
+
+/**
+ * Save every Draft, one `PUT` each, all at once. A Draft is cleared only after its own save has come back ok, and only
+ * if the visitor has not changed it meanwhile. A save that succeeded goes into `saved` before its Draft goes, so the
+ * Question never reads as unanswered. Returns {attempted, failed}, where `failed` maps a Question id to its error code.
+ */
+export async function saveDrafts({ questions, drafts, saved, api }) {
+  const sent = questions.map((x) => ({ x, draft: drafts.get(x.id) })).filter((s) => s.draft);
+  const results = await Promise.all(sent.map(async (s) => ({ ...s, res: await api.saveForecast(s.x.id, effective(s.draft)) })));
+  const failed = new Map();
+  for (const { x, draft, res } of results) {
+    if (!res.ok) {
+      failed.set(x.id, res.error);
+      continue;
+    }
+    saved.set(x.id, { question: x.id, ...effective(draft), version: res.version, receipt: res.receipt });
+    if (sameDraft(drafts.get(x.id), draft)) drafts.clear(x.id);
+  }
+  return { attempted: sent.length, failed };
+}
+
 /** Hash value for a screen, and back. */
 export const screenToHash = (s) => (s.kind === "q" ? String(s.i + 1) : s.kind === "review" || s.kind === "rules" ? s.kind : null);
 export function screenFromHash(v, total) {
@@ -61,9 +100,16 @@ export function screenFromHash(v, total) {
   return Number.isInteger(n) && n >= 1 && n <= total ? { kind: "q", i: n - 1 } : null;
 }
 
-export function createSheet({ app, model, drafts, place, coach, api, scenarios, now = Date.now, onScreen, returnFocus }) {
+/**
+ * `signupName` is the GitHub profile name the sign-in brought, for the sign-up form. `onSession()` runs after the
+ * session or the saved Forecasts changed, so the chip can recount.
+ */
+export function createSheet({ app, model, drafts, place, coach, api, scenarios, signupName = "", now = Date.now, onScreen, onSession, returnFocus }) {
   const total = model.questions.length;
-  const st = { screen: { kind: "q", i: 0 }, session: NO_SESSION, saved: new Map(), open: false, rulesFrom: null };
+  const st = {
+    screen: { kind: "q", i: 0 }, session: NO_SESSION, saved: new Map(), open: false, rulesFrom: null, accountFrom: null,
+    signupName, saving: false, saveErrors: new Map(),
+  };
   let root = null;
   let body = null;
   let chart = null;
@@ -74,6 +120,7 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
   const q = (i) => model.questions[i];
   const locked = () => now() >= model.lockAt;
   const draftState = (id) => (drafts.get(id) ? "draft" : drafts.isSkipped(id) ? "skip" : st.saved.has(id) ? "saved" : "none");
+  const stripOn = () => coach.stripVisible(st.session.hasSavedForecast);
 
   function buildRoot() {
     root = document.createElement("div");
@@ -84,7 +131,9 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
     root.innerHTML = `<header class="pr-head">
         <div class="pr-title"><b data-pr="turn">Turn ${esc(model.turn)}</b>
           <button type="button" class="pr-icon" data-pr="rules-open" aria-label="Rules" title="Rules">?</button>
+          <button type="button" class="pr-icon" data-pr="account-open" aria-label="Account menu" aria-haspopup="menu" aria-expanded="false" title="Account" hidden>👤</button>
           <button type="button" class="pr-icon" data-pr="close" aria-label="Close the Turn sheet" title="Close">✕</button></div>
+        <div class="pr-menu" role="menu" data-pr="account-menu" hidden>${menuHtml()}</div>
         <div class="pr-lock" data-pr="lock"></div>
         <div class="pr-acct" data-pr="account"></div>
         <div class="pr-dots" role="group" aria-label="Questions">${model.questions
@@ -96,6 +145,13 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
     root.addEventListener("keydown", onKey);
   }
 
+  function setMenu(open) {
+    const menu = root?.querySelector('[data-pr="account-menu"]');
+    if (!menu) return;
+    menu.hidden = !open;
+    root.querySelector('[data-pr="account-open"]').setAttribute("aria-expanded", String(open));
+  }
+
   function updateHeader() {
     if (!root) return;
     const t = now();
@@ -104,6 +160,8 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
       : `Locks ${etLabel(model.lockAt)} · in ${countdown(model.lockAt - t)}`;
     const { session } = st;
     root.querySelector('[data-pr="account"]').textContent = accountLine(session, locked());
+    root.querySelector('[data-pr="account-open"]').hidden = !session.player;
+    if (!session.player) setMenu(false);
     root.querySelectorAll('[data-pr="dot"]').forEach((dot) => {
       const i = Number(dot.dataset.i);
       dot.dataset.state = draftState(q(i).id);
@@ -125,7 +183,8 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
   }
 
   function stripHtml() {
-    return `<div class="pr-strip" data-pr="strip"><p>${esc(stripText(total))} <a href="#turn=rules" data-pr="strip-rules">Rules ›</a></p></div>`;
+    return `<div class="pr-strip" data-pr="strip"><p>${esc(stripText(total))} <a href="#turn=rules" data-pr="strip-rules">Rules ›</a></p>
+      <a class="pr-warm" data-pr="agent-link" href="${esc(AGENT_LINK.href)}" target="_blank" rel="noopener">${esc(AGENT_LINK.text)}</a></div>`;
   }
 
   /** The Warm-up link joins the strip once the Scenario index is known to exist. */
@@ -141,7 +200,7 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
   function renderQuestion(i) {
     const x = q(i);
     const adj = x.series.adjustment === "NSA" ? "not seasonally adjusted" : "seasonally adjusted";
-    body.innerHTML = `${i === 0 && coach.stripVisible() ? stripHtml() : ""}
+    body.innerHTML = `${i === 0 && stripOn() ? stripHtml() : ""}
       <h2 class="pr-q" data-pr="question" tabindex="-1">${esc(x.title)}, ${esc(periodLabel(x.period))}?</h2>
       <p class="pr-sub">First Release ${esc(etLabel(x.release.at))} · ${esc(x.series.unit)}, ${adj}, ${esc(x.series.cadence)}</p>
       ${x.notes.map((n) => `<p class="pr-note" data-pr="note-${n.kind}">${esc(n.text)}</p>`).join("")}
@@ -150,7 +209,7 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
         <span class="pr-key pr-key-spread"></span>Spread <b>${formatValue(x.spread.low, x.series.decimals)} to ${formatValue(x.spread.high, x.series.decimals)}</b></p>
       <div class="pr-fieldswrap"></div>
       <p class="pr-skipped" data-pr="skipped" hidden>Skipped. This Question counts as Naive. Click the chart to forecast it instead.</p>
-      <p class="pr-saved" data-pr="saved" hidden></p>
+      <p class="pr-saved" data-pr="saved" hidden><span data-pr="saved-text"></span> <button type="button" class="pr-linkbtn" data-pr="edit-saved">Edit</button></p>
       <nav class="pr-nav">
         <button type="button" class="pr-btn" data-pr="back"${i === 0 ? " disabled" : ""}>← Back</button>
         <button type="button" class="pr-btn" data-pr="skip">Skip</button>
@@ -169,6 +228,7 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
     if (d === null) drafts.clear(x.id);
     else if (!drafts.set(x.id, d)) return;
     else coach.noteDraft();
+    st.saveErrors.delete(x.id);
     if (source !== "chart") chart?.update(d);
     if (source !== "fields") fields?.refresh();
     syncStatus();
@@ -186,9 +246,12 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
     const f = st.saved.get(x.id);
     if (saved) {
       saved.hidden = !f;
-      if (f) saved.textContent = `Saved: ${rangeText(f, x.series.decimals)} · v${f.version} · receipt ${String(f.receipt).slice(0, 4)}…`;
+      if (f) {
+        saved.querySelector('[data-pr="saved-text"]').textContent = `Saved: ${rangeText(f, x.series.decimals)} · v${f.version} · receipt ${String(f.receipt).slice(0, 4)}…`;
+        saved.querySelector('[data-pr="edit-saved"]').hidden = !!drafts.get(x.id) || locked();
+      }
     }
-    if (!coach.stripVisible()) body.querySelector('[data-pr="strip"]')?.remove();
+    if (!stripOn()) body.querySelector('[data-pr="strip"]')?.remove();
   }
 
   /** The coach mark to show on Question 1, one at a time. */
@@ -208,22 +271,60 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
     else body.querySelector(".pr-chartwrap").prepend(markEl);
   }
 
+  /** What stands under the rows on Review: the way to sign in, to register, or to save. */
+  function saveBarHtml(nDraft, nSaved) {
+    const { session } = st;
+    if (!session.signedIn) {
+      const target = location.pathname + location.search + BACK_TARGET;
+      return `<a class="pr-btn pr-primary pr-signin" data-pr="signin" href="${esc(api.signInUrl(target))}">Sign in with GitHub to save</a>
+        <p class="pr-sub">Drafts stay on this device until you save. A saved Forecast goes public under your name at Lock.</p>`;
+    }
+    if (!session.player) {
+      return `<button type="button" class="pr-btn pr-primary pr-signin" data-pr="finish-signup">Choose your name to save</button>
+        <p class="pr-sub">You are signed in with GitHub. Pick the name the League shows, then save.</p>`;
+    }
+    if (!nDraft) {
+      return `<p class="pr-sub" data-pr="nothing-to-save">${nSaved ? "Everything you answered is saved. Open a Question to edit it and save it again until Lock." : "Draft a Forecast to save it."}</p>`;
+    }
+    const failed = st.saveErrors.size;
+    return `${failed ? `<p class="pr-err" role="alert" data-pr="save-error">${failed} Forecast${failed === 1 ? "" : "s"} not saved. Each row says why. Your Drafts are kept.</p>` : ""}
+      <button type="button" class="pr-btn pr-primary pr-signin" data-pr="save"${st.saving ? " disabled" : ""}>${st.saving ? "Saving…" : esc(saveLabel(nDraft))}</button>
+      <p class="pr-sub">A saved Forecast goes public under your name at Lock. You can edit it and save it again until then.</p>`;
+  }
+
   function renderReview() {
     const rows = model.questions.map((x, i) => {
-      const value = reviewValue({ draft: drafts.get(x.id), skipped: drafts.isSkipped(x.id), saved: st.saved.get(x.id), decimals: x.series.decimals });
-      return reviewRowHtml(x, i, draftState(x.id), value);
+      const draft = drafts.get(x.id);
+      const error = draft && st.saveErrors.has(x.id) ? errorText(st.saveErrors.get(x.id)) : undefined;
+      const value = reviewValue({ draft, skipped: drafts.isSkipped(x.id), saved: st.saved.get(x.id), decimals: x.series.decimals, error });
+      return reviewRowHtml(x, i, error ? "error" : draftState(x.id), value);
     });
     const nDraft = model.questions.filter((x) => drafts.get(x.id)).length;
     const nSkip = model.questions.filter((x) => drafts.isSkipped(x.id)).length;
-    const target = location.pathname + location.search + BACK_TARGET;
+    const nSaved = model.questions.filter((x) => st.saved.has(x.id)).length;
     body.innerHTML = `<section class="pr-review" data-pr="review">
         <h2 class="pr-q" tabindex="-1">Review</h2>
-        <p class="pr-sub">${nDraft} Draft${nDraft === 1 ? "" : "s"} · ${nSkip} skipped. Anything not answered counts as Naive.</p>
+        <p class="pr-sub">${nDraft} Draft${nDraft === 1 ? "" : "s"}${nSaved ? ` · ${nSaved} saved` : ""} · ${nSkip} skipped. Anything not answered counts as Naive.</p>
         <ol class="pr-rows">${rows.join("")}</ol>
-        ${st.session.player ? "" : `<a class="pr-btn pr-primary pr-signin" data-pr="signin" href="${esc(api.signInUrl(target))}">Sign in with GitHub to save</a>
-        <p class="pr-sub">Drafts stay on this device until you save. A saved Forecast goes public under your name at Lock.</p>`}
+        ${saveBarHtml(nDraft, nSaved)}
         <nav class="pr-nav"><button type="button" class="pr-btn" data-pr="back">← Back</button></nav>
       </section>`;
+  }
+
+  /** The refusal screen, with the Drafts marked "not saved". The Warm-up button joins once its index is known. */
+  function renderRefusal(screen) {
+    const rows = model.questions
+      .map((x, i) => ({ x, i, draft: drafts.get(x.id) }))
+      .filter((r) => r.draft)
+      .map(({ x, i, draft }) => reviewRowHtml(x, i, "draft", reviewValue({ draft, decimals: x.series.decimals, notSaved: true })));
+    const rowsHtml = rows.length ? rows.join("") : `<li class="pr-sub">You have no Drafts yet.</li>`;
+    const paint = (hasScenarios) => {
+      body.innerHTML = refusalHtml({ reason: screen.reason, joinsAt: screen.joinsAt, rowsHtml, hasScenarios });
+    };
+    paint(false);
+    scenarios().then((exists) => {
+      if (exists && st.screen === screen && body.isConnected) paint(true);
+    });
   }
 
   function renderLocked() {
@@ -234,17 +335,49 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
       </section>`;
   }
 
+  /** A new Player: their session replaces the signed-in-only one, and the visitor lands on Review to save. */
+  async function finishSignup(session) {
+    const forecasts = session.hasSavedForecast ? await api.forecasts(model.turn) : [];
+    setSession(session, forecasts);
+    if (st.open) go({ kind: "review" }, { focus: true });
+  }
+
+  function leaveAccount() {
+    go(st.accountFrom ?? { kind: "q", i: 0 }, { focus: true });
+  }
+
+  /** The Worker deleted the account: the session is gone, and the screen keeps its goodbye until the visitor leaves. */
+  function afterDelete() {
+    st.session = NO_SESSION;
+    st.saved = new Map();
+    onSession?.();
+    updateHeader();
+  }
+
   /** Show a screen. `focus` moves keyboard focus into the sheet, which user actions do and landing does not. */
   function go(next, { focus = false } = {}) {
     if (!root) return;
     if (st.screen.kind === "q" && st.screen.i === 0 && markEl) coach.dismiss(markEl.dataset.mark);
     if (next.kind === "rules" && st.screen.kind !== "rules") st.rulesFrom = st.screen;
-    st.screen = locked() ? { kind: "locked" } : next;
+    if (ACCOUNT_SCREENS.has(next.kind) && !ACCOUNT_SCREENS.has(st.screen.kind)) st.accountFrom = st.screen;
+    st.screen = locked() && !SURVIVES_LOCK.has(next.kind) ? { kind: "locked" } : next;
     clearBody();
+    setMenu(false);
     const s = st.screen;
     if (s.kind === "q") renderQuestion(s.i);
     else if (s.kind === "review") renderReview();
     else if (s.kind === "rules") renderRules(body, { onBack: () => go(st.rulesFrom ?? { kind: "q", i: 0 }, { focus: true }) });
+    else if (s.kind === "signup") {
+      renderSignup(body, {
+        api, name: st.signupName, onRegistered: finishSignup,
+        onRules(name) {
+          st.signupName = name;
+          go({ kind: "rules" }, { focus: true });
+        },
+      });
+    } else if (s.kind === "agents") renderAgents(body, { api, model, onBack: leaveAccount });
+    else if (s.kind === "delete") renderDelete(body, { api, onDeleted: afterDelete, onBack: leaveAccount });
+    else if (s.kind === "refusal") renderRefusal(s);
     else renderLocked();
     if (s.kind === "q") place.frame(q(s.i));
     updateHeader();
@@ -261,7 +394,24 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
     if (i >= 0 && i < total) go({ kind: "q", i }, { focus: true });
   };
 
+  /** Save every Draft. The rows show each result, and the Drafts that failed stay with their reason. */
+  async function save() {
+    if (st.saving || locked() || !st.session.player) return;
+    st.saving = true;
+    st.saveErrors = new Map();
+    if (st.screen.kind === "review") go(st.screen);
+    const { attempted, failed } = await saveDrafts({ questions: model.questions, drafts, saved: st.saved, api });
+    st.saving = false;
+    st.saveErrors = failed;
+    if (failed.size < attempted) st.session = { ...st.session, hasSavedForecast: true };
+    if ([...failed.values()].includes("no_session")) st.session = NO_SESSION;
+    onSession?.();
+    if (st.open && st.screen.kind === "review") go(st.screen);
+    else syncStatus();
+  }
+
   function onClick(e) {
+    if (!e.target.closest('[data-pr="account-menu"], [data-pr="account-open"]')) setMenu(false);
     const t = e.target.closest("[data-pr]");
     if (!t) return;
     const s = st.screen;
@@ -269,6 +419,17 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
       case "close": close(); return returnFocus?.();
       case "rules-open": return go({ kind: "rules" }, { focus: true });
       case "strip-rules": e.preventDefault(); return go({ kind: "rules" }, { focus: true });
+      case "account-open": return setMenu(root.querySelector('[data-pr="account-menu"]').hidden);
+      case "menu-agents":
+      case "menu-delete": return go({ kind: menuChoice(t.dataset.pr) }, { focus: true });
+      case "finish-signup": return go({ kind: "signup" }, { focus: true });
+      case "save": return void save();
+      case "edit-saved": {
+        const x = q(s.i);
+        const f = st.saved.get(x.id);
+        if (f) store(x, draftOfSaved(f), "edit");
+        return;
+      }
       case "dot": return go({ kind: "q", i: Number(t.dataset.i) }, { focus: true });
       case "dot-review": return go({ kind: "review" }, { focus: true });
       case "row": return go({ kind: "q", i: Number(t.dataset.i) }, { focus: true });
@@ -287,6 +448,12 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
 
   /** Left and right move between Questions. The sheet takes them, with focus inside it, so the map does not pan. */
   function onKey(e) {
+    if (e.key === "Escape" && !root.querySelector('[data-pr="account-menu"]').hidden) {
+      e.preventDefault();
+      setMenu(false);
+      root.querySelector('[data-pr="account-open"]').focus();
+      return;
+    }
     if ((e.key !== "ArrowLeft" && e.key !== "ArrowRight") || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
     const t = e.target;
     if (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable) return;
@@ -332,28 +499,37 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
     onScreen?.();
   }
 
+  /** The session and the visitor's saved Forecasts have arrived, or changed. */
+  function setSession(session, forecasts) {
+    st.session = session;
+    st.saved = new Map(forecasts.map((f) => [f.question, f]));
+    onSession?.();
+    if (!st.open) return;
+    // Back from GitHub with no Player yet, the sheet is on Review: the first sign-in registers a name first.
+    if (st.screen.kind === "review" && session.signedIn && !session.player && !locked()) go({ kind: "signup" });
+    else if (st.screen.kind === "review") go(st.screen);
+    else syncStatus();
+  }
+
   return {
     open,
     close,
     lostDock,
     go,
+    setSession,
     get isOpen() { return st.open; },
     get screen() { return st.screen; },
+    /** The visitor's saved Forecasts by Question id. */
+    get saved() { return st.saved; },
     /** Jump to a Question, as a map click on its place does. */
     showQuestion(x) {
       if (st.open) go({ kind: "q", i: x.index }, { focus: false });
       else open({ kind: "q", i: x.index });
     },
-    setSession(session, forecasts) {
-      st.session = session;
-      st.saved = new Map(forecasts.map((f) => [f.question, f]));
-      if (st.open && st.screen.kind === "review") go(st.screen);
-      else syncStatus();
-    },
     /** The clock moved: the countdown, and the lock itself. */
     tick() {
       if (!st.open) return;
-      if (locked() && st.screen.kind !== "locked") go({ kind: "locked" });
+      if (locked() && st.screen.kind !== "locked" && !SURVIVES_LOCK.has(st.screen.kind)) go({ kind: "locked" });
       else updateHeader();
     },
   };
