@@ -36,7 +36,7 @@ function fakeApi(answers = {}) {
     sent,
     async saveForecast(question, fields) {
       sent.push({ question, fields });
-      return answers[question] ?? { ok: true, version: 1, receipt: `${question.length}fa9`.padEnd(64, "0") };
+      return answers[question] ?? { ok: true, version: 4, receipt: `${question.length}fa9`.padEnd(64, "0") };
     },
   };
 }
@@ -73,7 +73,7 @@ test("a Draft is cleared only after its save succeeded, and the saved Forecast t
   assert.deepEqual(drafts.ids(), []);
   assert.deepEqual([...saved.keys()].sort(), [questions[0].id, questions[1].id]);
   const f = saved.get(questions[0].id);
-  assert.deepEqual([f.low, f.median, f.high, f.version], [3.4, 3.5, 3.6, 1]);
+  assert.deepEqual([f.low, f.median, f.high, f.version], [3.4, 3.5, 3.6, 4], "the version is the one the server answered");
   assert.equal(typeof f.receipt, "string");
 });
 
@@ -102,7 +102,7 @@ test("a Draft the visitor changed while its save was in flight is kept", async (
   const slow = {
     async saveForecast() {
       drafts.set(questions[0].id, { median: 9, low: null, high: null });
-      return { ok: true, version: 1, receipt: "abcd" };
+      return { ok: true, version: 5, receipt: "abcd" };
     },
   };
   const saved = new Map();
