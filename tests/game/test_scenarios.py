@@ -3,6 +3,7 @@
 import contextlib
 import io
 import json
+import re
 import tempfile
 import unittest
 from datetime import date, datetime
@@ -95,6 +96,18 @@ class PacketTest(unittest.TestCase):
                     self.assertEqual(turn_id(release["at"]), doc["turn"])
                     self.assertEqual(q["print"]["first_seen_at"], turns.instant(first.first_seen_at))
 
+    def test_every_print_is_the_ledgers_first_print(self):
+        seen = 0
+        for name in scenarios.BY_ID:
+            for q in packet(name)["questions"]:
+                with self.subTest(q["id"]):
+                    led = Ledger.load(path_for(LEDGER_DIR, q["series"]["id"]))
+                    first = led.versions[led.series.cadence.period(q["period"])][0]
+                    self.assertEqual(q["print"]["value"], first.value)
+                    self.assertEqual(q["print"]["url"], first.evidence.url)
+                    seen += 1
+        self.assertEqual(seen, 16)
+
     def test_naive_spread_and_scale_are_those_of_the_ledger_at_the_lock(self):
         for name in scenarios.BY_ID:
             doc = packet(name)
@@ -149,32 +162,121 @@ class NotesTest(unittest.TestCase):
         self.assertTrue(0.22 < drop < 0.25, drop)
 
 
-class RefusalTest(unittest.TestCase):
-    def build_kansas(self, edit):
-        with tempfile.TemporaryDirectory() as tmp:
-            text = path_for(LEDGER_DIR, "DOL-KS").read_text(encoding="utf-8")
-            lines = [edit(line) if '"period": "2020-03-21"' in line else line for line in text.splitlines(keepends=True)]
-            path_for(Path(tmp), "DOL-KS").write_text("".join(lines), encoding="utf-8")
-            pick = scenarios.Pick("DOL-KS", "2020-03-21", "{print}")
-            return scenarios.build(scenarios.Scenario("test", "Test", "A test.", (pick,)), Path(tmp))
+def one(series_id: str, period: str, template: str = "{print}") -> scenarios.Scenario:
+    return scenarios.Scenario("test", "Test", "A test.", (scenarios.Pick(series_id, period, template),))
 
+
+def on_rows(period: str, change):
+    """An edit of a ledger's text that rewrites each line holding a version of `period`."""
+
+    def edit(text: str) -> str:
+        return "".join(change(line) if f'"period": "{period}"' in line else line for line in text.splitlines(keepends=True))
+
+    return edit
+
+
+def swap(old: str, new: str):
+    def edit(text: str) -> str:
+        assert text.count(old) == 1, (old, text.count(old))
+        return text.replace(old, new)
+
+    return edit
+
+
+def build_edited(series_id: str, period: str, edit) -> dict:
+    """The one-Question Scenario for `period`, built from a copy of the Series' ledger that `edit` rewrote."""
+    with tempfile.TemporaryDirectory() as tmp:
+        text = path_for(LEDGER_DIR, series_id).read_text(encoding="utf-8")
+        path_for(Path(tmp), series_id).write_text(edit(text), encoding="utf-8")
+        return scenarios.build(one(series_id, period), Path(tmp))
+
+
+def kansas(edit) -> dict:
+    return build_edited("DOL-KS", "2020-03-21", on_rows("2020-03-21", edit))
+
+
+class RefusalTest(unittest.TestCase):
     def test_a_release_time_the_archive_does_not_give_is_refused(self):
         with self.assertRaisesRegex(scenarios.Refused, "first seen 2020-03-27T12:30:00.000Z where the archive says 2020-04-02T12:30:00.000Z"):
-            self.build_kansas(lambda line: line.replace("2020-04-02T12:30:00Z", "2020-03-27T12:30:00Z"))
+            kansas(lambda line: line.replace("2020-04-02T12:30:00Z", "2020-03-27T12:30:00Z"))
+
+    def test_a_first_seen_time_that_is_close_to_the_archives_is_refused(self):
+        for seen in ("2020-04-02T12:30:01Z", "2020-04-02T11:30:00Z", "2020-04-02T13:30:00Z", "2020-04-03T12:30:00Z", "2020-04-01T12:30:00Z"):
+            with self.subTest(seen), self.assertRaisesRegex(scenarios.Refused, "where the archive says 2020-04-02T12:30:00.000Z"):
+                kansas(lambda line: line.replace("2020-04-02T12:30:00Z", seen))
 
     def test_a_release_id_the_archive_does_not_give_is_refused(self):
         with self.assertRaisesRegex(scenarios.Refused, "Release manual where the archive says dol_claims-2020-03-21"):
-            self.build_kansas(lambda line: line.replace('"release": "dol_claims-2020-03-21"', '"release": "manual"'))
+            kansas(lambda line: line.replace('"release": "dol_claims-2020-03-21"', '"release": "manual"'))
+
+    def test_a_page_the_archive_does_not_hold_the_week_on_is_refused(self):
+        old, new = "oui.doleta.gov/unemploy/page8/2020/032120.html", "oui.doleta.gov/unemploy/page8/2020/032820.html"
+        with self.assertRaisesRegex(scenarios.Refused, f"page https://{new} where the archive says https://{old}"):
+            build_edited("DOL-KS", "2020-03-21", swap(old, new))
+
+    def test_a_bls_release_the_archive_does_not_give_is_refused(self):
+        for what, edit, said in (
+            ("id", swap('"release": "bls-state-2019-04"', '"release": "bls-state-2019-05"'),
+             "Release bls-state-2019-05 where the archive says bls-state-2019-04"),
+            ("time", swap("2019-05-17T14:00:00Z", "2019-05-17T15:00:00Z"),
+             "first seen 2019-05-17T15:00:00.000Z where the archive says 2019-05-17T14:00:00.000Z"),
+            ("archived day", swap("archives/laus_05172019.htm", "archives/laus_05182019.htm"),
+             "first seen 2019-05-17T14:00:00.000Z where the archive says 2019-05-18T14:00:00.000Z"),
+            ("page", swap("news.release/archives/laus_05172019.htm", "news.release/laus.htm"),
+             "cites https://www.bls.gov/news.release/laus.htm, not an archived BLS news release"),
+        ):
+            with self.subTest(what), self.assertRaisesRegex(scenarios.Refused, said):
+                build_edited("LASST390000000000003", "2019-04", edit)
+
+    def test_an_eia_release_the_archive_does_not_give_is_refused(self):
+        for what, edit, said in (
+            ("id", swap('"release": "eia-2019-05-13"', '"release": "eia-2019-05-14"'),
+             "Release eia-2019-05-14 where the archive says eia-2019-05-13"),
+            ("an hour", swap("2019-05-13T21:00:00Z", "2019-05-13T22:00:00Z"),
+             "first seen 2019-05-13T22:00:00.000Z where the archive says 2019-05-13T21:00:00.000Z"),
+            ("a day", swap("2019-05-13T21:00:00Z", "2019-05-14T21:00:00Z"),
+             "first seen 2019-05-14T21:00:00.000Z where the archive says 2019-05-13T21:00:00.000Z"),
+        ):
+            with self.subTest(what), self.assertRaisesRegex(scenarios.Refused, said):
+                build_edited("EIA-CA", "2019-05-13", on_rows("2019-05-13", edit))
 
     def test_the_untouched_ledger_builds(self):
-        doc = self.build_kansas(lambda line: line)
+        doc = kansas(lambda line: line)
         self.assertEqual(doc["questions"][0]["happened"], "23,563")
 
     def test_a_missing_ledger_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
-            pick = scenarios.Pick("DOL-KS", "2020-03-21", "{print}")
             with self.assertRaisesRegex(scenarios.Refused, "no ledger for DOL-KS"):
-                scenarios.build(scenarios.Scenario("test", "Test", "A test.", (pick,)), Path(tmp))
+                scenarios.build(one("DOL-KS", "2020-03-21"), Path(tmp))
+
+    def test_a_week_with_no_print_is_refused(self):
+        with self.assertRaisesRegex(scenarios.Refused, "DOL-KS has no Print for 2019-03-30"):
+            scenarios.build(one("DOL-KS", "2019-03-30"), LEDGER_DIR)
+
+    def test_a_print_with_no_value_or_no_evidence_is_refused(self):
+        said = "a Scenario settles on a first Print with a value and its evidence"
+        with self.subTest("no value"), self.assertRaisesRegex(scenarios.Refused, said):
+            kansas(lambda line: line.replace('"value": 23563, ', '"void": "N (Not available.)", '))
+
+        def drop_evidence(text: str) -> str:
+            sha = re.search(r'"period": "2020-03-21".*?"evidence": "(\w+)"', text)[1]
+            kept = [line for line in text.splitlines(keepends=True) if not line.lstrip().startswith(f'"{sha}":')]
+            return "".join(kept).replace(f', "evidence": "{sha}"', "")
+
+        with self.subTest("no evidence"), self.assertRaisesRegex(scenarios.Refused, said):
+            build_edited("DOL-KS", "2020-03-21", drop_evidence)
+
+    def test_a_question_with_no_baselines_at_its_lock_is_refused_not_passed_on(self):
+        with self.assertRaisesRegex(scenarios.Refused, r"DOL-KS 2003-01-11: no Baselines at the Lock: "):
+            scenarios.build(one("DOL-KS", "2003-01-11"), LEDGER_DIR)
+
+    def test_a_week_first_seen_after_the_lock_stays_out_of_the_history_and_the_baselines(self):
+        doc = build_edited("DOL-KS", "2020-03-21", on_rows("2020-03-07", lambda line: line.replace("2020-03-19T12:30:00Z", "2020-03-24T12:30:00Z")))
+        q = doc["questions"][0]
+        self.assertEqual(doc["lock_at"], "2020-03-23T04:00:00.000Z")
+        self.assertEqual(q["history"][-1]["period"], "2020-02-29")
+        self.assertNotIn("2020-03-07", [h["period"] for h in q["history"]])
+        self.assertEqual(q["naive"]["period"], "2020-02-29")
 
     def test_questions_that_lock_in_different_weeks_are_refused(self):
         picks = (scenarios.Pick("DOL-KS", "2020-03-21", "{print}"), scenarios.Pick("DOL-KS", "2020-03-28", "{print}"))
