@@ -683,7 +683,7 @@ The order of a week on the local stack:
 4. `lock commit`, then `turn baselines`, then `turn open` for the next Turn.
 5. `prints poll` on each Release day. `--offline --raw <dir>` reads saved pages, where the page's `.meta.json` `fetched_at` is the fetch time. Then `players export`, so `settle` knows every retirement, then `settle`, then `league build`. `settle` runs after every poll, and `lock upgrade` runs hourly.
 
-The committed EIA pages end on 23 November 2026, so no Question of 2026-W50 has a Print in them. `python3 -m tests.game.make_raw <dir>` writes a copy in `<dir>/eia` whose latest week is 7 December 2026, Release Date 8 December, fetched at `2026-12-08T16:00Z`. Four of its weeks hold the values the committed ledger holds, and the added two are the last value plus 1% and 2%. Pass `<dir>` to `prints poll --offline --raw`.
+The committed EIA pages end on 23 November 2026, so no Question of 2026-W50 has a Print in them. First copy every source's saved pages into `<dir>` with `mkdir -p <dir> && cp -R tests/fixtures/game/raw/. <dir>/`, because `prints poll` also refreshes the next Turn, and that reads every source's schedule page. Then `python3 -m tests.game.make_raw <dir>` replaces `<dir>/eia` with a copy whose latest week is 7 December 2026, Release Date 8 December, fetched at `2026-12-08T16:00Z`. Four of its weeks hold the values the committed ledger holds, and the added two are the last value plus 1% and 2%. Pass `<dir>` to `prints poll --offline --raw`.
 
 To run 2026-W50 from the repo on the local Worker, start the Worker on port `$port` with `OTS_CALENDARS` set in `worker/.dev.vars` to the two prefixes of the stub calendar below, and start the stub calendar on `$calport` with `--confirm-file "$work/confirm.flag"`, where `$work` is the folder the script below sets. Then run these in order. They copy the committed data, so no tracked file changes:
 
@@ -711,15 +711,17 @@ python3 -m game turn baselines --now 2026-12-07T05:05Z --offline --data "$data" 
 python3 -m game turn open --now 2026-12-07T05:05Z --offline --data "$data" --ledger "$ledger"
 python3 -m game questions sync --now 2026-12-07T05:05Z --data "$data"
 
+mkdir -p "$raw" && cp -R tests/fixtures/game/raw/. "$raw"/
 python3 -m tests.game.make_raw "$raw"
 python3 -m game prints poll --now 2026-12-09T05:00Z --offline --raw "$raw" --data "$data" --ledger "$ledger"
 python3 -m game players export --data "$data"
 python3 -m game settle --now 2026-12-09T05:00Z --data "$data" --ledger "$ledger"
+python3 -m game league build --data "$data"
 touch "$work/confirm.flag"
 python3 -m game lock upgrade --data "$data"
 ```
 
-`settle` then prints `2026-W50: 10 settled, 0 Void, 0 pending; 1 Players; scores.json written`, the Agent scores against Naive, and `turns/2026-W50/dump-20261207T0500Z.json.ots` holds a Bitcoin attestation. Every command writes under `$work`, and `git status` of the checkout stays clean. `date -u -j -f` is the BSD form. On Linux, use `date -u -d 2026-12-07T05:05:00Z +%s`.
+`settle` then prints `2026-W50: 5 settled, 0 Void, 5 pending; 1 Players; scores.json written`, the Agent scores against Naive, and `league build` prints `1 Players, 1 Turns, 0 Governors; league.json written; 1 records and 1 changes files written`. The 5 pending Questions are the DOL claims Questions DOL-AR, DOL-IL, DOL-MO, DOL-NJ and DOL-TX of 2026-12-05, which the fixtures cannot settle: their Release is Friday 11 December, after `--now`, so `prints poll` does not fetch them and `settle` leaves them pending. After `lock upgrade`, `turns/2026-W50/dump-20261207T0500Z.json.ots` holds a Bitcoin attestation. Every command writes under `$work`, and `git status` of the checkout stays clean. `date -u -j -f` is the BSD form. On Linux, use `date -u -d 2026-12-07T05:05:00Z +%s`.
 
 Evidence a Print leaves, under `turns/<turn>/prints/`: `<series>-<period>.json` holds `question`, `release`, `url`, `fetched_at`, `sha256`, `fetched_sha256` and `value`, or `void` with the agency's reason. `<sha256>.gz` is the page, gzipped with a zero timestamp so the same page always gives the same bytes. EIA's CDN puts the requesting machine's IP into its pages as `clientip`, so the command empties that value before it writes the page, whether the page spells it `clientip` or `client_ip`, as a script variable, a JSON member, escaped JSON, or HTML-entity-escaped as `clientip&quot;:&quot;…&quot;`. `sha256` names the committed page, which can differ from `fetched_sha256`, the one the ledger's evidence cites for the page as fetched. A page that still carries an IP after stripping is refused. A snapshot is final. An agency correction goes in `errata.json`.
 
