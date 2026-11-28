@@ -6,6 +6,7 @@ import { createCoach } from "./coach.js";
 import { createData } from "./data.js";
 import { createDrafts } from "./drafts.js";
 import { createPlace } from "./place.js";
+import { createRelease } from "./release.js";
 import { answeredIds, createSheet, screenFromHash, screenToHash } from "./sheet.js";
 
 const RECHECK_MS = 5 * 60_000;
@@ -57,17 +58,23 @@ export function createTurnRuntime(app, pending) {
   let recheck = 0;
 
   const chip = createChip({
-    render(text, state, shortText) {
+    render(text, state, shortText, locked) {
       if (button) {
         button.querySelector(".lbl").textContent = text;
         short.textContent = shortText;
         button.setAttribute("aria-label", text);
         button.setAttribute("data-state", state);
+        button.title = state === "week" ? "Open Release week" : "Open this week's Turn";
       }
       turn?.sheet.tick();
-      if (state === "locked") watchForNextTurn();
+      if (locked) {
+        release.retarget();
+        watchForNextTurn();
+      }
     },
   });
+
+  const release = createRelease({ app, chip, sinks: [] });
 
   function paintPressed() {
     button?.setAttribute("aria-pressed", String(!!turn?.sheet.isOpen));
@@ -87,7 +94,7 @@ export function createTurnRuntime(app, pending) {
       title: "Open this week's Turn",
       onClick: () => {
         if (turn.sheet.isOpen) turn.sheet.close();
-        else turn.sheet.open(undefined, { focus: true });
+        else turn.sheet.open(chip.state === "week" ? { kind: "week" } : undefined, { focus: true });
       },
     });
     if (!button) return;
@@ -111,7 +118,7 @@ export function createTurnRuntime(app, pending) {
     turn.sheet.open(screenFromHash(value, turn.model.questions.length) ?? { kind: "q", i: 0 });
   }
 
-  async function start(turnId) {
+  async function start(turnId, previous = null) {
     const [model] = await Promise.all([data.turn(turnId), styles]);
     mountChip();
     const wasOpen = turn?.sheet.isOpen;
@@ -125,7 +132,10 @@ export function createTurnRuntime(app, pending) {
     const sheet = createSheet({
       app, model, drafts, place, coach, api, scenarios: data.hasScenarios, now: () => Date.now(),
       signupName: signin?.signupName ?? "",
-      onSession: () => chip.setCount(count()),
+      onSession() {
+        chip.setCount(count());
+        release.refreshSession();
+      },
       returnFocus: () => button?.focus(),
       onScreen() {
         paintPressed();
@@ -135,6 +145,8 @@ export function createTurnRuntime(app, pending) {
     turn = { model, drafts, place, sheet };
     drafts.subscribe(() => chip.setCount(count()));
     chip.set({ turn: model.turn, lockAt: model.lockAt, count: count(), total: model.questions.length });
+    const weekReady = release.follow(turn, previous).catch((err) => console.warn("predict: Release week did not load", err));
+    if (want === "week" && !signin?.error) await weekReady;
     if (signin?.error) sheet.open({ kind: "refusal", reason: signin.error, joinsAt: signin.joinsAt });
     else if (want) applyHash(want);
     else if (landing || wasOpen) sheet.open({ kind: "q", i: 0 });
@@ -157,7 +169,7 @@ export function createTurnRuntime(app, pending) {
       try {
         const current = await data.current();
         if (current && current.open !== turn?.model.turn) {
-          await start(current.open);
+          await start(current.open, current.previous);
           return;
         }
       } catch (err) {
@@ -173,7 +185,7 @@ export function createTurnRuntime(app, pending) {
     async run() {
       try {
         const current = await data.current();
-        if (current) await start(current.open);
+        if (current) await start(current.open, current.previous);
       } catch (err) {
         console.warn("predict: the Turn did not load", err);
       } finally {
@@ -188,6 +200,12 @@ export function createTurnRuntime(app, pending) {
     /** A click on one of the Turn's places jumps the sheet to its Question; one on the place already shown falls through. */
     mapClick(ev) {
       if (!turn?.sheet.isOpen || app.mode) return false;
+      if (turn.sheet.screen.kind === "week") {
+        const hit = release.questionAt(ev);
+        if (!hit) return false;
+        turn.sheet.revealCard(hit.id);
+        return true;
+      }
       const x = turn.place.questionAt(ev);
       const shown = turn.sheet.screen;
       if (!x || (shown.kind === "q" && shown.i === x.index)) return false;

@@ -634,6 +634,8 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
       if (st.open && st.screen.kind === "week") st.timeline?.reveal(id);
     },
     get week() { return st.week; },
+    /** The session the sheet holds: {player, signedIn, hasSavedForecast}. */
+    get session() { return st.session; },
     get isOpen() { return st.open; },
     get screen() { return st.screen; },
     /** The visitor's saved Forecasts by Question id. */
