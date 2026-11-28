@@ -119,8 +119,9 @@ def owners(held: Mapping[str, dict]) -> dict[str, str]:
 
 def refuse_misplaced(data: Path, name: str) -> None:
     """An operator file (voids.json, errata.json, sanctions.json) is read from the data folder itself.
-    One under turns/ is read by nothing, so it is refused rather than left to look as if it applied."""
-    if misplaced := sorted((data / "turns").glob(f"*/{name}")):
+    One under turns/ or turns/<turn>/ is read by nothing, so it is refused rather than left to look as if it applied."""
+    turns = data / "turns"
+    if misplaced := [*sorted(turns.glob(name)), *sorted(turns.glob(f"*/{name}"))]:
         raise Refused(f"{misplaced[0]} is not read; {name} sits directly under the data folder, as {data / name}")
 
 

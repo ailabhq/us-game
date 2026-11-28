@@ -103,6 +103,12 @@ class StandingTest(unittest.TestCase):
         with self.assertRaisesRegex(settlement.Refused, "ghost, whom players.json does not list"):
             build([turn], people("ada"), Sanctions(), states_of(turn))
 
+    def test_a_question_settled_in_two_turns_is_refused_naming_both(self):
+        first = settled_turn("2026-W49", ["Q1"], {"ada": played({"Q1": fc(0.2)})})
+        second = settled_turn("2026-W50", ["Q1"], {"ada": played({"Q1": fc(0.2)})})
+        with self.assertRaisesRegex(settlement.Refused, "Q1 is settled in both 2026-W49 and 2026-W50"):
+            build([first, second], people("ada"), Sanctions(), states_of(first, second))
+
 
 class TitleTest(unittest.TestCase):
     def titles(self, table):
@@ -158,8 +164,9 @@ class TitleTest(unittest.TestCase):
 
     def test_changes_name_the_turn_that_made_a_player_king(self):
         qids = QIDS30
+        later = [f"R{i:02d}" for i in range(30)]
         first = settled_turn("2026-W49", qids, {f"p{i:02d}": skipped(1.0 + i * 0.1, qids) for i in range(16)})
-        second = settled_turn("2026-W50", qids, {f"p{i:02d}": skipped(0.0, qids) for i in range(16)} | {"p00": skipped(1.35, qids)})
+        second = settled_turn("2026-W50", later, {f"p{i:02d}": skipped(0.0, later) for i in range(16)} | {"p00": skipped(1.35, later)})
         out = build([first, second], people(*(f"p{i:02d}" for i in range(16))), Sanctions(), states_of(first, second))
         self.assertEqual(out.changes["2026-W49"]["titles"][0], {"player": "p15", "from": "Settler", "to": "Deity"})
         moved = [c for c in out.changes["2026-W50"]["titles"] if c["player"] == "p00"]
@@ -304,8 +311,9 @@ class GoldenAgeTest(unittest.TestCase):
         out = []
         for i, points in enumerate(spec):
             turn = f"2026-W{50 + i}"
-            row = skipped(points, qids) if points == 0.0 else played({qids[0]: fc(points)})
-            doc = {"turn": turn, "questions": [question(q) for q in qids] + [question("P" + str(i), "pending")] * (i in pending),
+            ids = [f"{q}.{i}" for q in qids]
+            row = skipped(points, ids) if points == 0.0 else played({ids[0]: fc(points)})
+            doc = {"turn": turn, "questions": [question(q) for q in ids] + [question("P" + str(i), "pending")] * (i in pending),
                    "players": {"ada": row}}
             out.append((turn, doc))
         return out
@@ -339,7 +347,7 @@ class GoldenAgeTest(unittest.TestCase):
     def test_turns_must_be_added_in_order(self):
         first, second = self.turns([0.1, 0.1])
         with self.assertRaisesRegex(ValueError, "ascending"):
-            build([second, first], people("ada"), Sanctions(), {"Q1": STATE})
+            build([second, first], people("ada"), Sanctions(), {q["id"]: STATE for _, d in (first, second) for q in d["questions"]})
 
 
 class RecordTest(unittest.TestCase):
@@ -426,12 +434,61 @@ class RunTest(unittest.TestCase):
         rows = {r["id"]: r for r in json.loads((self.data / "league.json").read_text())["players"]}
         self.assertEqual((rows["bot"]["kind"], rows["ada"]["rank"], rows["bot"]["rank"]), ("human", None, 1))
 
+    def test_a_sanctions_file_directly_under_turns_is_refused_and_nothing_is_written(self):
+        before = self.snapshot()
+        write(self.data / "turns" / "sanctions.json", [])
+        code, _, _ = self.run_cli()
+        self.assertEqual(code, f"league build: {self.data / 'turns' / 'sanctions.json'} is not read; "
+                               f"sanctions.json sits directly under the data folder, as {self.data / 'sanctions.json'}")
+        self.assertEqual(self.snapshot().keys() - before.keys(), {Path("turns/sanctions.json")})
+
     def test_a_sanctions_file_under_turns_is_refused_and_nothing_is_written(self):
         write(self.data / "turns" / "2026-W50" / "sanctions.json", [])
         code, _, err = self.run_cli()
         self.assertEqual(code, f"league build: {self.data / 'turns' / '2026-W50' / 'sanctions.json'} is not read; "
                                f"sanctions.json sits directly under the data folder, as {self.data / 'sanctions.json'}")
         self.assertFalse((self.data / "league.json").exists())
+
+    def test_a_player_that_is_not_text_in_sanctions_json_or_an_owner_that_is_not_text_in_players_json_is_refused(self):
+        before = self.snapshot()
+        for bad in (["ada"], {"id": "ada"}, 7):
+            with self.subTest(sanctions_player=bad):
+                write(self.data / "sanctions.json", [{"player": bad, "action": "exclude", "reason": "x"}])
+                code, _, err = self.run_cli()
+                self.assertIn(f"{self.data / 'sanctions.json'}: player {bad!r} is not an id", str(code))
+                self.assertNotIn("Traceback", err)
+                self.assertEqual(self.snapshot().keys() - before.keys(), {Path("sanctions.json")})
+        (self.data / "sanctions.json").unlink()
+        players = json.loads((self.data / "players.json").read_text())
+        for bad in (["ada"], {"id": "ada"}, 7):
+            with self.subTest(owner_id=bad):
+                players["players"][1]["owner_id"] = bad
+                write(self.data / "players.json", players)
+                code, _, err = self.run_cli()
+                self.assertIn(f"{self.data / 'players.json'}: bot: owner_id is the text id", str(code))
+                self.assertNotIn("Traceback", err)
+                self.assertEqual(self.snapshot().keys(), before.keys())
+
+    def test_a_packet_question_without_a_place_state_is_refused_naming_the_packet(self):
+        packet = self.data / "turns" / "2026-W50" / "packet.json"
+        before = self.snapshot()
+        for name, series in {"no series": None, "no place": {}, "place without state": {"place": {"kind": "state"}},
+                             "state a list": {"place": {"state": ["OH"]}}}.items():
+            with self.subTest(name):
+                question = {"id": self.qids[0]} if series is None else {"id": self.qids[0], "series": series}
+                write(packet, {"questions": [question]})
+                code, _, err = self.run_cli()
+                self.assertIn(f"{packet}: {self.qids[0]} has no series.place.state", str(code))
+                self.assertNotIn("Traceback", err)
+                self.assertEqual(self.snapshot().keys() - before.keys(), set())
+
+    def test_a_question_settled_in_two_turns_is_refused_and_nothing_is_written(self):
+        before = self.snapshot()
+        _, doc = settled_turn("2026-W51", self.qids[:1], {"ada": played({self.qids[0]: fc(0.2)})})
+        write(self.data / "turns" / "2026-W51" / "scores.json", doc)
+        code, _, _ = self.run_cli()
+        self.assertIn(f"{self.qids[0]} is settled in both 2026-W50 and 2026-W51", str(code))
+        self.assertEqual(self.snapshot().keys() - before.keys(), {Path("turns/2026-W51/scores.json")})
 
     def test_bad_sanctions_are_refused(self):
         cases = {
@@ -463,6 +520,24 @@ class RunTest(unittest.TestCase):
         (self.data / "turns" / "2026-W50" / "scores.json").unlink()
         code, out, _ = self.run_cli()
         self.assertEqual((code, out.strip()), (0, "no Turn has a scores.json"))
+
+    def test_players_and_sanctions_are_checked_even_when_no_turn_has_scores(self):
+        (self.data / "turns" / "2026-W50" / "scores.json").unlink()
+        (self.data / "players.json").write_text("garbage")
+        code, _, _ = self.run_cli()
+        self.assertIn("players.json: not JSON", str(code))
+        (self.data / "players.json").unlink()
+        code, _, _ = self.run_cli()
+        self.assertIn("players.json is missing; run players export before league build", str(code))
+        write(self.data / "players.json", {"players": [{"id": "ada", "kind": "human", "display_name": "Ada"}]})
+        write(self.data / "sanctions.json", [{"player": "zed", "action": "exclude", "reason": "x"}])
+        code, _, _ = self.run_cli()
+        self.assertIn("sanctions.json: zed is not a Player in players.json", str(code))
+        (self.data / "sanctions.json").unlink()
+        write(self.data / "turns" / "sanctions.json", [])
+        code, _, _ = self.run_cli()
+        self.assertIn("turns/sanctions.json is not read", str(code))
+        self.assertFalse((self.data / "league.json").exists())
 
     def test_scenario_files_are_never_read(self):
         before = self.run_cli()[0], (self.data / "league.json").read_bytes()

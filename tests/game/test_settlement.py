@@ -777,12 +777,13 @@ class CommandTest(Scenario):
         self.land_all()
         self.dump("2026-W50", {"p": self.all_around()})
         for name in ("errata.json", "voids.json"):
-            misplaced = self.data / "turns" / "2026-W50" / name
-            misplaced.write_text("[]")
-            code, _, err = self.run_main(*self.settle_args())
-            self.assertEqual(code, 1)
-            self.assertIn(f"{misplaced} is not read; {name} sits directly under the data folder, as {self.data / name}", err)
-            misplaced.unlink()
+            for folder in (self.data / "turns", self.data / "turns" / "2026-W50"):
+                misplaced = folder / name
+                misplaced.write_text("[]")
+                code, _, err = self.run_main(*self.settle_args())
+                self.assertEqual(code, 1)
+                self.assertIn(f"{misplaced} is not read; {name} sits directly under the data folder, as {self.data / name}", err)
+                misplaced.unlink()
         self.assertEqual(self.run_main(*self.settle_args())[0], 0)
 
     def fake_gas(self, week_end, fetched, body=b"<page>3.1</page>"):

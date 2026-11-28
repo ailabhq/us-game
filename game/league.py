@@ -6,7 +6,7 @@ Files under the data folder, default web/data/game:
                              principal city (the packet's `series.place.state`)
   players.json               read, the Worker's export
   sanctions.json             [{"player", "action": "relabel" | "exclude", "reason"}], read; a missing one
-                             reads as empty. Sits directly under the data folder
+                             reads as empty. Sits directly under the data folder; one under turns/ is refused
   league.json                written: the League table, the Baselines and each state's Governor
   records/<player>.json      written: every Question a Player settled, skipped or saw voided, and calibration
   turns/<turn>/changes.json  written: what that Turn's Prints changed in Titles, Governors and Golden ages
@@ -135,6 +135,7 @@ class _Builder:
         self.halted = False
         self.last: str | None = None
         self.changes: dict[str, dict] = {}
+        self.settled_in: dict[str, str] = {}
 
     def add(self, turn: str, doc: dict) -> None:
         if self.last is not None and turn <= self.last:
@@ -147,6 +148,8 @@ class _Builder:
                 raise Refused(f"{turn}: no packet holds {qid}, so its state is unknown")
             status[qid], state[qid] = q["status"], self.states[qid]
             if q["status"] == "settled":
+                if (first := self.settled_in.setdefault(qid, turn)) != turn:
+                    raise Refused(f"{qid} is settled in both {first} and {turn}; a Question counts once, in the Turn that owns it")
                 printed[qid] = q["print"]
                 self.settled += 1
                 self.naive += q["naive"]["points"]
@@ -338,6 +341,8 @@ def read_players(data: Path) -> dict[str, Player]:
             raise Refused(f"{path}: Player {row['id']} appears twice")
         if row.get("kind") not in KINDS or not isinstance(row.get("display_name"), str):
             raise Refused(f"{path}: {row['id']} needs a kind of human or agent and a text display_name")
+        if row.get("owner_id") is not None and not isinstance(row["owner_id"], str):
+            raise Refused(f"{path}: {row['id']}: owner_id is the text id of the owner, or null")
         rows[row["id"]] = row
     return {
         pid: Player(pid, r["display_name"], r["kind"], rows[r["owner_id"]]["display_name"] if r.get("owner_id") in rows else None,
@@ -359,6 +364,8 @@ def read_sanctions(data: Path, players: Mapping[str, Player]) -> Sanctions:
         if not isinstance(d, dict) or set(d) != {"player", "action", "reason"}:
             raise Refused(f"{path}: every entry is an object with the keys player, action and reason")
         pid, action, reason = d["player"], d["action"], d["reason"]
+        if not isinstance(pid, str):
+            raise Refused(f"{path}: player {pid!r} is not an id; player is the text id of a Player in players.json")
         if action not in ACTIONS:
             raise Refused(f"{path}: {pid}: action {action!r} is not relabel or exclude")
         if not isinstance(reason, str) or not reason.strip():
@@ -374,7 +381,16 @@ def read_sanctions(data: Path, players: Mapping[str, Player]) -> Sanctions:
 
 
 def question_states(data: Path) -> dict[str, str | None]:
-    return {q["id"]: q["series"]["place"]["state"] for held in packets(data).values() for q in held["questions"]}
+    states: dict[str, str | None] = {}
+    for turn, held in packets(data).items():
+        for q in held["questions"]:
+            series = q.get("series")
+            place = series.get("place") if isinstance(series, dict) else None
+            if not isinstance(place, dict) or "state" not in place or not isinstance(place["state"], str | None):
+                raise Refused(f"{data / 'turns' / turn / 'packet.json'}: {q.get('id')} has no series.place.state, "
+                              "which is a state code or null")
+            states[q["id"]] = place["state"]
+    return states
 
 
 def _scores(data: Path) -> Iterator[tuple[str, dict]]:
@@ -396,13 +412,15 @@ class Written:
 
 
 def run(data: Path) -> Written | None:
-    """Reads every scores.json and writes the League files. None when no Turn has scores yet."""
+    """Reads players.json and sanctions.json, then every scores.json, and writes the League files. A bad
+    players.json or sanctions.json is refused even before a Turn has scores. None when no Turn has scores yet."""
+    players = read_players(data)
+    sanctions = read_sanctions(data, players)
     turns = _scores(data)
     first = next(turns, None)
     if first is None:
         return None
-    players = read_players(data)
-    league = build(chain([first], turns), players, read_sanctions(data, players), question_states(data))
+    league = build(chain([first], turns), players, sanctions, question_states(data))
     wrote_table = write_json(data / "league.json", league.table)
     records = sum(write_json(data / "records" / f"{pid}.json", doc) for pid, doc in league.records())
     changes = sum(write_json(data / "turns" / turn / "changes.json", doc) for turn, doc in league.changes.items())
