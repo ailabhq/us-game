@@ -258,7 +258,7 @@ test("no buttons appear under another lens's legend", async () => {
   await r.settle();
   r.app.state.lens = { id: "density" };
   r.lenses.ensureFilter();
-  assert.equal(r.legendEl.querySelector("[data-pr=governor-filter]"), null);
+  assert.ok(r.legendEl.querySelector("[data-pr=governor-filter]") === null);
   assert.ok(filterHtml("human").includes('data-kind="human" aria-pressed="true"'));
 });
 

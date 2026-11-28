@@ -54,14 +54,14 @@ test("the header offers the open Turn and Last Turn · Release week, and the sec
   assert.equal(m.$('[data-pr="views"]').hidden, false);
   assert.equal(m.text('[data-pr="view-week"]'), "Last Turn \u00b7 Release week");
   assert.equal(m.$('[data-pr="view-turn"]').getAttribute("aria-pressed"), "true");
-  assert.equal(m.$('[data-pr="week"]'), null, "the landing view is the open Turn");
+  assert.ok(m.$('[data-pr="week"]') === null, "the landing view is the open Turn");
   m.$('[data-pr="view-week"]').click();
   assert.ok(m.$('[data-pr="week"]'));
   assert.equal(m.$('[data-pr="view-week"]').getAttribute("aria-pressed"), "true");
   assert.equal(m.$(".pr-dots").hidden, true, "the open Turn's progress dots are not about this week");
   assert.match(m.text('[data-pr="lock"]'), /^Turn 2026-W50 locked /);
   m.$('[data-pr="view-turn"]').click();
-  assert.equal(m.$('[data-pr="week"]'), null);
+  assert.ok(m.$('[data-pr="week"]') === null);
   assert.ok(m.$('[data-pr="question"]'));
 });
 
@@ -116,7 +116,7 @@ test("a spectator reads no 'your range' row and no personal summary", () => {
   for (const meId of [null, P.cy]) {
     const m = mount({ meId });
     m.sheet.open({ kind: "week" });
-    assert.equal(m.$('[data-pr="week-points"]'), null);
+    assert.ok(m.$('[data-pr="week-points"]') === null);
     assert.ok(m.$('[data-pr="week-spectator"]'));
     assert.equal(m.dock.textContent.includes("your range"), false);
     assert.equal(m.dock.textContent.includes("your Forecast"), false);
@@ -172,7 +172,7 @@ test("a name, an owner, a model and a rationale from the dump never become marku
   const m = mount({ meId: P.ada, files });
   m.sheet.open({ kind: "week" });
   m.all('[data-pr="card"]')[0].querySelector('[data-pr="everyone-toggle"]').click();
-  assert.equal(m.dock.querySelector("img"), null);
+  assert.equal(m.dock.querySelectorAll("img").length, 0);
   assert.ok(m.dock.textContent.includes(X), "the text is there, as text");
 });
 
@@ -187,7 +187,7 @@ test("a hostile Player name stays text in the League, the changes, the Everyone'
   m.all('[data-pr="card"]').forEach((c) => c.querySelector('[data-pr="everyone-toggle"]').click());
   for (const f of ["all", "human", "agent"]) {
     m.$(`[data-filter="${f}"]`).click();
-    assert.equal(m.dock.querySelector("img"), null, `no element was made from a name under ${f}`);
+    assert.equal(m.dock.querySelectorAll("img").length, 0, `no element was made from a name under ${f}`);
   }
   m.$('[data-filter="all"]').click();
   assert.ok(m.text('[data-pr="changes"]').includes(X), "the change lines carry the name as text");

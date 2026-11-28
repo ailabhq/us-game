@@ -143,13 +143,13 @@ test("a poll that was already in flight when the release stopped sets no timer a
   await r.release.follow(r.t, "2026-W50");
   const [id, due] = [...r.timers.entries()][0];
   r.timers.delete(id);
-  const drawn = r.calls.sheet.length;
+  const drawn = { sheet: r.calls.sheet.length, chip: r.calls.chip.length, sink: r.calls.sink.length };
   r.state.t = AFTER_PRINT;
   const pending = due.fn();
   r.release.stop();
   await pending;
   assert.equal(r.timers.size, 0, "a stopped release never sets another timer");
-  assert.equal(r.calls.sheet.length, drawn);
+  assert.deepEqual({ sheet: r.calls.sheet.length, chip: r.calls.chip.length, sink: r.calls.sink.length }, drawn);
 });
 
 test("a Turn with no files yet reads as no week and is asked again every minute", async () => {
