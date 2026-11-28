@@ -137,7 +137,7 @@ button.pr-row:hover { border-color: var(--gold); }
 .pr-rules .pr-btn { margin-bottom: 8px; }
 
 /* ---------- sign-in, save, account ---------- */
-.pr-icon[hidden], .pr-linkbtn[hidden], .pr-menu[hidden] { display: none; }
+.pr-icon[hidden], .pr-linkbtn[hidden], .pr-menu[hidden], .pr-btn[hidden] { display: none; }
 .pr-strip .pr-warm { display: block; }
 .pr-menu {
   position: absolute; right: 14px; top: 42px; z-index: 5; min-width: 170px; padding: 4px; display: flex; flex-direction: column; gap: 2px;

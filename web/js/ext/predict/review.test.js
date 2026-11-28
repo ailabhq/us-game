@@ -180,6 +180,18 @@ test("a refused write answers the Worker's error code, and a dead network answer
   assert.deepEqual(await down.saveForecast("S/2026-01", { low: 1, median: 2, high: 3 }), { ok: false, status: 0, error: "network" });
 });
 
+test("a withdraw is a JSON DELETE to the Question's path, and its answer is the tombstone's version", async () => {
+  const { fetchFn, calls } = fakeFetch(() => ({ body: { version: 8, server_time: "t" } }));
+  const res = await createApi({ fetchFn }).deleteForecast("EIA-CA/2026-12-07");
+  assert.deepEqual(res, { ok: true, version: 8 });
+  assert.equal(calls[0].path, "/api/forecasts/EIA-CA/2026-12-07");
+  assert.equal(calls[0].init.method, "DELETE");
+  assert.equal(calls[0].init.headers["Content-Type"], "application/json");
+  assert.equal(calls[0].init.body, undefined);
+  const gone = fakeFetch(() => ({ status: 404, body: { error: "not_found" } }));
+  assert.deepEqual(await createApi({ fetchFn: gone.fetchFn }).deleteForecast("S/2026-01"), { ok: false, status: 404, error: "not_found" });
+});
+
 test("writes with no body still say they are JSON, because the Worker refuses a cookie write that is not", async () => {
   const { fetchFn, calls } = fakeFetch(() => ({ body: { agent: { id: "a", display_name: "Bot", created_at: "t", retired_at: "r" } } }));
   const api = createApi({ fetchFn });

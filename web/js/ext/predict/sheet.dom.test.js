@@ -288,3 +288,97 @@ test("a lost session on Delete account offers sign-in", async () => {
   assert.equal(m.$('[data-pr="signin"]').getAttribute("href"), SIGN_IN);
   assert.equal(m.$('[data-pr="delete-error"]').hidden, false);
 });
+
+const savedOn = (m, i, version = 7) => ({ question: m.model.questions[i].id, low: 3, median: 3.1, high: 3.2, version, receipt: "ab12cd34" });
+
+test("a saved Question offers Withdraw, and only an unsaved one offers Skip", () => {
+  const m = mount();
+  m.sheet.setSession(PLAYER, [savedOn(m, 1)]);
+  m.sheet.open({ kind: "q", i: 0 });
+  assert.equal(m.$('[data-pr="skip"]').hidden, false);
+  assert.equal(m.$('[data-pr="withdraw"]').hidden, true);
+  m.sheet.go({ kind: "q", i: 1 });
+  assert.equal(m.$('[data-pr="skip"]').hidden, true, "Skip would say Naive while the server keeps the Forecast");
+  assert.equal(m.$('[data-pr="withdraw"]').hidden, false);
+  m.$('[data-pr="edit-saved"]').click();
+  assert.equal(m.$('[data-pr="withdraw"]').hidden, false, "editing it does not make it unsaved");
+});
+
+test("Withdraw sends the DELETE, and only then does the Question read as skipped", async () => {
+  let answer;
+  const m = mount({ api: recordingApi({ deleteForecast: () => new Promise((resolve) => (answer = resolve)) }) });
+  m.sheet.setSession(PLAYER, [savedOn(m, 1)]);
+  m.sheet.open({ kind: "q", i: 1 });
+  m.$('[data-pr="withdraw"]').click();
+  assert.deepEqual(m.api.named("deleteForecast"), [["deleteForecast", m.model.questions[1].id]]);
+  assert.equal(m.$('[data-pr="withdraw"]').disabled, true, "one DELETE at a time");
+  assert.equal(m.$('[data-pr="saved"]').hidden, false, "the Forecast is saved until the Worker says it is not");
+  assert.equal(m.$('[data-pr="skipped"]').hidden, true);
+
+  answer({ ok: true, version: 8 });
+  await settle();
+  assert.equal(m.$('[data-pr="saved"]').hidden, true);
+  assert.equal(m.$('[data-pr="skipped"]').hidden, false);
+  assert.match(m.text('[data-pr="skipped"]'), /^Withdrawn\./);
+  assert.equal(m.$('[data-pr="skip"]').hidden, false);
+  assert.equal(m.$('[data-pr="withdraw"]').hidden, true);
+  assert.equal(m.sheet.saved.size, 0);
+  m.sheet.go({ kind: "review" });
+  assert.equal(m.$('[data-pr="row"][data-i="1"]').getAttribute("data-state"), "skip");
+  assert.equal(m.text('[data-pr="row"][data-i="1"]').includes("Skipped → Naive"), true);
+});
+
+test("a DELETE that fails keeps the saved Forecast on screen and says why", async () => {
+  const m = mount({ api: recordingApi({ deleteForecast: refused("internal") }) });
+  m.sheet.setSession(PLAYER, [savedOn(m, 1)]);
+  m.sheet.open({ kind: "q", i: 1 });
+  m.$('[data-pr="withdraw"]').click();
+  await settle();
+  assert.equal(m.$('[data-pr="saved"]').hidden, false);
+  assert.match(m.text('[data-pr="saved-text"]'), /v7/);
+  assert.equal(m.$('[data-pr="withdraw-error"]').hidden, false);
+  assert.match(m.text('[data-pr="withdraw-error"]'), /^Not withdrawn\. The server failed\./);
+  assert.equal(m.$('[data-pr="skipped"]').hidden, true, "it is not skipped");
+  assert.equal(m.drafts.isSkipped(m.model.questions[1].id), false);
+  assert.equal(m.$('[data-pr="withdraw"]').disabled, false, "and it can be tried again");
+  m.sheet.go({ kind: "review" });
+  assert.equal(m.$('[data-pr="row"][data-i="1"]').getAttribute("data-state"), "saved");
+  assert.match(m.text('[data-pr="row"][data-i="1"]'), /Saved median 3\.100/);
+});
+
+test("a DELETE the server answers with its own reason shows that reason", async () => {
+  for (const [error, status, words] of [["locked", 409, /locked/], ["network", 0, /Could not reach/], ["not_found", 404, /no saved Forecast/]]) {
+    const m = mount({ api: recordingApi({ deleteForecast: refused(error, status) }) });
+    m.sheet.setSession(PLAYER, [savedOn(m, 0)]);
+    m.sheet.open({ kind: "q", i: 0 });
+    m.$('[data-pr="withdraw"]').click();
+    await settle();
+    assert.match(m.text('[data-pr="withdraw-error"]'), words, error);
+    assert.equal(m.$('[data-pr="saved"]').hidden, false, error);
+  }
+});
+
+test("a DELETE with no session offers sign-in and still shows the saved Forecast", async () => {
+  const m = mount({ api: recordingApi({ deleteForecast: refused("no_session", 401) }) });
+  m.sheet.setSession(PLAYER, [savedOn(m, 0)]);
+  m.sheet.open({ kind: "q", i: 0 });
+  m.$('[data-pr="withdraw"]').click();
+  await settle();
+  assert.equal(m.$('[data-pr="signin"]').getAttribute("href"), SIGN_IN);
+  assert.equal(m.$('[data-pr="saved"]').hidden, false);
+  assert.match(m.text('[data-pr="account"]'), /^Not signed in/);
+});
+
+test("Skip after a withdraw and an edit reads as a skip again", async () => {
+  const m = mount();
+  m.sheet.setSession(PLAYER, [savedOn(m, 0)]);
+  m.sheet.open({ kind: "q", i: 0 });
+  m.$('[data-pr="withdraw"]').click();
+  await settle();
+  m.$('[data-pr="field-median"]').enter("3.2");
+  m.$('[data-pr="field-median"]').blur();
+  m.sheet.go({ kind: "q", i: 0 });
+  m.$('[data-pr="skip"]').click();
+  m.sheet.go({ kind: "q", i: 0 });
+  assert.match(m.text('[data-pr="skipped"]'), /^Skipped\./);
+});

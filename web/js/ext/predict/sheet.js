@@ -1,7 +1,7 @@
 // The Turn sheet: a guided pass through the open Turn in the right dock, one Question per screen, then Review.
 // Hooks for tests and lanes are the data-pr attributes: sheet, dot, question, chart, slot, naive, spread, field-low,
-// field-median, field-high, back, skip, next, review, row, signin, save, signup, refusal, agents, delete, rules, strip,
-// coach.
+// field-median, field-high, back, skip, withdraw, withdraw-error, next, review, row, signin, save, signup, refusal,
+// agents, delete, rules, strip, coach.
 import { esc } from "../../format.js";
 import { countdown } from "./chip.js";
 import { AGENT_LINK, stripText } from "./coach.js";
@@ -11,10 +11,12 @@ import { effective } from "./drafts.js";
 import { createFields } from "./fields.js";
 import { renderRules } from "./rules.js";
 import {
-  errorText, menuChoice, menuHtml, refusalHtml, renderAgents, renderDelete, renderSignup, signInHref,
+  errorHtml, errorText, menuChoice, menuHtml, refusalHtml, renderAgents, renderDelete, renderSignup, signInHref,
 } from "./account.js";
 
 const WIDTH = 520;
+const SKIPPED_TEXT = "Skipped. This Question counts as Naive. Click the chart to forecast it instead.";
+const WITHDRAWN_TEXT = "Withdrawn. Your saved Forecast is removed and this Question counts as Naive. Click the chart to forecast it again before the Lock.";
 
 const NO_SESSION = { player: null, signedIn: false, hasSavedForecast: false };
 
@@ -107,7 +109,7 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
   const total = model.questions.length;
   const st = {
     screen: { kind: "q", i: 0 }, session: NO_SESSION, saved: new Map(), open: false, rulesFrom: null, accountFrom: null,
-    signupName, saving: false, saveErrors: new Map(),
+    signupName, saving: false, saveErrors: new Map(), withdrawing: null, withdrawErrors: new Map(), withdrawn: new Set(),
   };
   let root = null;
   let body = null;
@@ -207,11 +209,13 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
       <p class="pr-legend"><span class="pr-key pr-key-naive"></span>Naive <b>${formatValue(x.naive.value, x.series.decimals)}</b>
         <span class="pr-key pr-key-spread"></span>Spread <b>${formatValue(x.spread.low, x.series.decimals)} to ${formatValue(x.spread.high, x.series.decimals)}</b></p>
       <div class="pr-fieldswrap"></div>
-      <p class="pr-skipped" data-pr="skipped" hidden>Skipped. This Question counts as Naive. Click the chart to forecast it instead.</p>
+      <p class="pr-skipped" data-pr="skipped" hidden>${esc(SKIPPED_TEXT)}</p>
       <p class="pr-saved" data-pr="saved" hidden><span data-pr="saved-text"></span> <button type="button" class="pr-linkbtn" data-pr="edit-saved">Edit</button></p>
+      <p class="pr-err" role="alert" data-pr="withdraw-error" hidden></p>
       <nav class="pr-nav">
         <button type="button" class="pr-btn" data-pr="back"${i === 0 ? " disabled" : ""}>← Back</button>
         <button type="button" class="pr-btn" data-pr="skip">Skip</button>
+        <button type="button" class="pr-btn" data-pr="withdraw" title="Remove your saved Forecast. This Question then counts as Naive." hidden>Withdraw</button>
         <button type="button" class="pr-btn pr-primary" data-pr="next">${i === total - 1 ? "Review →" : "Next →"}</button>
       </nav>`;
     const draft = drafts.get(x.id);
@@ -228,6 +232,7 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
     else if (!drafts.set(x.id, d)) return;
     else coach.noteDraft();
     st.saveErrors.delete(x.id);
+    st.withdrawn.delete(x.id);
     if (source !== "chart") chart?.update(d);
     if (source !== "fields") fields?.refresh();
     syncStatus();
@@ -240,7 +245,10 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
     if (!root || st.screen.kind !== "q") return;
     const x = q(st.screen.i);
     const skipped = body.querySelector('[data-pr="skipped"]');
-    if (skipped) skipped.hidden = !drafts.isSkipped(x.id) || !!drafts.get(x.id);
+    if (skipped) {
+      skipped.hidden = !drafts.isSkipped(x.id) || !!drafts.get(x.id);
+      skipped.textContent = st.withdrawn.has(x.id) ? WITHDRAWN_TEXT : SKIPPED_TEXT;
+    }
     const saved = body.querySelector('[data-pr="saved"]');
     const f = st.saved.get(x.id);
     if (saved) {
@@ -250,6 +258,16 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
         saved.querySelector('[data-pr="edit-saved"]').hidden = !!drafts.get(x.id) || locked();
       }
     }
+    const withdrawing = st.withdrawing === x.id;
+    body.querySelector('[data-pr="skip"]').hidden = !!f;
+    const withdraw = body.querySelector('[data-pr="withdraw"]');
+    withdraw.hidden = !f || locked();
+    withdraw.disabled = withdrawing;
+    withdraw.textContent = withdrawing ? "Withdrawing…" : "Withdraw";
+    const failure = body.querySelector('[data-pr="withdraw-error"]');
+    const code = f ? st.withdrawErrors.get(x.id) : undefined;
+    failure.hidden = !code;
+    failure.innerHTML = code ? `Not withdrawn. ${errorHtml(code, "withdraw", signInHref(api))}` : "";
     if (!stripOn()) body.querySelector('[data-pr="strip"]')?.remove();
   }
 
@@ -359,6 +377,7 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
     if (next.kind === "rules" && st.screen.kind !== "rules") st.rulesFrom = st.screen;
     if (ACCOUNT_SCREENS.has(next.kind) && !ACCOUNT_SCREENS.has(st.screen.kind)) st.accountFrom = st.screen;
     st.screen = locked() && !SURVIVES_LOCK.has(next.kind) ? { kind: "locked" } : next;
+    st.withdrawErrors.clear();
     clearBody();
     setMenu(false);
     const s = st.screen;
@@ -408,6 +427,29 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
     else syncStatus();
   }
 
+  /** Withdraw the saved Forecast on `x`. The Question reads as skipped only once the Worker has answered ok. */
+  async function withdraw(x) {
+    if (st.withdrawing || locked() || !st.saved.has(x.id)) return;
+    st.withdrawing = x.id;
+    st.withdrawErrors.delete(x.id);
+    syncStatus();
+    const res = await api.deleteForecast(x.id);
+    st.withdrawing = null;
+    if (res.ok) {
+      st.saved.delete(x.id);
+      drafts.skip(x.id);
+      st.withdrawn.add(x.id);
+      coach.dismiss("skip");
+    } else {
+      st.withdrawErrors.set(x.id, res.error);
+      if (res.error === "no_session") st.session = NO_SESSION;
+    }
+    onSession?.();
+    if (!st.open) return;
+    if (st.screen.kind === "review") go(st.screen);
+    else syncStatus();
+  }
+
   function onClick(e) {
     if (!e.target.closest('[data-pr="account-menu"], [data-pr="account-open"]')) setMenu(false);
     const t = e.target.closest("[data-pr]");
@@ -434,8 +476,10 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
       case "coach-dismiss": coach.dismiss(markEl.dataset.mark); return renderMark();
       case "back":
         return s.kind === "review" ? go({ kind: "q", i: total - 1 }, { focus: true }) : step(-1);
+      case "withdraw": return s.kind === "q" ? void withdraw(q(s.i)) : undefined;
       case "skip":
         if (s.kind !== "q") return;
+        st.withdrawn.delete(q(s.i).id);
         drafts.skip(q(s.i).id);
         coach.dismiss("skip");
         return s.i === total - 1 ? go({ kind: "review" }, { focus: true }) : step(1);

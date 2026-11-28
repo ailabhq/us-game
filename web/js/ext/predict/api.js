@@ -73,6 +73,11 @@ export function createApi({ fetchFn = (...a) => globalThis.fetch(...a) } = {}) {
       if (!res.ok) return res;
       return { ok: true, version: res.body?.version, receipt: res.body?.receipt };
     },
+    /** Withdraw the saved Forecast: the Worker appends a tombstone version. {ok, version} or {ok: false, error}. */
+    async deleteForecast(question) {
+      const res = await request("DELETE", questionPath(question));
+      return res.ok ? { ok: true, version: res.body?.version } : res;
+    },
     async agents() {
       const res = await request("GET", "/api/agents");
       return res.ok ? { ok: true, agents: (res.body?.agents ?? []).map(agentOf) } : res;
