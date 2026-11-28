@@ -374,12 +374,15 @@ export const gasQuestion = (code, extra = {}) => {
   };
 };
 
-export function turnOf(codes = ["CA", "FL", "OH"], extra = {}) {
-  return normalizeTurn({
+/** The Turn's packet as the file holds it, for a fetch that serves it. */
+export function turnPacket(codes = ["CA", "FL", "OH"], extra = {}) {
+  return {
     turn: "2026-W49", lock_at: new Date(LOCK).toISOString(), as_of: new Date(NOW).toISOString(), seed: "x", featured: [], releases: [],
     questions: codes.map((c) => gasQuestion(c, extra[c])),
-  });
+  };
 }
+
+export const turnOf = (codes, extra) => normalizeTurn(turnPacket(codes, extra));
 
 export function draftBook(storage = recordingStorage()) {
   return createDrafts({ storage, turn: "2026-W49", lockAt: LOCK, now: () => NOW });

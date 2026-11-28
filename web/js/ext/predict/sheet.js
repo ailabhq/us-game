@@ -125,7 +125,7 @@ export function createSheet({
   const st = {
     screen: { kind: "q", i: 0 }, session: NO_SESSION, saved: new Map(), open: false, rulesFrom: null, accountFrom: null,
     signupName, saving: false, saveErrors: new Map(), withdrawing: null, withdrawErrors: new Map(), withdrawn: new Set(),
-    result: null, record: null, index: null, listOpen: false,
+    result: null, record: null, index: null, listOpen: false, busy: null,
   };
   let root = null;
   let body = null;
@@ -154,6 +154,7 @@ export function createSheet({
         ${scenario ? "" : `<div class="pr-menu" role="menu" data-pr="account-menu" hidden>${menuHtml()}</div>`}
         <div class="pr-lock" data-pr="lock"></div>
         <div class="pr-acct" data-pr="account"></div>
+        <div class="pr-busy" data-pr="busy" role="status" hidden></div>
         <div class="pr-scenlist" data-pr="scenario-panel" hidden></div>
         <div class="pr-dots" role="group" aria-label="Questions">${model.questions
           .map((x, i) => `<button type="button" class="pr-dot" data-pr="dot" data-i="${i}" aria-label="Question ${i + 1}, ${esc(x.placeName)}"></button>`)
@@ -187,6 +188,11 @@ export function createSheet({
     const accountOpen = root.querySelector('[data-pr="account-open"]');
     if (accountOpen) accountOpen.hidden = !session.player;
     if (!session.player) setMenu(false);
+    const busy = root.querySelector('[data-pr="busy"]');
+    busy.hidden = !st.busy;
+    busy.textContent = st.busy ?? "";
+    if (st.busy) body.setAttribute("inert", "");
+    else body.removeAttribute("inert");
     root.querySelectorAll('[data-pr="dot"]').forEach((dot) => {
       const i = Number(dot.dataset.i);
       dot.dataset.state = draftState(q(i).id);
@@ -669,6 +675,14 @@ export function createSheet({
     setSession,
     get isOpen() { return st.open; },
     get screen() { return st.screen; },
+    /**
+     * Hold the sheet while a Scenario's packet loads: `text` shows under the header and the body takes no input, so a
+     * fill typed meanwhile is not lost when the Scenario replaces it. `null` lets go.
+     */
+    setBusy(text) {
+      st.busy = text;
+      updateHeader();
+    },
     /** The visitor's saved Forecasts by Question id. */
     get saved() { return st.saved; },
     /** Jump to a Question, as a map click on its place does. */

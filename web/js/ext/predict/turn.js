@@ -50,6 +50,7 @@ export function createTurnRuntime(app, pending) {
   const scenarios = createScenarios({ data, storage });
   let play = null; // {id, sheet, place}: the Scenario in the dock
   let wanted = null; // the Scenario whose packet is loading
+  let held = null; // the sheet that was in the dock when it was picked: it takes no input until the packet arrives
   let button = null;
   let short = null;
   let recheck = 0;
@@ -84,8 +85,10 @@ export function createTurnRuntime(app, pending) {
       label: "Turn",
       title: "Open this week's Turn",
       onClick: () => {
-        if (turn.sheet.isOpen) turn.sheet.close();
-        else openTurn(undefined, { focus: true });
+        if (turn.sheet.isOpen) {
+          cancelPick();
+          turn.sheet.close();
+        } else openTurn(undefined, { focus: true });
       },
     });
     if (!button) return;
@@ -97,8 +100,9 @@ export function createTurnRuntime(app, pending) {
     button.setAttribute("aria-pressed", "false");
   }
 
-  /** The Turn takes the dock. A Scenario in it goes. */
+  /** The Turn takes the dock. A Scenario in it goes, and so does a Scenario still loading. */
   function openTurn(screen, opts) {
+    cancelPick();
     closePlay();
     turn.sheet.open(screen, opts);
   }
@@ -108,12 +112,29 @@ export function createTurnRuntime(app, pending) {
     play = null;
   }
 
+  /** The visitor asked for something else, or closed the dock, while a Scenario was loading: it does not open. */
+  function cancelPick() {
+    wanted = null;
+    held?.setBusy(null);
+    held = null;
+  }
+
+  /** The sheet in the dock now, if any. */
+  const inDock = () => (play?.sheet.isOpen ? play.sheet : turn?.sheet.isOpen ? turn.sheet : null);
+
+  /** The ✕ of either sheet: the visitor closed the dock, so a Scenario still loading is no longer wanted. */
+  function closedByVisitor() {
+    cancelPick();
+    button?.focus();
+  }
+
   function applyHash(value) {
     if (!turn) {
       pending.want = value;
       return;
     }
     if (value == null || value === "") {
+      cancelPick();
       turn.sheet.close();
       return;
     }
@@ -121,15 +142,19 @@ export function createTurnRuntime(app, pending) {
   }
 
   /**
-   * Open a Scenario in the dock, blank, in place of the Turn. Its Drafts are never stored. A packet that does not load
-   * leaves the dock as it was.
+   * Open a Scenario in the dock, blank, in place of the Turn. Its Drafts are never stored. Until its packet arrives the
+   * sheet that was in the dock stays, and takes no input, so nothing typed in it is lost when it goes. Closing the dock
+   * meanwhile, or opening the Turn, cancels the pick. A packet that does not load leaves the dock as it was.
    */
   async function openScenario(id, { focus = false } = {}) {
+    held?.setBusy(null);
     wanted = id;
+    held = inDock();
+    held?.setBusy("Loading the Scenario…");
     try {
       const [loaded] = await Promise.all([scenarios.load(id), styles]);
       if (wanted !== id) return; // the visitor asked for something else while it loaded
-      wanted = null;
+      cancelPick();
       closePlay();
       turn?.sheet.close();
       const place = createPlace(app, loaded.model.questions);
@@ -137,7 +162,7 @@ export function createTurnRuntime(app, pending) {
         app, model: loaded.model, drafts: createScenarioDrafts(loaded), place, coach, api, scenario: loaded, scenarios,
         onScenario: (next) => openScenario(next, { focus: true }),
         onTurn: turn ? () => openTurn(undefined, { focus: true }) : null,
-        returnFocus: () => button?.focus(),
+        returnFocus: closedByVisitor,
         onScreen() {
           paintPressed();
           app.hash.soon();
@@ -147,7 +172,7 @@ export function createTurnRuntime(app, pending) {
       sheet.open({ kind: "q", i: 0 }, { focus });
     } catch (err) {
       const current = wanted === id;
-      if (current) wanted = null;
+      if (current) cancelPick();
       console.warn("predict: the Scenario did not load", err);
       if (current && turn && !turn.sheet.isOpen && !play?.sheet.isOpen) turn.sheet.open(); // a dead link lands as the first visit does
       app.hash.soon();
@@ -157,7 +182,7 @@ export function createTurnRuntime(app, pending) {
   function applyScenario(value) {
     pending.scenario = null;
     if (value == null || value === "") {
-      wanted = null;
+      cancelPick();
       closePlay();
     } else if (!(play?.id === value && play.sheet.isOpen)) openScenario(value);
   }
@@ -177,7 +202,7 @@ export function createTurnRuntime(app, pending) {
       app, model, drafts, place, coach, api, scenarios, onScenario: (id) => openScenario(id, { focus: true }), now: () => Date.now(),
       signupName: signin?.signupName ?? "",
       onSession: () => chip.setCount(count()),
-      returnFocus: () => button?.focus(),
+      returnFocus: closedByVisitor,
       onScreen() {
         paintPressed();
         app.hash.soon();
