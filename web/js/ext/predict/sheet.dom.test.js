@@ -21,7 +21,7 @@ const BOT = { id: "a1", name: "Bot", createdAt: "2026-11-28T00:00:00.000Z", reti
 const refused = (error, status = 500) => ({ ok: false, status, error });
 
 /** The real sheet over a fake document: its own HTML, its own handlers, an api that records every call. */
-function mount({ api = recordingApi(), scenarios = false } = {}) {
+function mount({ api = recordingApi(), scenarios = false, codes, overrides } = {}) {
   const doc = createDocument();
   set("document", doc);
   const url = { pathname: "/", search: "", hash: "" };
@@ -38,7 +38,7 @@ function mount({ api = recordingApi(), scenarios = false } = {}) {
   const storage = recordingStorage();
   const coachStorage = recordingStorage();
   const drafts = draftBook(storage);
-  const model = turnOf();
+  const model = turnOf(codes, overrides);
   const sheet = createSheet({
     app, model, drafts, place, coach: createCoach({ storage: coachStorage }), api, scenarios: async () => scenarios, now: () => clock.now,
   });
@@ -451,4 +451,43 @@ test("My Agents says exactly what a token can do, which is more than save", asyn
   assert.match(text, /Its token can save, read and withdraw that Agent's own Forecasts and check its session\./);
   assert.match(text, /It can't manage your account or your other Agents\./);
   assert.equal(text.includes("nothing else"), false);
+});
+
+const typed = (m, field, text) => {
+  m.$(`[data-pr="field-${field}"]`).enter(text);
+  m.$(`[data-pr="field-${field}"]`).blur();
+};
+
+test("a negative Low, Median or High on a Series that can't be negative is refused inline and the Draft stays as it was", () => {
+  const m = mount();
+  const id = m.model.questions[0].id;
+  m.sheet.open({ kind: "q", i: 0 });
+  m.$('[data-pr="field-median"]').enter("-50");
+  assert.equal(m.$('[data-pr="field-error"]').hidden, false);
+  assert.match(m.text('[data-pr="field-error"]'), /can't be negative/);
+  assert.equal(m.$('[data-pr="field-median"]').getAttribute("aria-invalid"), "true");
+  assert.equal(m.drafts.get(id), null, "nothing was stored");
+  m.$('[data-pr="field-median"]').blur();
+  assert.equal(m.$('[data-pr="field-error"]').hidden, true, "leaving the field clears the note");
+
+  typed(m, "median", "3.5");
+  const before = m.drafts.get(id);
+  for (const field of ["low", "high", "median"]) {
+    m.$(`[data-pr="field-${field}"]`).enter("-1");
+    assert.equal(m.$('[data-pr="field-error"]').hidden, false, field);
+    assert.deepEqual(m.drafts.get(id), before, `${field} left the Draft unchanged`);
+    m.$(`[data-pr="field-${field}"]`).blur();
+  }
+  typed(m, "low", "0");
+  assert.equal(m.drafts.get(id).low, 0, "0 is allowed");
+  assert.deepEqual(m.api.calls, []);
+});
+
+test("a Series that can be negative takes a negative median", () => {
+  const change = { series: { id: "BPS-X", source: "census_permits", place: { kind: "county", id: "1", name: "X", state: "CA" }, unit: "change in housing units permitted", decimals: 0, adjustment: "NSA", cadence: "monthly" } };
+  const m = mount({ codes: ["CA"], overrides: { CA: change } });
+  m.sheet.open({ kind: "q", i: 0 });
+  typed(m, "median", "-50");
+  assert.equal(m.$('[data-pr="field-error"]').hidden, true);
+  assert.equal(m.drafts.get(m.model.questions[0].id).median, -50);
 });

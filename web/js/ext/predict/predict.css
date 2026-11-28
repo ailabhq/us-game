@@ -89,6 +89,7 @@
 .pr-field input:disabled { opacity: .45; }
 .pr-field input[aria-invalid="true"] { border-color: #d9674c; box-shadow: 0 0 0 1px #d9674c; }
 .pr-unit { grid-column: 1 / -1; font-size: 11px; color: var(--ink-dim); }
+.pr-fields .pr-err { grid-column: 1 / -1; margin: 0; }
 .pr-skipped, .pr-saved { margin: 8px 0 0; padding: 6px 9px; font-size: 12px; border-radius: 4px; background: rgba(0,0,0,.28); }
 .pr-saved { border-left: 3px solid #5fae6a; }
 

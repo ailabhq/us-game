@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chartHistory, gestureEnd, gestureMove, gestureStart, layout, sliderBounds, yDomain } from "./chart.js";
+import { atFloor, chartHistory, gestureEnd, gestureMove, gestureStart, layout, sliderBounds, yDomain } from "./chart.js";
 import { normalizeTurn } from "./data.js";
 
 function packet(extra = {}) {
@@ -171,4 +171,12 @@ test("no unit that names a change is ever floored at 0", () => {
     assert.equal(q.series.nonNegative, false, unit);
     assert.ok(yDomain(q).lo < -249, unit);
   }
+});
+
+test("a gesture that lands below 0 on a Series that can't be negative is held at 0, and on one that can it is left", () => {
+  const draft = { median: 40, low: -60, high: 140 };
+  assert.deepEqual(atFloor(draft, true), { median: 40, low: 0, high: 140 });
+  assert.deepEqual(atFloor({ median: -5, low: null, high: null }, true), { median: 0, low: null, high: null });
+  assert.deepEqual(atFloor(draft, false), draft);
+  assert.equal(atFloor(null, true), null);
 });

@@ -107,6 +107,13 @@ export function gestureEnd(g, draft, moved) {
   return withMedian(draft, g.startValue);
 }
 
+/** A Draft a gesture put below 0 on a Series that can't be negative: each end that is below it is held at 0. */
+export function atFloor(draft, nonNegative) {
+  if (!draft || !nonNegative) return draft;
+  const held = (v) => (v === null ? null : Math.max(0, v));
+  return { median: held(draft.median), low: held(draft.low), high: held(draft.high) };
+}
+
 // --- SVG -----------------------------------------------------------------------------------------------------------
 
 function el(tag, attrs = {}, parent) {
@@ -248,8 +255,9 @@ export function createChart({ host, q, draft, onDraft }) {
     const x = ((e.clientX - r.left) / r.width) * GEO.w;
     return x >= L.slot.x0 && x <= L.slot.x1;
   };
-  const emit = (next) => {
-    if (!next) return;
+  const emit = (gestureDraft) => {
+    if (!gestureDraft) return;
+    const next = atFloor(gestureDraft, q.series.nonNegative);
     current = next;
     onDraft(next);
     paintDraft();
