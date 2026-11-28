@@ -15,6 +15,7 @@ const SERIES_LABELS = {
   percent: "Unemployment rate",
   "initial claims": "Initial jobless claims",
   "housing units permitted": "Housing units permitted",
+  "thousands of jobs": "Total nonfarm payrolls",
 };
 
 // Every unit the catalog publishes today is a level or a rate, which cannot be negative. The chart's axis stops at 0
@@ -24,12 +25,25 @@ const NON_NEGATIVE_UNITS = new Set(["dollars per gallon", "percent", "initial cl
 export const CLAIMS_NOTE =
   "Settles on DOL's ETA 539 figure, posted the day after the Thursday release; the Thursday advance figure doesn't count.";
 
+/** A Scenario settles on the figure DOL's page 8 first showed, which is after the Release the Question names. */
+export const SCENARIO_CLAIMS_NOTE =
+  "Settles on DOL's ETA 539 figure as its page 8 first showed it, after the Thursday release; the Thursday advance figure doesn't count.";
+
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 const isoDate = (ms) => new Date(ms).toISOString().slice(0, 10);
 const dateMs = (period) => Date.parse(`${period}T00:00:00Z`);
 const isMonth = (period) => /^\d{4}-\d{2}$/.test(period);
+
+/** Where a period falls on the time axis, in its own cadence: months since year 0, or weeks since 1970. */
+export function periodIndex(period) {
+  if (isMonth(period)) {
+    const [y, m] = period.split("-").map(Number);
+    return y * 12 + m - 1;
+  }
+  return dateMs(period) / (7 * 86400000);
+}
 
 /** The period `years` years before `period`: 12 months for a month, 52 weeks (364 days) for a weekly period. */
 export function yearsBefore(period, years) {
@@ -67,14 +81,14 @@ export function periodLabel(period) {
   return `the week ending ${WEEKDAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()].slice(0, 3)} ${d.getUTCFullYear()}`;
 }
 
-/** "Mon 30 Nov 00:00 ET" for an instant in ms. */
-export function etLabel(ms) {
+/** "Mon 30 Nov 00:00 ET" for an instant in ms, or "Mon 30 Nov 2026 00:00 ET" with `year`. */
+export function etLabel(ms, { year = false } = {}) {
   const parts = Object.fromEntries(
     new Intl.DateTimeFormat("en-US", {
-      timeZone: ET, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+      timeZone: ET, weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
     }).formatToParts(new Date(ms)).map((p) => [p.type, p.value]),
   );
-  return `${parts.weekday} ${parts.day} ${parts.month} ${parts.hour}:${parts.minute} ET`;
+  return `${parts.weekday} ${parts.day} ${parts.month}${year ? ` ${parts.year}` : ""} ${parts.hour}:${parts.minute} ET`;
 }
 
 /** A value with the Series' decimals and thousands separators. */
@@ -103,9 +117,9 @@ const seriesLabel = (series) => SERIES_LABELS[series.unit] ?? series.unit;
  * Notes a Question carries (#18 point 5, #14 point 6): claims settle on the ETA 539 figure, and a Naive whose seasonal
  * change comes from an earlier year says which year and which period of last year's stretch never printed.
  */
-function notesFor(q) {
+function notesFor(q, scenario) {
   const notes = [];
-  if (q.series.source === "dol_claims") notes.push({ kind: "claims", text: CLAIMS_NOTE });
+  if (q.series.source === "dol_claims") notes.push({ kind: "claims", text: scenario ? SCENARIO_CLAIMS_NOTE : CLAIMS_NOTE });
   if (q.naive.yearsBack > 1) {
     const printed = new Set(q.history.filter((h) => h.value !== null).map((h) => h.period));
     const missing = [yearsBefore(q.naive.period, 1), yearsBefore(q.period, 1)].filter((p) => !printed.has(p));
@@ -120,7 +134,7 @@ const finite = (x, what) => {
   return x;
 };
 
-function question(raw, index) {
+function question(raw, index, scenario) {
   const s = raw.series;
   const series = {
     id: s.id, source: s.source, unit: s.unit, decimals: s.decimals, adjustment: s.adjustment, cadence: s.cadence,
@@ -156,20 +170,37 @@ function question(raw, index) {
   q.label = seriesLabel(series);
   q.placeName = q.place.kind === "metro" ? `${q.place.name} metro` : q.place.name; // New York is both a metro and a state
   q.title = `${q.label} in ${q.placeName}`;
-  q.notes = notesFor(q);
+  q.notes = notesFor(q, scenario);
   return q;
 }
 
 /**
  * The packet as the sheet reads it. Each Question is rebuilt from the fields below and nothing else, so a field the
- * file should not carry, such as a Print, never reaches the chart.
+ * file should not carry, such as a Print, never reaches the chart. `scenario` is true for a Scenario packet, whose
+ * claims note differs.
  */
-export function normalizeTurn(packet) {
+export function normalizeTurn(packet, { scenario = false } = {}) {
   if (!TURN_ID.test(packet?.turn ?? "")) throw new Error("packet: no Turn id");
   const lockAt = Date.parse(packet.lock_at);
   if (!Number.isFinite(lockAt)) throw new Error("packet: lock_at is not a time");
   if (!Array.isArray(packet.questions) || !packet.questions.length) throw new Error("packet: no Questions");
-  return { turn: packet.turn, lockAt, asOf: Date.parse(packet.as_of), questions: packet.questions.map(question) };
+  return { turn: packet.turn, lockAt, asOf: Date.parse(packet.as_of), questions: packet.questions.map((raw, i) => question(raw, i, scenario)) };
+}
+
+const SCENARIO_ID = /^[a-z0-9][a-z0-9-]*$/;
+
+/**
+ * A Scenario packet as {id, title, brief, model, answers}. `model` is what the sheet reads, built by normalizeTurn, and
+ * `answers[i]` is the Print and the "what happened" note of Question i, kept apart from it so the chart cannot see them.
+ */
+export function normalizeScenario(packet) {
+  const model = normalizeTurn(packet, { scenario: true });
+  const answers = packet.questions.map((raw) => ({
+    print: finite(raw.print?.value, `${raw.id} print`),
+    firstSeenAt: Date.parse(raw.print.first_seen_at),
+    happened: String(raw.happened ?? ""),
+  }));
+  return { id: String(packet.id), title: String(packet.title), brief: String(packet.brief), model, answers };
 }
 
 export function createData({ fetchFn = (...a) => globalThis.fetch(...a), root = ROOT } = {}) {
@@ -195,10 +226,22 @@ export function createData({ fetchFn = (...a) => globalThis.fetch(...a), root = 
       if (!packet) throw new Error(`${id} has no packet`);
       return normalizeTurn(packet);
     },
-    /** True when the Scenario index exists. Asked once per page, and only when the strip is on screen. */
-    hasScenarios() {
-      scenarios ??= getJson("scenarios/index.json").then((index) => index !== null, () => false);
+    /** The Scenario list [{id, title, brief, questions}], or null when there is no index. Asked once per page. */
+    scenarioIndex() {
+      scenarios ??= getJson("scenarios/index.json").then(
+        (index) => (Array.isArray(index?.scenarios) ? index.scenarios.filter((s) => SCENARIO_ID.test(s?.id ?? "")) : null),
+        () => null,
+      );
       return scenarios;
+    },
+    /** One Scenario, read from its packet. Nothing here goes to the Worker. */
+    async scenario(id) {
+      if (!SCENARIO_ID.test(id ?? "")) throw new Error(`${id} is not a Scenario`);
+      const packet = await getJson(`scenarios/${id}.json`);
+      if (!packet) throw new Error(`${id} has no packet`);
+      const scenario = normalizeScenario(packet);
+      if (scenario.id !== id) throw new Error(`${id}: the packet is for ${scenario.id}`);
+      return scenario;
     },
   };
 }

@@ -59,6 +59,18 @@ export function withField(d, field, v) {
   return validDraft({ ...d, [field]: v });
 }
 
+/** A Storage held in memory: what a page falls back on when the browser refuses localStorage, and what a Scenario uses so it keeps nothing. */
+export function memoryStorage() {
+  const map = new Map();
+  return {
+    get length() { return map.size; },
+    key: (i) => [...map.keys()][i] ?? null,
+    getItem: (k) => map.get(k) ?? null,
+    setItem: (k, v) => void map.set(k, String(v)),
+    removeItem: (k) => void map.delete(k),
+  };
+}
+
 function read(storage, turn) {
   try {
     const blob = JSON.parse(storage.getItem(keyFor(turn)) ?? "null");

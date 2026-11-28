@@ -2,6 +2,7 @@ import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { createCoach } from "./coach.js";
 import { createSheet, screenFromHash, screenToHash } from "./sheet.js";
+import { createResults } from "./scenarios.js";
 import {
   AFTER_PRINT, BEFORE_PRINT, createDocument, draftBook, LOCK, NOW, recordingApi, recordingStorage, turnOf, WEEK_PLAYER as P, weekFiles,
 } from "./testkit.js";
@@ -38,7 +39,7 @@ function mount({ meId = null, now = AFTER_PRINT, files = weekFiles(), clock = NO
   const t = { now: clock };
   const sheet = createSheet({
     app, model: turnOf(), drafts: draftBook(), place, coach: createCoach({ storage: recordingStorage() }), api: recordingApi(),
-    scenarios: async () => false, now: () => t.now,
+    scenarios: { index: async () => null, results: createResults({ storage: recordingStorage() }) }, now: () => t.now,
   });
   const build = (id = meId, at = now) => buildWeek({ files, meId: id, now: at, stateName: (s) => ({ OH: "Ohio" })[s] ?? s });
   if (meId) sheet.setSession(session(meId), []);

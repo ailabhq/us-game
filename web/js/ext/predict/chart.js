@@ -1,11 +1,11 @@
-// The Question's chart: 36 periods of history drawn as SVG, with a slot to the right for the next period.
+// The Question's chart: up to 36 periods of history drawn as SVG by time, with a slot to the right for the next period.
 // A click in the slot sets the median. A drag opens a symmetric range. The low and high handles sit at the median from
 // the moment it exists, so the range can be opened from them or from the Low and High fields, and once the range is
 // open its ends move on their own. Naive is a dot and Spread a band in the slot, always.
 //
 // The y-range comes from the history and the Baselines only (#10 points 2 and 3). The chart reads a Question's
 // history, naive and spread and no other field, so the Print can neither shape the axis nor appear on it.
-import { WINDOW, axisLabel, formatValue } from "./data.js";
+import { WINDOW, axisLabel, formatValue, periodIndex } from "./data.js";
 import { openRange, roundTo, withHigh, withLow, withMedian } from "./drafts.js";
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -56,18 +56,25 @@ export function sliderBounds(dom, draft) {
   return { min: Math.min(dom.lo, low), max: Math.max(dom.hi, high) };
 }
 
-/** Where things sit in the SVG's own units. */
+/**
+ * Where things sit in the SVG's own units. A point sits where its period falls in time, so a stretch the history never
+ * printed shows as empty space. The axis is WINDOW periods wide, and widens when the points and the asked period span
+ * more than that. The slot starts where the asked period begins.
+ */
 export function layout(q, dom = yDomain(q)) {
   const { w, h, left, right, top, bottom, slotSteps } = GEO;
   const plot = { x0: left, x1: w - right, y0: top, y1: h - bottom };
-  const stepX = (plot.x1 - plot.x0) / (WINDOW + slotSteps);
-  const slot = { x0: plot.x0 + WINDOW * stepX, x1: plot.x1 };
+  const hist = chartHistory(q);
+  const asked = periodIndex(q.period);
+  const times = hist.map((p) => periodIndex(p.period));
+  const steps = Math.max(WINDOW, hist.length ? asked - times[0] : 0);
+  const stepX = (plot.x1 - plot.x0) / (steps + slotSteps);
+  const slot = { x0: plot.x0 + steps * stepX, x1: plot.x1 };
   slot.cx = (slot.x0 + slot.x1) / 2;
   const yAt = (v) => plot.y0 + ((dom.hi - Math.min(dom.hi, Math.max(dom.lo, v))) / (dom.hi - dom.lo)) * (plot.y1 - plot.y0);
   const valueAt = (y) => dom.hi - ((Math.min(plot.y1, Math.max(plot.y0, y)) - plot.y0) / (plot.y1 - plot.y0)) * (dom.hi - dom.lo);
-  const n = chartHistory(q).length;
-  const xAt = (i) => plot.x0 + (WINDOW - n + i + 0.5) * stepX;
-  return { plot, slot, stepX, yAt, valueAt, xAt };
+  const xAt = (i) => plot.x0 + (steps + 0.5 - (asked - times[i])) * stepX;
+  return { plot, slot, stepX, yAt, valueAt, xAt, gapAfter: (i) => times[i + 1] - times[i] > 1.01 };
 }
 
 /**
@@ -159,13 +166,20 @@ export function createChart({ host, q, draft, onDraft }) {
   }
   text(axes, L.slot.cx, GEO.h - 8, "next", { class: "pr-xtick pr-next", "text-anchor": "middle" });
 
+  // A period the history never printed leaves empty space, bridged by a dashed segment that is not a measurement.
   let d = "";
+  let bridges = "";
   let pen = false;
   hist.forEach((h, i) => {
     if (h.value === null) { pen = false; return; }
-    d += `${pen ? "L" : "M"}${L.xAt(i).toFixed(1)} ${L.yAt(h.value).toFixed(1)}`;
+    const at = `${L.xAt(i).toFixed(1)} ${L.yAt(h.value).toFixed(1)}`;
+    if (pen && L.gapAfter(i - 1)) {
+      bridges += `M${L.xAt(i - 1).toFixed(1)} ${L.yAt(hist[i - 1].value).toFixed(1)}L${at}`;
+      d += `M${at}`;
+    } else d += `${pen ? "L" : "M"}${at}`;
     pen = true;
   });
+  if (bridges) el("path", { d: bridges, class: "pr-line pr-line-gap", "data-pr": "history-gap" }, svg);
   el("path", { d, class: "pr-line", "data-pr": "history" }, svg);
   const last = [...hist].reverse().find((h) => h.value !== null);
   if (last) el("circle", { cx: L.xAt(hist.lastIndexOf(last)), cy: L.yAt(last.value), r: 2.6, class: "pr-last" }, svg);

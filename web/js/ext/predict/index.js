@@ -5,7 +5,7 @@
 // install() registers hooks and imports nothing: the loader waits for every install before it emits "extensions", so
 // whatever this file imports delays the boot of the whole app. The Turn (turn.js and what it imports: the sheet, the
 // chart, the fields) loads after that event.
-const HASH_VIEWS = ["city", "state", "view", "advisor"];
+const HASH_VIEWS = ["city", "state", "view", "advisor", "scenario"];
 const SIGNIN_PARAMS = ["signin_error", "joins_at", "signup_name"];
 
 /**
@@ -29,7 +29,7 @@ function takeSignin() {
 export function install(app) {
   const params = new URLSearchParams(location.hash.replace(/^#/, ""));
   // A link that names a mode, a city or a state keeps its view. Any other landing opens the Turn sheet.
-  const pending = { want: params.get("turn"), landing: false, signin: takeSignin() };
+  const pending = { want: params.get("turn"), landing: false, scenario: params.get("scenario"), signin: takeSignin() };
   pending.landing = pending.want === null && !HASH_VIEWS.some((k) => params.has(k));
   let runtime = null; // the Turn, once its module has loaded
 
@@ -38,6 +38,15 @@ export function install(app) {
     set(value) {
       if (runtime) runtime.applyHash(value);
       else pending.want = value;
+    },
+  });
+
+  // Core's hash state keeps only the keys an extension registers, so a #scenario= link needs this to survive the boot.
+  app.hash.register("scenario", {
+    get: () => (runtime ? runtime.scenarioHash() : pending.scenario),
+    set(value) {
+      if (runtime) runtime.applyScenario(value);
+      else pending.scenario = value;
     },
   });
 
@@ -53,6 +62,7 @@ export function install(app) {
       })
       .catch((err) => {
         pending.want = null;
+        pending.scenario = null;
         pending.signin = null;
         console.warn("predict: the Turn did not load", err);
       });
