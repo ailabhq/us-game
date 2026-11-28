@@ -1,0 +1,40 @@
+// Prediction game extension: the open Turn on the map. A Turn chip in the top bar opens the Turn sheet, a right-hand
+// dock that walks the Questions one at a time. Drafts stay on this device. Data comes from data/game/** (data.js)
+// and the Worker API (api.js).
+//
+// install() registers hooks and imports nothing: the loader waits for every install before it emits "extensions", so
+// whatever this file imports delays the boot of the whole app. The Turn (turn.js and what it imports: the sheet, the
+// chart, the fields) loads after that event.
+const HASH_VIEWS = ["city", "state", "view", "advisor"];
+
+export function install(app) {
+  const params = new URLSearchParams(location.hash.replace(/^#/, ""));
+  // A link that names a mode, a city or a state keeps its view. Any other landing opens the Turn sheet.
+  const pending = { want: params.get("turn"), landing: false };
+  pending.landing = pending.want === null && !HASH_VIEWS.some((k) => params.has(k));
+  let runtime = null; // the Turn, once its module has loaded
+
+  app.hash.register("turn", {
+    get: () => (runtime ? runtime.hashValue() : pending.want),
+    set(value) {
+      if (runtime) runtime.applyHash(value);
+      else pending.want = value;
+    },
+  });
+
+  // This handler is registered here, ahead of the City view's, so a click on one of the Turn's places reaches it first.
+  app.on("mapclick", (ev) => runtime?.mapClick(ev) ?? false);
+  app.on("mode", () => runtime?.lostDock());
+
+  app.on("extensions", () => {
+    import("./turn.js")
+      .then(({ createTurnRuntime }) => {
+        runtime = createTurnRuntime(app, pending);
+        return runtime.run();
+      })
+      .catch((err) => {
+        pending.want = null;
+        console.warn("predict: the Turn did not load", err);
+      });
+  });
+}

@@ -1,0 +1,111 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { chartHistory, gestureEnd, gestureMove, gestureStart, layout, sliderBounds, yDomain } from "./chart.js";
+import { normalizeTurn } from "./data.js";
+
+function packet(extra = {}) {
+  const history = [];
+  let day = Date.parse("2024-12-02T00:00:00Z");
+  for (let i = 0; i < 60; i++, day += 7 * 86400000) {
+    history.push({ period: new Date(day).toISOString().slice(0, 10), value: 3 + (i % 5) * 0.05 });
+  }
+  return {
+    turn: "2026-W49", lock_at: "2026-11-30T05:00:00.000Z", as_of: "2026-11-27T21:00:00.000Z", seed: "x", featured: [], releases: [],
+    questions: [{
+      id: "EIA-CA/2027-01-25", period: "2027-01-25", scale: 0.1, history,
+      series: { id: "EIA-CA", source: "eia", place: { kind: "state", id: "06", name: "California", state: "CA" }, unit: "dollars per gallon", decimals: 3, adjustment: "NSA", cadence: "weekly", week_ends: "Monday" },
+      release: { id: "eia-2027-01-26", at: "2027-01-26T15:00:00.000Z" },
+      naive: { value: 3.1, period: "2027-01-18", seasonal_year: 2026, years_back: 1 },
+      spread: { low: 3.0, median: 3.1, high: 3.25 },
+      ...extra,
+    }],
+  };
+}
+
+const question = (extra) => normalizeTurn(packet(extra)).questions[0];
+
+test("the y-domain ignores the Print", () => {
+  const plain = question();
+  const dom = yDomain(plain);
+  assert.ok(dom.hi < 3.5 && dom.lo > 2.8, `history and Baselines only: ${dom.lo}..${dom.hi}`);
+
+  for (const leak of [{ print: { value: 99.9 } }, { print: 0.01 }, { result: { print: 99.9 } }, { printed: 99.9, actual: 99.9 }]) {
+    const withPrint = question(leak);
+    assert.deepEqual(yDomain(withPrint), dom, `a packet field ${Object.keys(leak)[0]} changes nothing`);
+    assert.equal(withPrint.print, undefined, "the Question the sheet reads has no such field");
+  }
+
+  const raw = packet();
+  raw.questions[0].print = { value: 99.9 };
+  const q = normalizeTurn(raw).questions[0];
+  assert.deepEqual(Object.keys(q).filter((k) => /print|actual|result/i.test(k)), []);
+  assert.deepEqual(yDomain({ ...q, print: 99.9 }), dom, "even a Print put on the Question afterwards stays out");
+});
+
+test("the y-domain covers the history, Naive and the Spread band", () => {
+  const q = question({ naive: { value: 4.4, period: "2027-01-18", seasonal_year: 2026, years_back: 1 }, spread: { low: 2.4, median: 4.4, high: 4.9 } });
+  const dom = yDomain(q);
+  assert.ok(dom.lo < 2.4 && dom.hi > 4.9);
+  const flat = question({ history: [{ period: "2026-11-23", value: 3.5 }], naive: { value: 3.5, period: "2026-11-23", seasonal_year: 2025, years_back: 1 }, spread: { low: 3.5, median: 3.5, high: 3.5 } });
+  const f = yDomain(flat);
+  assert.ok(f.hi > f.lo, "a flat Series still has a scale");
+});
+
+test("only the last 36 periods are drawn", () => {
+  assert.equal(chartHistory(question()).length, 36);
+  const L = layout(question());
+  assert.ok(L.xAt(35) < L.slot.x0 && L.xAt(0) > L.plot.x0);
+});
+
+test("a value maps to the same y and back", () => {
+  const q = question();
+  const dom = yDomain(q);
+  const L = layout(q, dom);
+  for (const v of [dom.lo + 0.001, 3.1, dom.hi - 0.001]) assert.ok(Math.abs(L.valueAt(L.yAt(v)) - v) < 1e-9);
+  assert.equal(L.valueAt(-1000), dom.hi, "above the plot is the top");
+  assert.equal(L.valueAt(1e6), dom.lo);
+});
+
+const D = 3;
+
+test("a click sets the median and a drag opens a symmetric range", () => {
+  const g = gestureStart(null, { handle: null, value: 3.1 });
+  assert.equal(g.mode, "open");
+  assert.deepEqual(gestureEnd(g, null, false), { median: 3.1, low: null, high: null });
+  assert.deepEqual(gestureMove(g, null, 3.18, D), { median: 3.1, low: 3.02, high: 3.18 });
+  assert.deepEqual(gestureMove(g, null, 3.02, D), { median: 3.1, low: 3.02, high: 3.18 }, "dragging down opens the same range");
+});
+
+test("dragging below the median moves only low once handles exist", () => {
+  const draft = { median: 3.1, low: 3.0, high: 3.3 };
+  const g = gestureStart(draft, { handle: null, value: 2.9 });
+  assert.equal(g.mode, "side");
+  assert.deepEqual(gestureMove(g, draft, 2.85, D), { median: 3.1, low: 2.85, high: 3.3 });
+  assert.deepEqual(gestureMove(g, draft, 3.4, D), { median: 3.1, low: 3.0, high: 3.4 }, "above it, only high");
+  assert.deepEqual(gestureMove(g, draft, 3.1, D), draft, "on the median, nothing moves");
+  assert.deepEqual(gestureEnd(g, draft, true), draft, "a drag that moved sets no median");
+  assert.deepEqual(gestureEnd(g, draft, false), { median: 2.9, low: 2.9, high: 3.3 }, "a click still sets the median, and the low follows");
+});
+
+test("a handle moves alone and stops at the median", () => {
+  const draft = { median: 3.1, low: 3.0, high: 3.3 };
+  assert.deepEqual(gestureMove(gestureStart(draft, { handle: "low", value: 3.0 }), draft, 3.5, D), { median: 3.1, low: 3.1, high: 3.3 });
+  assert.deepEqual(gestureMove(gestureStart(draft, { handle: "high", value: 3.3 }), draft, 3.05, D), { median: 3.1, low: 3.0, high: 3.1 });
+  assert.deepEqual(gestureMove(gestureStart(draft, { handle: "median", value: 3.1 }), draft, 3.4, D), { median: 3.4, low: 3.0, high: 3.4 }, "the median takes the high end along");
+  assert.deepEqual(gestureEnd(gestureStart(draft, { handle: "low", value: 3.0 }), draft, false), draft, "a press on a handle is not a click");
+});
+
+test("pulling the median dot away before a range exists opens the range around the median", () => {
+  const draft = { median: 3.1, low: null, high: null };
+  const g = gestureStart(draft, { handle: "median", value: 3.12 });
+  assert.equal(g.mode, "open");
+  assert.deepEqual(gestureMove(g, draft, 3.2, D), { median: 3.1, low: 3.0, high: 3.2 });
+  assert.deepEqual(gestureEnd(g, draft, false), draft, "pressing the dot without moving changes nothing");
+});
+
+test("slider handles report the axis, widened for a Draft that lies off it", () => {
+  const dom = { lo: 3, hi: 4 };
+  assert.deepEqual(sliderBounds(dom, null), { min: 3, max: 4 });
+  assert.deepEqual(sliderBounds(dom, { median: 3.5, low: null, high: null }), { min: 3, max: 4 });
+  assert.deepEqual(sliderBounds(dom, { median: 3.5, low: 2.5, high: 4.5 }), { min: 2.5, max: 4.5 });
+});

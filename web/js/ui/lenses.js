@@ -83,9 +83,20 @@ export function initLensDock(opts) {
   const legend = document.getElementById("legend");
   let active = null;
   let band = null;
-  let recent = (loadRecent() || DEFAULT_RECENT).filter((id) => byId.has(id));
-  for (const l of lenses) if (recent.length < 3 && !recent.includes(l.id)) recent.push(l.id);
-  recent = recent.slice(0, 3);
+  // The saved ids stay as saved until the extensions have installed: an extension lens registers after this runs, so its
+  // id must survive until it exists. After that an id that is still unknown is dropped on the next write, as before.
+  let saved = loadRecent() || DEFAULT_RECENT;
+  let settled = false;
+  const recent = () => {
+    const row = saved.filter((id) => byId.has(id));
+    for (const l of lenses) if (row.length < 3 && !row.includes(l.id)) row.push(l.id);
+    return row.slice(0, 3);
+  };
+  const remember = (id) => {
+    if (settled) saved = recent();
+    saved = [id, ...saved.filter((x) => x !== id)].slice(0, 3);
+    saveRecent(saved);
+  };
   let restoreFocus = null;
   const histCache = new Map();
   const registered = new Set();
@@ -101,9 +112,10 @@ export function initLensDock(opts) {
       title="${esc(l.name)}${l.id ? " lens" : " (no lens)"}">${glyph(l, 15)}<span>${esc(l.name)}</span></button>`;
 
   function renderQuick() {
-    const row = [TERRAIN, ...recent.map((id) => byId.get(id)).filter(Boolean)];
+    const shown = recent();
+    const row = [TERRAIN, ...shown.map((id) => byId.get(id))];
     quick.innerHTML = row.map(quickBtn).join("");
-    const inRow = !active || recent.includes(active.id);
+    const inRow = !active || shown.includes(active.id);
     moreBtn.classList.toggle("active", !inRow);
     moreBtn.innerHTML = `${icon("layers", "▤", { size: 15 })}<span>${inRow ? "Lenses" : esc(active.name)}</span><span class="caret" aria-hidden="true">▾</span>`;
     moreBtn.title = "All lenses (L cycles)";
@@ -130,10 +142,7 @@ export function initLensDock(opts) {
 
   function pick(id, fromPicker) {
     const lens = id ? byId.get(id) || null : null;
-    if (lens && fromPicker && !recent.includes(lens.id)) {
-      recent = [lens.id, ...recent].slice(0, 3);
-      saveRecent(recent);
-    }
+    if (lens && fromPicker && !recent().includes(lens.id)) remember(lens.id);
     opts.onPick(lens);
   }
 
@@ -454,10 +463,11 @@ export function initLensDock(opts) {
       renderLegend();
       showBand();
     },
+    /** The extensions have installed: a saved recent id that is not registered by now is dropped on the next write. */
+    settle() { settled = true; },
     remember(id) {
-      if (!byId.has(id) || recent.includes(id)) return;
-      recent = [id, ...recent].slice(0, 3);
-      saveRecent(recent);
+      if (!byId.has(id) || recent().includes(id)) return;
+      remember(id);
       renderQuick();
     },
     addLens(lens) {
