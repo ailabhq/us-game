@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { call, newAgent, origin, sha256Hex, signIn, signUp } from "./helpers.js";
+import { call, newAgent, origin, sha256Hex, signIn, signUp, syncQuestions } from "./helpers.js";
 
 function createAgent(cookie, name, extra = { attested: true }) {
   return call("/api/agents", { method: "POST", cookie, body: { name, ...extra } });
@@ -265,6 +265,63 @@ describe("POST /api/agents/<id>/retire", () => {
     expect(unknown.status).toBe(404);
     const human = await agentAction(owner.cookie, intruder.player.id, "retire");
     expect(human.status).toBe(404);
+  });
+});
+
+describe("GET /api/agents/<id>/forecasts", () => {
+  const gas = "EIA-CA/2026-12-07";
+  const saved = { low: 2.47, median: 2.5, high: 2.54, model: "claude-opus-5" };
+  const readForecasts = (id, { cookie, headers, turn = "2026-W50" } = {}) =>
+    call(`/api/agents/${id}/forecasts?turn=${turn}`, { cookie, headers });
+
+  async function agentWithForecast(githubId, ownerName, agentName) {
+    const owner = await signUp(githubId, ownerName);
+    const { agent, token } = await newAgent(owner.cookie, agentName);
+    await syncQuestions([{ id: gas, turn: "2026-W50", lock_at: "2026-12-07T05:00:00.000Z" }]);
+    const put = await call(`/api/forecasts/${gas}`, {
+      method: "PUT",
+      body: saved,
+      headers: { Authorization: `Bearer ${token}`, "X-Dev-Now": "2026-12-03T12:00:00.000Z" },
+    });
+    expect(put.status).toBe(200);
+    return { owner, agent, token };
+  }
+
+  it("lets the owner read the Agent's last versions in a Turn", async () => {
+    const { owner, agent } = await agentWithForecast(7501, "Kay Compiler", "Compiler");
+    const response = await readForecasts(agent.id, { cookie: owner.cookie });
+    expect(response.status).toBe(200);
+    const { forecasts } = await response.json();
+    expect(forecasts).toEqual([expect.objectContaining({ question: gas, player: agent.id, version: 1, median: 2.5 })]);
+    expect(await (await readForecasts(agent.id, { cookie: owner.cookie, turn: "2026-W51" })).json()).toEqual({ forecasts: [] });
+    expect((await readForecasts(agent.id, { cookie: owner.cookie, turn: "W50" })).status).toBe(422);
+    expect((await readForecasts(agent.id, { cookie: owner.cookie, turn: "2026-W50x" })).status).toBe(422);
+    await call(`/api/agents/${agent.id}/retire`, { method: "POST", cookie: owner.cookie });
+    const retired = await readForecasts(agent.id, { cookie: owner.cookie });
+    expect((await retired.json()).forecasts).toHaveLength(1);
+  });
+
+  it("answers a non-owner and an unknown id with the same 404", async () => {
+    const { agent } = await agentWithForecast(7502, "Ida Engine", "Engine Two");
+    const intruder = await signUp(7503, "Intruder");
+    const notOwned = await readForecasts(agent.id, { cookie: intruder.cookie });
+    const unknown = await readForecasts(crypto.randomUUID(), { cookie: intruder.cookie });
+    const human = await readForecasts(intruder.player.id, { cookie: intruder.cookie });
+    expect(notOwned.status).toBe(404);
+    expect(await notOwned.text()).toBe('{"error":"not_found"}');
+    expect(unknown.status).toBe(404);
+    expect(await unknown.text()).toBe('{"error":"not_found"}');
+    expect(human.status).toBe(404);
+    const badTurn = await readForecasts(agent.id, { cookie: intruder.cookie, turn: "W50" });
+    expect(badTurn.status).toBe(404);
+  });
+
+  it("needs the owner's session, not an Agent token", async () => {
+    const { agent, token } = await agentWithForecast(7504, "Babbage2", "Analytical");
+    const withToken = await readForecasts(agent.id, { headers: { Authorization: `Bearer ${token}` } });
+    expect(withToken.status).toBe(401);
+    expect(await withToken.json()).toEqual({ error: "no_session" });
+    expect((await readForecasts(agent.id)).status).toBe(401);
   });
 });
 

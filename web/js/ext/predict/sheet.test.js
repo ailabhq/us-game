@@ -24,7 +24,8 @@ test("a Review row's value is the Draft, else Skip, else the saved Forecast, els
   const saved = { low: 3.6, median: 3.7, high: 3.9, version: 2, receipt: "abcd1234" };
   const d = { median: 3.8, low: null, high: null };
   assert.equal(reviewValue({ draft: d, skipped: true, saved, decimals: 3 }), "median 3.800");
-  assert.equal(reviewValue({ draft: null, skipped: true, saved, decimals: 3 }), "Skipped → Naive");
+  assert.equal(reviewValue({ draft: null, skipped: true, saved, decimals: 3 }), "Saved median 3.700 (3.600 to 3.900) · v2 · receipt abcd…", "a saved Forecast outranks a skip marker from another device");
+  assert.equal(reviewValue({ draft: null, skipped: true, saved: undefined, decimals: 3 }), "Skipped → Naive");
   assert.equal(reviewValue({ draft: null, skipped: false, saved, decimals: 3 }), "Saved median 3.700 (3.600 to 3.900) · v2 · receipt abcd…");
   assert.equal(reviewValue({ draft: null, skipped: false, saved: undefined, decimals: 3 }), "Not answered → Naive");
 });

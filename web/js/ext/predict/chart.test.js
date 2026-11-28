@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chartHistory, gestureEnd, gestureMove, gestureStart, layout, sliderBounds, yDomain } from "./chart.js";
+import { atFloor, chartHistory, gestureEnd, gestureMove, gestureStart, layout, sliderBounds, yDomain } from "./chart.js";
 import { normalizeTurn } from "./data.js";
 
 function packet(extra = {}) {
@@ -108,4 +108,75 @@ test("slider handles report the axis, widened for a Draft that lies off it", () 
   assert.deepEqual(sliderBounds(dom, null), { min: 3, max: 4 });
   assert.deepEqual(sliderBounds(dom, { median: 3.5, low: null, high: null }), { min: 3, max: 4 });
   assert.deepEqual(sliderBounds(dom, { median: 3.5, low: 2.5, high: 4.5 }), { min: 2.5, max: 4.5 });
+});
+
+function permits(unit = "housing units permitted", { naive = 160, spread = { low: 0, median: 160, high: 565 } } = {}) {
+  const raw = packet();
+  const history = raw.questions[0].history.map((h, i) => ({ period: h.period.slice(0, 7), value: 20 + (i % 9) * 60 }));
+  const unique = [...new Map(history.map((h) => [h.period, h])).values()];
+  return normalizeTurn({
+    ...raw,
+    questions: [{
+      ...raw.questions[0], id: "BPS-CO-06075/2027-02", period: "2027-02", scale: 120, history: unique,
+      series: { id: "BPS-CO-06075", source: "census_permits", place: { kind: "county", id: "06075", name: "San Francisco County", state: "CA" }, unit, decimals: 0, adjustment: "NSA", cadence: "monthly" },
+      naive: { value: naive, period: "2027-01", seasonal_year: 2026, years_back: 1 },
+      spread,
+    }],
+  }).questions[0];
+}
+
+test("a Series that cannot be negative keeps its axis at 0 while Naive and the Spread band are not below it", () => {
+  const q = permits();
+  assert.equal(q.series.nonNegative, true);
+  const dom = yDomain(q);
+  assert.equal(dom.lo, 0);
+  assert.ok(dom.hi > 565);
+  assert.deepEqual(dom.ticks.filter((t) => t < 0), []);
+  assert.equal(dom.ticks[0], 0);
+});
+
+test("the axis always holds Naive and the whole Spread band, so the chart matches the legend", () => {
+  const q = permits("housing units permitted", { naive: -107, spread: { low: -441, median: -107, high: 216.5 } });
+  assert.equal(q.series.nonNegative, true);
+  const dom = yDomain(q);
+  const L = layout(q, dom);
+  assert.ok(dom.lo < -441, `the band's bottom is on the axis: ${dom.lo}`);
+  assert.ok(dom.ticks.some((t) => t < 0), "and the axis labels a value below 0");
+  for (const v of [q.naive.value, q.spread.low, q.spread.high]) {
+    assert.ok(L.yAt(v) > L.plot.y0 && L.yAt(v) < L.plot.y1, `${v} is drawn where it is, not pinned to an edge`);
+  }
+  assert.ok(L.yAt(q.spread.low) > L.yAt(q.naive.value) && L.yAt(q.naive.value) > L.yAt(q.spread.high), "in order");
+  assert.ok(dom.ticks.every((t) => t >= dom.lo));
+});
+
+test("a Naive below 0 alone is enough to open the axis", () => {
+  const dom = yDomain(permits("housing units permitted", { naive: -5, spread: { low: -5, median: -5, high: 10 } }));
+  assert.ok(dom.lo < -5);
+});
+
+test("a non-negative Series that stays well above 0 keeps its padded axis", () => {
+  const dom = yDomain(question());
+  assert.ok(dom.lo > 2.8 && dom.lo < 3.0, `gas stays near its values: ${dom.lo}`);
+});
+
+test("a unit that is not a level can go below 0 and keeps its negative axis", () => {
+  const q = permits("change in housing units permitted", { spread: { low: -249, median: 160, high: 565 } });
+  assert.equal(q.series.nonNegative, false);
+  assert.ok(yDomain(q).lo < -249);
+});
+
+test("no unit that names a change is ever floored at 0", () => {
+  for (const unit of ["percent change", "change in percent", "change in initial claims", "monthly change in thousands of jobs", "dollars per gallon, change", "net change in housing units permitted"]) {
+    const q = permits(unit, { spread: { low: -249, median: 160, high: 565 } });
+    assert.equal(q.series.nonNegative, false, unit);
+    assert.ok(yDomain(q).lo < -249, unit);
+  }
+});
+
+test("a gesture that lands below 0 on a Series that can't be negative is held at 0, and on one that can it is left", () => {
+  const draft = { median: 40, low: -60, high: 140 };
+  assert.deepEqual(atFloor(draft, true), { median: 40, low: 0, high: 140 });
+  assert.deepEqual(atFloor({ median: -5, low: null, high: null }, true), { median: 0, low: null, high: null });
+  assert.deepEqual(atFloor(draft, false), draft);
+  assert.equal(atFloor(null, true), null);
 });

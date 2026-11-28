@@ -40,6 +40,8 @@ export function yDomain(q) {
   const span = hi - lo || q.scale * 4 || 1;
   lo -= span * PAD;
   hi += span * PAD;
+  const lowestBaseline = Math.min(q.naive.value, q.spread.low, q.spread.median, q.spread.high);
+  if (q.series.nonNegative && lowestBaseline >= 0) lo = Math.max(0, lo); // history stops at 0; a Baseline below 0 keeps its place
   const step = niceStep((hi - lo) / 5);
   const ticks = [];
   for (let t = Math.ceil(lo / step) * step; t <= hi + step * 1e-9; t += step) ticks.push(roundTo(t, 10));
@@ -110,6 +112,13 @@ export function gestureMove(g, draft, value, decimals) {
 export function gestureEnd(g, draft, moved) {
   if (moved || g.mode === "low" || g.mode === "high" || g.mode === "median") return draft;
   return withMedian(draft, g.startValue);
+}
+
+/** A Draft a gesture put below 0 on a Series that can't be negative: each end that is below it is held at 0. */
+export function atFloor(draft, nonNegative) {
+  if (!draft || !nonNegative) return draft;
+  const held = (v) => (v === null ? null : Math.max(0, v));
+  return { median: held(draft.median), low: held(draft.low), high: held(draft.high) };
 }
 
 // --- SVG -----------------------------------------------------------------------------------------------------------
@@ -260,8 +269,9 @@ export function createChart({ host, q, draft, onDraft }) {
     const x = ((e.clientX - r.left) / r.width) * GEO.w;
     return x >= L.slot.x0 && x <= L.slot.x1;
   };
-  const emit = (next) => {
-    if (!next) return;
+  const emit = (gestureDraft) => {
+    if (!gestureDraft) return;
+    const next = atFloor(gestureDraft, q.series.nonNegative);
     current = next;
     onDraft(next);
     paintDraft();

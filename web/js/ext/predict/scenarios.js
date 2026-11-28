@@ -2,7 +2,7 @@
 // the first Prints in the packet. Nothing here reaches the Worker, the League or league.json. The best and latest Points
 // of each Scenario live in this device's localStorage under their own keys.
 import { esc } from "../../format.js";
-import { createDrafts, effective } from "./drafts.js";
+import { createDrafts, effective, memoryStorage } from "./drafts.js";
 import { etLabel, formatValue, periodLabel } from "./data.js";
 import { forecast, pointForecast, settle } from "./scoring.js";
 
@@ -22,15 +22,7 @@ export function formatPoints(p) {
 
 /** A Scenario's Drafts. They are never stored, so a reload starts blank. */
 export function createScenarioDrafts(scenario) {
-  const map = new Map();
-  const memory = {
-    get length() { return map.size; },
-    key: (i) => [...map.keys()][i] ?? null,
-    getItem: (k) => map.get(k) ?? null,
-    setItem: (k, v) => void map.set(k, String(v)),
-    removeItem: (k) => void map.delete(k),
-  };
-  return createDrafts({ storage: memory, turn: scenario.id, lockAt: FOREVER });
+  return createDrafts({ storage: memoryStorage(), turn: scenario.id, lockAt: FOREVER });
 }
 
 /**

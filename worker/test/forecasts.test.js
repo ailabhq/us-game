@@ -251,6 +251,9 @@ describe("GET /api/forecasts", () => {
     const ownerList = await call("/api/forecasts?turn=2026-W50", { cookie: owner.cookie });
     expect(await ownerList.json()).toEqual({ forecasts: [] });
     expect((await call("/api/forecasts?turn=W50", { cookie: owner.cookie })).status).toBe(422);
+    for (const turn of ["2026-W50x", "x2026-W50", "2026-W5", "2026-W500", "2026-W50%0A"]) {
+      expect((await call(`/api/forecasts?turn=${turn}`, { cookie: owner.cookie })).status, turn).toBe(422);
+    }
   });
 
   it("never returns another Player's Forecast", async () => {

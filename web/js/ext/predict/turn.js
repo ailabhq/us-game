@@ -4,7 +4,7 @@ import { createApi } from "./api.js";
 import { createChip } from "./chip.js";
 import { createCoach } from "./coach.js";
 import { createData } from "./data.js";
-import { createDrafts } from "./drafts.js";
+import { createDrafts, memoryStorage } from "./drafts.js";
 import { createPlace } from "./place.js";
 import { createScenarioDrafts, createScenarios } from "./scenarios.js";
 import { answeredIds, createSheet, screenFromHash, screenToHash } from "./sheet.js";
@@ -30,24 +30,18 @@ function deviceStorage() {
     s.getItem("predict:probe");
     return s;
   } catch {
-    const map = new Map();
-    return {
-      get length() { return map.size; },
-      key: (i) => [...map.keys()][i] ?? null,
-      getItem: (k) => map.get(k) ?? null,
-      setItem: (k, v) => void map.set(k, String(v)),
-      removeItem: (k) => void map.delete(k),
-    };
+    return memoryStorage();
   }
 }
 
 /**
- * `pending` is what the URL asked for before this module was here: {want, landing, scenario}. `want` is the Turn view
- * the URL names, `landing` says the visitor came with no link to another view, and `scenario` is the Scenario it
- * names. This module reads them once the Turn has loaded, and clears them.
+ * `pending` is what the URL asked for before this module was here: {want, landing, scenario, signin}. `want` is the Turn
+ * view the URL names, `landing` says the visitor came with no link to another view, `scenario` is the Scenario it names,
+ * and `signin` is what a return from GitHub brought: {error, joinsAt, signupName}. This module reads them once the Turn
+ * has loaded, and clears them.
  */
 export function createTurnRuntime(app, pending) {
-  let turn = null; // {model, drafts, sheet, place, saved}
+  let turn = null; // {model, drafts, sheet, place}
   const styles = loadStyles();
   const storage = deviceStorage();
   const data = createData();
@@ -79,7 +73,7 @@ export function createTurnRuntime(app, pending) {
   }
 
   /** The visitor's Drafts and saved Forecasts, one count per Question. */
-  const count = () => (turn ? answeredIds(turn.model, turn.drafts, turn.saved).size : 0);
+  const count = () => (turn ? answeredIds(turn.model, turn.drafts, turn.sheet.saved).size : 0);
 
   /** The chip goes in once the Turn has loaded, so the bar never shows a button that has nothing to open. */
   function mountChip() {
@@ -175,21 +169,25 @@ export function createTurnRuntime(app, pending) {
     turn?.sheet.close();
     const drafts = createDrafts({ storage, turn: model.turn, lockAt: model.lockAt, now: () => Date.now() });
     const place = createPlace(app, model.questions);
+    const { want, landing, signin } = pending;
+    pending.want = null;
+    pending.landing = false;
+    pending.signin = null;
     const sheet = createSheet({
       app, model, drafts, place, coach, api, scenarios, onScenario: (id) => openScenario(id, { focus: true }), now: () => Date.now(),
+      signupName: signin?.signupName ?? "",
+      onSession: () => chip.setCount(count()),
       returnFocus: () => button?.focus(),
       onScreen() {
         paintPressed();
         app.hash.soon();
       },
     });
-    turn = { model, drafts, place, sheet, saved: new Map() };
+    turn = { model, drafts, place, sheet };
     drafts.subscribe(() => chip.setCount(count()));
     chip.set({ turn: model.turn, lockAt: model.lockAt, count: count(), total: model.questions.length });
-    const { want, landing } = pending;
-    pending.want = null;
-    pending.landing = false;
-    if (want) applyHash(want);
+    if (signin?.error) sheet.open({ kind: "refusal", reason: signin.error, joinsAt: signin.joinsAt });
+    else if (want) applyHash(want);
     else if (landing || wasOpen) sheet.open({ kind: "q", i: 0 });
     loadAccount(turn);
   }
@@ -199,9 +197,7 @@ export function createTurnRuntime(app, pending) {
     const session = await api.session();
     const forecasts = session.player ? await api.forecasts(t.model.turn) : [];
     if (turn !== t) return;
-    t.saved = new Map(forecasts.map((f) => [f.question, f]));
     t.sheet.setSession(session, forecasts);
-    chip.setCount(count());
   }
 
   /** After a Lock, look for the next Turn's packet now and every few minutes, while the page is open. */
@@ -234,6 +230,7 @@ export function createTurnRuntime(app, pending) {
       } finally {
         pending.want = null;
         pending.landing = false;
+        pending.signin = null;
       }
       const id = pending.scenario;
       pending.scenario = null;
