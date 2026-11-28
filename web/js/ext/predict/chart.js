@@ -40,7 +40,8 @@ export function yDomain(q) {
   const span = hi - lo || q.scale * 4 || 1;
   lo -= span * PAD;
   hi += span * PAD;
-  if (q.series.nonNegative) lo = Math.max(0, lo); // a Spread band can reach below 0, and the axis must not
+  const lowestBaseline = Math.min(q.naive.value, q.spread.low, q.spread.median, q.spread.high);
+  if (q.series.nonNegative && lowestBaseline >= 0) lo = Math.max(0, lo); // history stops at 0; a Baseline below 0 keeps its place
   const step = niceStep((hi - lo) / 5);
   const ticks = [];
   for (let t = Math.ceil(lo / step) * step; t <= hi + step * 1e-9; t += step) ticks.push(roundTo(t, 10));
