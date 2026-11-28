@@ -1,0 +1,28 @@
+{
+ "scenarios": [
+  {
+   "id": "warmup-2019",
+   "title": "Warm-up 2019",
+   "brief": "A quiet week in May 2019: two state unemployment rates and two gasoline prices.",
+   "questions": 4
+  },
+  {
+   "id": "lockdown-claims-2020",
+   "title": "Lockdown claims 2020",
+   "brief": "Initial jobless claims in four states for the week ending 21 Mar 2020, as COVID-19 closures spread.",
+   "questions": 4
+  },
+  {
+   "id": "payroll-crash-2020",
+   "title": "Payroll crash 2020",
+   "brief": "Total nonfarm payrolls in four states for April 2020, the first count taken after COVID-19 shutdowns took hold.",
+   "questions": 4
+  },
+  {
+   "id": "gas-spike-2022",
+   "title": "Gas spike 2022",
+   "brief": "Regular gasoline prices for the week of 7 Mar 2022, as crude oil jumped after Russia's invasion of Ukraine.",
+   "questions": 4
+  }
+ ]
+}
