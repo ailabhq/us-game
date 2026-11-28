@@ -113,8 +113,8 @@ test("after the Lock a Player with a Forecast in the locked Turn reads Release w
   h.chip.set({ turn: "2026-W50", lockAt: NEXT_LOCK, count: 0, total: 10, week: { points: 312.4 } });
   assert.equal(h.chip.state, "week");
   assert.equal(h.chip.text, "Release week \u00b7 +312 pts");
-  assert.equal(h.chip.short, "+312 pts");
-  assert.deepEqual(h.draws.at(-1), { text: "Release week \u00b7 +312 pts", state: "week", short: "+312 pts" });
+  assert.equal(h.chip.short, "Week \u00b7 +312 pts");
+  assert.deepEqual(h.draws.at(-1), { text: "Release week \u00b7 +312 pts", state: "week", short: "Week \u00b7 +312 pts" });
   h.chip.setWeek({ points: -24.2 });
   assert.equal(h.chip.text, "Release week \u00b7 \u221224 pts", "a loss reads with a minus");
   h.chip.setWeek({ points: 0 });

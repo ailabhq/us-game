@@ -30,9 +30,9 @@ export function chipText({ turn, lockAt, now, count, total, week }) {
   return `Turn ${turn} \u00b7 locks in ${countdown(lockAt - now)} \u00b7 ${count}/${total}`;
 }
 
-/** The chip on a bar too narrow for the whole text: the Points, the countdown and the count, or just "locked". */
+/** The chip on a bar too narrow for the whole text: "Week · +312 pts", the countdown and the count, or just "locked". */
 export function chipShort({ lockAt, now, count, total, week }) {
-  if (week) return pointsText(week.points);
+  if (week) return `Week \u00b7 ${pointsText(week.points)}`;
   return now >= lockAt ? "locked" : `${countdown(lockAt - now)} \u00b7 ${count}/${total}`;
 }
 
