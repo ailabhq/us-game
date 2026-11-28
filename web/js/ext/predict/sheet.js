@@ -277,14 +277,14 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
     markEl = null;
     if (st.screen.kind !== "q" || st.screen.i !== 0) return;
     const mark = coach.nextMark();
-    if (!mark) return;
+    if (!mark || (mark.anchor === "skip" && st.saved.has(q(0).id))) return;
     markEl = document.createElement("div");
     markEl.className = `pr-coach pr-coach-${mark.anchor}`;
     markEl.dataset.pr = "coach";
     markEl.dataset.mark = mark.id;
     markEl.setAttribute("role", "note");
     markEl.innerHTML = `<span>${esc(mark.text)}</span><button type="button" data-pr="coach-dismiss" aria-label="Dismiss this tip">×</button>`;
-    if (mark.anchor === "skip") body.querySelector(".pr-nav").prepend(markEl);
+    if (mark.anchor === "skip") body.appendChild(markEl);
     else body.querySelector(".pr-chartwrap").prepend(markEl);
   }
 

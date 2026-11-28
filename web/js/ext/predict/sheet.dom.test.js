@@ -382,3 +382,29 @@ test("Skip after a withdraw and an edit reads as a skip again", async () => {
   m.sheet.go({ kind: "q", i: 0 });
   assert.match(m.text('[data-pr="skipped"]'), /^Skipped\./);
 });
+
+const reachSkipTip = (m) => {
+  m.sheet.open({ kind: "q", i: 0 });
+  for (let i = 0; i < 2; i++) m.$('[data-pr="coach-dismiss"]').click();
+};
+
+test("the skip tip is the last thing on the screen, after the buttons, so it covers no field and no Edit", () => {
+  const m = mount();
+  reachSkipTip(m);
+  const tip = m.$('[data-pr="coach"]');
+  assert.equal(tip.getAttribute("data-mark"), "skip");
+  const screen = tip.parentNode.children;
+  assert.equal(screen.at(-1), tip);
+  assert.equal(screen.at(-2).matches(".pr-nav"), true);
+  assert.equal(m.$(".pr-nav").contains(tip), false, "not inside the row of buttons");
+});
+
+test("the skip tip is for Skip, so a saved Question 1 does not show it", async () => {
+  const m = mount();
+  m.sheet.setSession(PLAYER, [savedOn(m, 0)]);
+  reachSkipTip(m);
+  assert.equal(m.$('[data-pr="coach"]'), null, "Skip is not on screen, so there is nothing to point at");
+  m.$('[data-pr="withdraw"]').click();
+  await settle();
+  assert.equal(m.$('[data-pr="coach"]'), null, "and a withdraw is the answer the tip was about");
+});
