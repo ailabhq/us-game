@@ -357,7 +357,7 @@ export function createSheet({
         <p class="pr-sub">${nDraft} Draft${nDraft === 1 ? "" : "s"}${nSaved ? ` · ${nSaved} saved` : ""} · ${nSkip} skipped. Anything not answered counts as Naive.</p>
         <ol class="pr-rows">${rows.join("")}</ol>
         ${scenario
-          ? `<p class="pr-sub">${esc(SCENARIO_LABEL)}. Reveal settles it on the first Prints. Nothing is saved or sent anywhere.</p>
+          ? `<p class="pr-sub" data-pr="scenario-review">${esc(SCENARIO_LABEL)}. Reveal settles it on the first Prints and keeps your best and latest Points on this device. Nothing is sent anywhere.</p>
         <p class="pr-err" role="alert" data-pr="reveal-error" hidden>${esc(UNSCORABLE_TEXT)}</p>`
           : saveBarHtml(nDraft, nSaved)}
         <nav class="pr-nav"><button type="button" class="pr-btn" data-pr="back">← Back</button>${scenario ? `<button type="button" class="pr-btn pr-primary" data-pr="reveal">Reveal</button>` : ""}</nav>

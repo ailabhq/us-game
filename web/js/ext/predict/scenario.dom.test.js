@@ -312,3 +312,11 @@ test("the strip's Warm-up link opens the Warm-up through onScenario", async () =
   live.$('[data-pr="warmup"]').click();
   assert.deepEqual(picked, ["warmup-2019"]);
 });
+
+test("Review says exactly what Reveal keeps: best and latest on this device, and nothing sent", () => {
+  const m = mountScenario();
+  playAll(m, ["4.3", null, null, null]);
+  assert.equal(m.$('[data-pr="scenario-review"]').textContent,
+    "Scenario: practice, not counted. Reveal settles it on the first Prints and keeps your best and latest Points on this device. Nothing is sent anywhere.");
+  assert.ok(!m.html().includes("Nothing is saved"), "the old line, which was false once Reveal stored a record, is gone");
+});

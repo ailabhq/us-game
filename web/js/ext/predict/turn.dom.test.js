@@ -273,3 +273,16 @@ test("the Turn and a Scenario never share the dock: a pick replaces the Turn, an
   assert.equal(liveDraft(m), 3.5, "the Draft typed before the pick is still there");
   assert.equal(m.rt.scenarioHash(), null);
 });
+
+test("the Turn chip in the top bar stays with a Scenario in the dock, counting down the Turn, and the Scenario sheet has none of its own", async () => {
+  const m = await boot({ scenario: "warmup-2019" });
+  assert.equal(m.title(), "Warm-up 2019");
+  assert.ok(m.chip.button, "the chip is mounted");
+  assert.equal(m.chip.button.querySelector(".lbl").textContent, "Turn 2026-W49 · locks in 1d 17h · 0/3");
+  assert.equal(m.chip.button.getAttribute("data-state"), "open");
+  assert.equal(m.chip.button.getAttribute("aria-pressed"), "false", "the Turn is not the sheet in the dock");
+  assert.equal(m.$('[data-pr="chip"]'), null);
+  assert.doesNotMatch(m.$('[data-pr="sheet"]').textContent, /locks in|Locks/);
+  m.chip.press();
+  assert.equal(m.title(), "Turn 2026-W49", "and pressing it opens the Turn in place of the Scenario");
+});

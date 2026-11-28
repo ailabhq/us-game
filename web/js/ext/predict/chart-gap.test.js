@@ -44,7 +44,7 @@ test("the slot starts where the asked period falls, so a week the Lock never saw
   assert.ok(Math.abs(L.slot.x0 - (L.xAt(hist.length - 1) + 1.5 * L.stepX)) < 1e-9, "21 Mar is two weeks after 7 Mar");
 });
 
-test("a history with no gap lays out exactly as before", () => {
+test("a history whose last Print is the period before the asked one lays out exactly as before", () => {
   const q = weekly("2026-01-26");
   const L = layout(q);
   const step = (L.plot.x1 - L.plot.x0) / 42;
@@ -52,4 +52,14 @@ test("a history with no gap lays out exactly as before", () => {
   assert.ok(Math.abs(L.xAt(35) - (L.plot.x0 + 35.5 * step)) < 1e-9, "the last point is half a step before the slot");
   assert.ok(Math.abs(L.slot.x0 - (L.plot.x0 + 36 * step)) < 1e-9);
   assert.equal(chartHistory(q).some((_, i) => L.gapAfter(i)), false);
+});
+
+test("a live Question asked two periods past its last Print, as a claims week whose predecessor has not printed, leaves one step before the slot and a wider axis", () => {
+  const q = weekly("2026-02-02"); // history ends 2026-01-19, so the week of 26 Jan never printed
+  const L = layout(q);
+  const last = chartHistory(q).length - 1;
+  assert.equal(chartHistory(q).some((_, i) => L.gapAfter(i)), false, "no gap inside the history");
+  assert.ok(Math.abs(L.stepX - (L.plot.x1 - L.plot.x0) / 43) < 1e-9, "the axis is 37 steps of history and the 6 of the slot, where a history ending right before the slot has 36 and 6");
+  assert.ok(Math.abs(L.slot.x0 - (L.xAt(last) + 1.5 * L.stepX)) < 1e-9, "the last point is a step and a half before the slot");
+  assert.ok(Math.abs(L.xAt(0) - (L.plot.x0 + 0.5 * L.stepX)) < 1e-9);
 });
