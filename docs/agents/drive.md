@@ -830,11 +830,11 @@ The Turn sheet and the Turn chip read `data/game/current.json` and the open Turn
 
 	The Worker keeps its own clock, `X-Dev-Now`, for saves. Without a Worker, `/api/session` answers 404 and the sheet reads as signed out. That adds one console line, "Failed to load resource", per load.
 
-The sheet docks on landing when the hash names no `city`, `state`, `view` or `advisor` key. A hash with `turn=<n>` opens it on Question n, `turn=review` on Review and `turn=rules` on Rules. The sheet writes the same key as you move.
+The sheet docks on landing when the hash names no `city`, `state`, `view` or `advisor` key. A hash with `turn=<n>` opens it on Question n, `turn=review` on Review, `turn=rules` on Rules and `turn=week` on Release week. The sheet writes the same key as you move.
 
 | Handle | Meaning |
 |---|---|
-| `#pr-chip` | The Turn chip in the top bar. It appears once the open Turn's packet has loaded, and not at all when there is no Turn or the packet fails. `.lbl` reads `Turn 2026-W49 · locks in 2d 7h · 0/10`, where the last figure counts Questions with a Draft or a saved Forecast, and `Turn 2026-W49 · locked` after the Lock. On a bar up to 1500px wide `.pr-short` (`2d 7h · 0/10`, or `locked`) shows instead of `.lbl`, so `inner_text` reads whichever shows. The button's `aria-label` is always the whole text. `aria-pressed` is true while the sheet is open. |
+| `#pr-chip` | The Turn chip in the top bar. It appears once the open Turn's packet has loaded, and not at all when there is no Turn or the packet fails. `.lbl` reads `Turn 2026-W49 · locks in 2d 7h · 0/10`, where the last figure counts Questions with a Draft or a saved Forecast, and `Turn 2026-W49 · locked` after the Lock. On a bar up to 1500px wide `.pr-short` (`2d 7h · 0/10`, or `locked`) shows instead of `.lbl`, so `inner_text` reads whichever shows. The button's `aria-label` is always the whole text. `aria-pressed` is true while the sheet is open. `data-state` is `open`, `locked` or `week`. A Player with a Forecast in the Turn that just locked sees state `week`, `.lbl` `Release week · +312 pts` (`.pr-short` `Week · +312 pts`), and a click opens Release week. Everyone else keeps the open Turn's countdown after a Lock. |
 | `[data-pr=sheet]` | The sheet's root, in the right dock. Absent when the sheet is closed. |
 | `[data-pr=lock]`, `[data-pr=account]` | The Lock line and the account line: "Not signed in · drafts kept on this device" when signed out, "Signed in with GitHub · choose a name to save" with a session and no Player, "Signed in as Ada" with a Player, and "Not signed in" once the Lock has deleted the Drafts. |
 | `[data-pr=dot][data-i]` | Progress dots, 0-based. `data-state` is `draft`, `saved`, `skip` or `none`, `aria-label` says it ("Question 3, Denver: Draft", "Skipped", "Saved" or "Not answered"), and `aria-current` marks the shown one. `[data-pr=dot-review]` opens Review. |
@@ -896,5 +896,43 @@ The Worker boot above serves the scratch site on the Worker's port, and the Work
 5. Grant `clipboard-read` and `clipboard-write` to the browser context to read what the token's copy button wrote: `browser.new_context(permissions=["clipboard-read", "clipboard-write"])`.
 
 6. Stub one save with `page.route("**/api/forecasts/EIA-CHICAGO/**", lambda r: r.fulfill(status=422, content_type="application/json", body='{"error":"bad_forecast"}'))`. The other saves go through, and the row of the stubbed one stays a Draft with its reason.
+
+### Release week, the League and the Game lenses
+
+After a Lock the sheet holds two Turns, the open one and the one before it. `data/game/current.json` names them, `open` and `previous`. The week on show is `previous` until the open Turn itself has locked. The page reads that Turn's `packet.json`, its `dump-<lock>.json`, `scores.json` and `changes.json`, and `league.json`, and `records/<player>.json` for My record. It shows a Print only when the page's clock has passed the Question's Release, so move the clock with Playwright (`2026-12-08T12:00:00Z` is after the Lock and before the first Print, `2026-12-09T05:00:00Z` after it).
+
+To watch a Print land while the page is open, run the cycle's last steps against the scratch site and then move the page clock past the poll. While any Question is still pending the page reads `scores.json`, `league.json` and `changes.json` again every 60 seconds, with the sheet open or closed, because the chip, the map pills and the Game lenses read them too. It stops when every Question has landed or gone Void.
+
+```python
+page.clock.install(time="2026-12-08T12:00:00Z")      # before page.goto
+# ... open the page, then in a shell: prints poll, players export, settle, league build on the scratch data
+page.clock.fast_forward("26:00:00")                    # the clock is now past the Release and the due poll fires once
+page.clock.run_for(61_000)                             # the next poll
+page.wait_for_timeout(1500)                            # the fetches answer in real time
+```
+
+Things that cost a lane time:
+
+- A pill is a canvas overlay, `predict-pills`, in screen space and with no DOM node. Check it by colour: the pill's border is `#e8c66a` and the pop is `#6ee08a`, `#ff8b73` or `#d6d0bd` by the sign of the Points. The pop lasts 4.5 seconds of `performance.now()` and is not drawn under `prefers-reduced-motion: reduce` (`browser.new_context(reduced_motion="reduce")`). Only a Print that lands while the page is open pops, and only for a Player with a Forecast on it.
+- Governors need 5 settled Questions in one state for one Player. The cycle's one Turn gives none, so a lane writes earlier Turns of its own under the scratch `turns/` (a `packet.json` and a `scores.json` each, over real Players from `players.json`) and runs the real `python3 -m game league build`. Say so in the PR body.
+- In an ovnfs checkout `cp -R` stops with "could not copy extended attributes", so use `cp -RX`. `shutil.copytree` can leave a copied ledger file full of NUL bytes, so compare a scratch copy with its source before a cycle reads it.
+- Deleting files under the folder a `wrangler dev --assets` serves ends the Worker. Stop it before you put a saved game folder back, and start it again without wiping `worker/.wrangler`, or the Players are gone.
+- A Worker that did not run the weekly `questions sync` for the open Turn answers a save with 404 `not_found`. A second Worker for trunk needs its own sync.
+
+| Handle | Meaning |
+|---|---|
+| `[data-pr=views]`, `[data-pr=view-turn]`, `[data-pr=view-week]` | The switch under the sheet's title, "Turn 2026-W51" and "Last Turn · Release week", with `aria-pressed`. Hidden while there is no week, and after the open Turn itself has locked. |
+| `[data-pr=player-title]` | "Title · Warlord", under the account line, for a signed-in Player the League lists. |
+| `[data-pr=week][data-spectator]` | Release week. `data-spectator` is `true` for a visitor with no Forecast in that Turn, who then sees `[data-pr=week-spectator]` and the Baselines, and never a "your range" row. `#turn=week` opens it, and the sheet writes the same hash. |
+| `[data-pr=week-summary][data-mode]`, `[data-pr=week-points]`, `[data-pr=week-counts]`, `[data-pr=golden-line]`, `[data-pr=changes]` | The summary. `data-mode` is `mine` or `spectator`. `week-points` reads "+367 pts" and carries `data-sign`. `week-counts` reads "5 of 10 settled · ranges caught 2 of 5 (aim 80%)". `changes` lists the Turn's `changes.json` as lines, the viewer's own first. |
+| `[data-pr=release][data-id][data-state]`, `[data-pr=release-state]` | One section per Release, `landed` or `pending`, with "pending · 2 of 5 in" while some of its Questions are in. |
+| `[data-pr=card][data-id][data-state]`, `[data-pr=card-fly]`, `[data-pr=week-result][data-sign]` | One card per Question, `landed`, `pending` or `void`. `aria-current` marks the card whose place the map shows. A click on the card, or on `card-fly`, flies the map to its place. `week-result` is the result line and leads with Points: "+130 pts · Print $3.816; your range 3.720–3.903 caught it; Score $0.014 vs Naive $0.133". |
+| `[data-pr=spark]`, `[data-pr=spark-print]`, `[data-pr=spark-range]` | The card's sparkline. `spark-print` exists only once the Print has landed, and `spark-range` only for a viewer who forecast. |
+| `[data-pr=everyone-toggle]`, `[data-pr=everyone]`, `[data-pr=everyone-row][data-kind]`, `[data-pr=everyone-more]`, `[data-pr=rationale]` | "Everyone's Forecasts (5)". Nothing is drawn until it opens. The rows are the two Baselines, then Players by Points, with an Agent's model and its `rationale` from the dump. `everyone-more` shows the next 25. |
+| `[data-pr=league]`, `[data-pr=league-filter][data-filter]`, `[data-pr=league-note]`, `[data-pr=league-more]`, `[data-pr=league-empty]` | The League block. The filters are `all`, `human` and `agent`, with `aria-pressed`, and the note reads "Humans are people (with any tools)." Naive and Spread show only under All. `league-more` shows the next 25 rows. |
+| `[data-pr=league-row][data-id][data-kind]`, `[data-pr=baseline][data-id]` | A Player's row, or a Baseline's. A row holds `[data-pr=kind]`, `[data-pr=owner]` ("owner Ada", Agents only), `[data-pr=provisional]` ("provisional · 5/30"), `[data-pr=title-chip]`, `[data-pr=governor]` ("Governor · OH WA"), `[data-pr=golden]` ("Golden age · 6") and `[data-pr=excluded]`. |
+| `[data-pr=play-next]` | "Play Turn 2026-W51 · locks Mon 00:00 ET", fixed at the foot of every post-Lock view. It has `aria-disabled="true"` while the sheet's Turn is locked and no next Turn is open, and a click then does nothing. |
+| `.lp-tile[data-id=game_record]`, `.lp-tile[data-id=game_governors]` | My record and Governors in the lens picker, under the "Game" group. A lens is registered only when there is something to show: Governors once `league.json` is read, My record once a signed-in Player has a record. |
+| `[data-pr=governor-filter]`, `[data-pr=governor-kind][data-kind]` | The All, Humans and Agents buttons under the Governors legend. A kind hides the Governors of the other kind: their states have no colour, and no other Player takes them. |
 
 `node --test web/js/ext/predict/` runs the unit tests. On Node 22 and later `package.json` points the directory at `run-tests.js`, which imports every `*.test.js`, because those versions would otherwise load `index.js` as the test file and pass with no test run. A new test file needs nothing added.
