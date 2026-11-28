@@ -170,3 +170,32 @@ test("a result card escapes the Question's own text and the note", () => {
   assert.equal(html.includes("<img"), false);
   assert.ok(html.includes("&lt;img src=x onerror=window.__xss=1&gt;"));
 });
+
+test("a first play that scores below zero is recorded as the best, not clamped at zero", () => {
+  const results = createResults({ storage: memory() });
+  assert.deepEqual(results.record("warmup-2019", -250.5), { best: -250.5, latest: -250.5 });
+  assert.deepEqual(results.get("warmup-2019"), { best: -250.5, latest: -250.5 });
+  assert.deepEqual(results.record("warmup-2019", -300), { best: -250.5, latest: -300 }, "a worse negative play keeps the better one");
+  assert.deepEqual(results.record("warmup-2019", -100), { best: -100, latest: -100 }, "and a better negative play beats it");
+  assert.equal(recordText(results.get("warmup-2019")), "best -100 · latest -100 · practice, not counted");
+});
+
+test("a total of cards with both signs counts every card, and so does Spread's", () => {
+  const s = load("warmup-2019");
+  const drafts = new Map(s.model.questions.map((q, i) => [q.id, i % 2 === 0
+    ? { median: s.answers[i].print, low: null, high: null }
+    : { median: q.naive.value + 50 * q.scale, low: null, high: null }]));
+  const result = scoreScenario(s, (id) => drafts.get(id));
+  const points = result.cards.map((c) => c.yours.points);
+  const positive = points.filter((p) => p > 0);
+  const negative = points.filter((p) => p < 0);
+  assert.equal(positive.length, 2, "two exact Forecasts beat Naive");
+  assert.equal(negative.length, 2, "two far misses lose to Naive");
+  assert.equal(result.total, points.reduce((a, b) => a + b, 0));
+  assert.ok(Math.abs(result.total - (positive.reduce((a, b) => a + b, 0) + negative.reduce((a, b) => a + b, 0))) < 1e-9);
+  assert.notEqual(result.total, positive.reduce((a, b) => a + b, 0), "the losses count");
+  assert.notEqual(result.total, negative.reduce((a, b) => a + b, 0), "and so do the gains");
+  const spread = result.cards.map((c) => c.spread.points);
+  assert.ok(spread.some((p) => p > 0) && spread.some((p) => p < 0), "Spread has both signs here too");
+  assert.equal(result.spreadTotal, spread.reduce((a, b) => a + b, 0));
+});

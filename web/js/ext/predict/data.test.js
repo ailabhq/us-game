@@ -177,3 +177,16 @@ test("the loader reads the index and one packet, and refuses an id that is not a
 test("etLabel can carry the year", () => {
   assert.equal(etLabel(Date.parse("2020-03-23T04:00:00.000Z"), { year: true }), "Mon 23 Mar 2020 00:00 ET");
 });
+
+test("a Scenario whose Print is not a finite number is refused by the loader, so it is never scored", () => {
+  const bad = [null, undefined, "4.3", Infinity, -Infinity, NaN, {}, [4.3]];
+  for (const value of bad) {
+    const p = packetFile("warmup-2019.json");
+    p.questions[1].print.value = value;
+    assert.throws(() => normalizeScenario(p), /print is not a number/, String(value));
+  }
+  const noPrint = packetFile("warmup-2019.json");
+  delete noPrint.questions[0].print;
+  assert.throws(() => normalizeScenario(noPrint), /print is not a number/, "a Question with no Print object");
+  assert.doesNotThrow(() => normalizeScenario(packetFile("warmup-2019.json")), "the committed packet loads");
+});
