@@ -147,9 +147,11 @@ button.pr-row:hover { border-color: var(--gold); }
 .pr-menuitem:hover, .pr-menuitem:focus-visible { background: rgba(201,164,92,.2); outline: none; }
 .pr-err { margin: 8px 0; padding: 6px 9px; font-size: 12px; border-left: 3px solid #d9674c; border-radius: 4px; background: rgba(217,103,76,.14); }
 .pr-err[hidden] { display: none; }
-.pr-row[data-state="error"] { border-color: #d9674c; grid-template-columns: 22px 1fr; }
-.pr-row[data-state="error"] .v { grid-column: 2; text-align: left; color: #f0a08c; }
+.pr-row[data-state="error"] { border-color: #d9674c; }
 .pr-row[data-state="saved"] { border-color: rgba(95,174,106,.6); }
+.pr-row[data-state="error"], .pr-row[data-state="saved"] { grid-template-columns: 22px 1fr; }
+.pr-row[data-state="error"] .v, .pr-row[data-state="saved"] .v { grid-column: 2; text-align: left; }
+.pr-row[data-state="error"] .v { color: #f0a08c; }
 .pr-linkbtn { padding: 0 2px; cursor: pointer; border: none; background: none; color: var(--gold-bright); font: inherit; text-decoration: underline; }
 .pr-danger { background: linear-gradient(180deg, #7a3326, #54221a); border-color: #d9674c; color: #ffe3da; }
 .pr-danger:hover:not(:disabled) { background: linear-gradient(180deg, #8b3b2c, #612820); }
