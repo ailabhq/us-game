@@ -140,6 +140,17 @@ class TitleTest(unittest.TestCase):
         self.assertEqual((t["neg"], t["zero"], t["pos2"]), ("Chieftain", "Warlord", "Prince"))
         self.assertEqual(t["pos"], "Deity")
 
+    def test_with_spread_below_zero_the_top_pool_counts_from_zero_so_a_negative_standing_is_never_a_king(self):
+        points = {f"pos{i:02d}": 3.0 - 0.3 * i for i in range(10)} | {"zero": 0.0}
+        points |= {f"mid{j:02d}": -0.3 * (j + 1) for j in range(30)} | {"low0": -30.0, "low1": -40.0, "low2": -50.0}
+        t = self.titles(ladder(points, spread=-1.0).table)
+        self.assertEqual((t["pos00"], t["pos01"], t["pos02"], t["pos09"]), ("Deity", "King", "Prince", "Prince"))
+        self.assertEqual({t[f"mid{j:02d}"] for j in range(30)} | {t["low0"], t["low1"], t["low2"]}, {"Chieftain"})
+        self.assertEqual(t["zero"], "Warlord")
+        nobody_above_zero = self.titles(ladder({f"neg{i:02d}": -0.3 * (i + 1) for i in range(12)}, spread=-1.0).table)
+        self.assertEqual(nobody_above_zero["neg00"], "Deity")
+        self.assertEqual({t for pid, t in nobody_above_zero.items() if pid != "neg00"}, {"Chieftain"})
+
     def test_deity_is_the_top_non_provisional_non_excluded_player(self):
         provisional = {"prov": skipped(99.0, QIDS30[:5])}
         table = ladder({"ada": 9.0, "bob": 6.0}, spread=0.0, extra=provisional).table

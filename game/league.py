@@ -231,8 +231,11 @@ class _Builder:
         return started, ended
 
     def _ladder(self, spread: float) -> dict[str, str]:
-        """Ranks every Player who is not Excluded and returns each one's Title. Spread at or below 0
-        leaves Warlord and Prince counting from 0 (#13 point 2)."""
+        """Ranks every Player who is not Excluded and returns each one's Title. `floor` is Spread's Standing,
+        or 0 when that is below 0. It splits Warlord from Prince and bounds the pool for King, Emperor and
+        Immortal, which holds the Players with a Standing above it. So with Spread below 0, a Player with
+        a Standing under 0 is never King, Emperor or Immortal (#13 point 2, amended). Deity is the top
+        Player whatever their Standing."""
         floor = max(spread, 0.0)
         accounts = self.accounts
         stand = {pid: standing(a.points, a.n, PROVISIONAL_BELOW) for pid, a in accounts.items() if pid not in self.excluded}
