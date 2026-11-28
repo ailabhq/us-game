@@ -313,6 +313,22 @@ test("the strip's Warm-up link opens the Warm-up through onScenario", async () =
   assert.deepEqual(picked, ["warmup-2019"]);
 });
 
+test("the refusal's Play-the-Warm-up button opens the Warm-up once the index is known, and is not there before it", async () => {
+  const picked = [];
+  const live = mountLive({ onScenario: (id) => picked.push(id) });
+  live.sheet.open({ kind: "refusal", reason: "account_too_new", joinsAt: "2026-12-12T00:00:00.000Z" });
+  assert.equal(live.$('[data-pr="warmup-play"]'), null, "no button until the index says a Scenario exists");
+  await settleAll();
+  assert.match(live.text('[data-pr="refusal"]'), /Until then you can play a Scenario, which needs no account\./);
+  live.$('[data-pr="warmup-play"]').click();
+  assert.deepEqual(picked, ["warmup-2019"]);
+  const none = mountLive({ index: null });
+  none.sheet.open({ kind: "refusal", reason: "account_too_new", joinsAt: "2026-12-12T00:00:00.000Z" });
+  await settleAll();
+  assert.equal(none.$('[data-pr="warmup-play"]'), null, "a host with no index offers none");
+  assert.doesNotMatch(none.text('[data-pr="refusal"]'), /play a Scenario/);
+});
+
 test("Review says exactly what Reveal keeps: best and latest on this device, and nothing sent", () => {
   const m = mountScenario();
   playAll(m, ["4.3", null, null, null]);
