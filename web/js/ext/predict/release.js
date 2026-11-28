@@ -52,11 +52,17 @@ export function createRelease({ app, chip, sinks = [], data = createWeekData(), 
       console.warn("predict: Release week did not read", err);
       c.files = null;
       c.week = null;
+      c.shown = null;
       publish(null);
       return;
     }
+    const landed = landedIds(week);
+    const shown = { me: week.meId, landed: [...landed].sort().join("|"), files: [c.files.scores, c.files.league, c.files.changes] };
+    // A poll that read the same files, for the same Player, with the same Prints landed, has nothing new to draw: redrawing the sheet every minute would drop what the visitor is doing in it.
+    if (c.shown && c.shown.me === shown.me && c.shown.landed === shown.landed && c.shown.files.every((f, i) => f === shown.files[i])) return;
     const before = c.week ? landedIds(c.week) : null;
-    const fresh = before ? [...landedIds(week)].filter((id) => !before.has(id)) : [];
+    const fresh = before ? [...landed].filter((id) => !before.has(id)) : [];
+    c.shown = shown;
     c.week = week;
     if (c.placeTurn !== week.turn) {
       c.place = makePlace(app, week.questions.map((x) => x.q));
@@ -96,6 +102,7 @@ export function createRelease({ app, chip, sinks = [], data = createWeekData(), 
     c.id = id;
     c.files = null;
     c.week = null;
+    c.shown = null;
     c.place = null;
     c.placeTurn = null;
     publish(null);

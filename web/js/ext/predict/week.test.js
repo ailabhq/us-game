@@ -148,6 +148,26 @@ test("a Turn loads from five files and refresh reads only the three that change"
   assert.deepEqual(calls.sort(), ["data/game/league.json", "data/game/turns/2026-W50/changes.json", "data/game/turns/2026-W50/scores.json"]);
 });
 
+test("a polled file that has not changed answers with the object it answered before, and one that changed answers a new one", async () => {
+  const f = weekFiles();
+  let scores = f.scores;
+  const fn = async (url) => {
+    const doc = { "turns/2026-W50/packet.json": f.packet, "turns/2026-W50/dump-20261207T0500Z.json": f.dump, "turns/2026-W50/scores.json": scores, "league.json": f.league, "turns/2026-W50/changes.json": f.changes }[url.replace("data/game/", "")];
+    return doc === undefined ? { status: 404, ok: false } : { status: 200, ok: true, json: async () => structuredClone(doc) };
+  };
+  const data = createWeekData({ fetchFn: fn, root: "data/game/" });
+  const first = await data.load("2026-W50");
+  const again = await data.refresh(first);
+  assert.equal(again.scores, first.scores);
+  assert.equal(again.league, first.league);
+  assert.equal(again.changes, first.changes);
+  scores = { ...f.scores, questions: f.scores.questions.map((q) => ({ ...q })) };
+  scores.questions[0].print += 0.5;
+  const changed = await data.refresh(again);
+  assert.notEqual(changed.scores, first.scores);
+  assert.equal(changed.league, first.league);
+});
+
 test("a Turn with no dump or no scores yet has no Release week", async () => {
   const f = weekFiles();
   const noDump = fakeFetch({ "turns/2026-W50/packet.json": f.packet, "turns/2026-W50/scores.json": f.scores });

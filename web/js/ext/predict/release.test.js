@@ -61,9 +61,27 @@ test("a Print that lands while the page is open is fresh, reaches the chip, and 
   assert.deepEqual(r.calls.sink.at(-1).fresh.sort(), ["EIA-BOSTON/2026-12-07", "EIA-OH/2026-12-07"]);
   assert.deepEqual(r.calls.chip.at(-1), { points: 25.5 });
   assert.equal(r.state.refreshes, 1);
+  const drawn = { sheet: r.calls.sheet.length, chip: r.calls.chip.length, sink: r.calls.sink.length };
   await r.fire();
-  assert.deepEqual(r.calls.sink.at(-1).fresh, [], "the same Prints are not new the second time");
+  assert.deepEqual({ sheet: r.calls.sheet.length, chip: r.calls.chip.length, sink: r.calls.sink.length }, drawn, "a poll that read the same files draws nothing again");
   assert.equal(r.places.length, 1, "the same Turn keeps its place");
+});
+
+test("a poll that reads a corrected file draws again, and so does a clock that passes a Release the files already held", async () => {
+  const held = weekFiles();
+  const r = rig({ files: held, start: BEFORE_PRINT });
+  await r.release.follow(r.t, "2026-W50");
+  const first = r.calls.sheet.length;
+  r.state.t = AFTER_PRINT;
+  await r.fire();
+  assert.equal(r.calls.sheet.length, first + 1, "the same files, but the Release has passed: the Prints land");
+  assert.deepEqual(r.calls.sink.at(-1).fresh.sort(), ["EIA-BOSTON/2026-12-07", "EIA-OH/2026-12-07"]);
+  const corrected = { ...held, scores: structuredClone(held.scores) };
+  corrected.scores.questions[0].print += 0.01;
+  r.state.files = corrected;
+  await r.fire();
+  assert.equal(r.calls.sheet.length, first + 2, "an erratum changes a file, so the sheet draws it");
+  assert.deepEqual(r.calls.sink.at(-1).fresh, [], "a corrected Print is not a new landing");
 });
 
 test("a spectator's chip gets no week, and a Player who signs in mid-week gets one", async () => {

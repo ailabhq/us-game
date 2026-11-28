@@ -34,18 +34,26 @@ export function nextTurnId(turnId) {
 }
 
 export function createWeekData({ fetchFn = (...a) => globalThis.fetch(...a), root = ROOT } = {}) {
-  async function getJson(path) {
+  const seen = new Map(); // path -> {text, value} for the files a poll rereads: one that has not changed answers with the object it answered before
+  async function getJson(path, track = false) {
     const res = await fetchFn(root + path, { cache: "no-cache" });
     if (res.status === 404) return null;
     if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
+    let value;
     try {
-      return await res.json();
+      value = await res.json();
     } catch {
       return null; // a host that answers a missing file with its own page
     }
+    if (!track) return value;
+    const text = JSON.stringify(value);
+    const before = seen.get(path);
+    if (before?.text === text) return before.value;
+    seen.set(path, { text, value });
+    return value;
   }
   const live = (turn) => Promise.all([
-    getJson(`turns/${turn}/scores.json`), getJson("league.json"), getJson(`turns/${turn}/changes.json`),
+    getJson(`turns/${turn}/scores.json`, true), getJson("league.json", true), getJson(`turns/${turn}/changes.json`, true),
   ]).then(([scores, league, changes]) => ({ scores, league, changes }));
 
   return {
