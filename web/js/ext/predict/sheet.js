@@ -1,22 +1,25 @@
 // The Turn sheet: a guided pass through the open Turn in the right dock, one Question per screen, then Review.
 // Hooks for tests and lanes are the data-pr attributes: sheet, dot, question, chart, slot, naive, spread, field-low,
 // field-median, field-high, back, skip, withdraw, withdraw-error, next, review, row, signin, save, signup, refusal,
-// agents, delete, rules, strip, coach.
+// agents, delete, rules, strip, coach. A Scenario adds scenarios-toggle, scenario-panel, scenario-open, brief, reveal,
+// results, result, points, spread-points, happened, replay, turn-open.
 import { esc } from "../../format.js";
 import { countdown } from "./chip.js";
-import { AGENT_LINK, stripText } from "./coach.js";
+import { AGENT_LINK, createCoach, stripText } from "./coach.js";
 import { createChart } from "./chart.js";
 import { etLabel, formatValue, periodLabel, rangeText } from "./data.js";
-import { effective } from "./drafts.js";
+import { effective, memoryStorage } from "./drafts.js";
 import { createFields } from "./fields.js";
 import { renderRules } from "./rules.js";
 import {
   errorHtml, errorText, menuChoice, menuHtml, refusalHtml, renderAgents, renderDelete, renderSignup, signInHref,
 } from "./account.js";
+import { MAX_VALUE, SCENARIO_LABEL, listHtml, resultsHtml } from "./scenarios.js";
 
 const WIDTH = 520;
 const SKIPPED_TEXT = "Skipped. This Question counts as Naive. Click the chart to forecast it instead.";
 const WITHDRAWN_TEXT = "Withdrawn. Your saved Forecast is removed and this Question counts as Naive. Click the chart to forecast it again before the Lock.";
+const UNSCORABLE_TEXT = "These numbers can't be scored. Go back, change the one that is too large, and Reveal again.";
 
 const NO_SESSION = { player: null, signedIn: false, hasSavedForecast: false };
 
@@ -103,14 +106,26 @@ export function screenFromHash(v, total) {
 }
 
 /**
+ * The sheet of one Turn, or of one Scenario when `scenario` is the play from scenarios.js. A Scenario has no Lock, no
+ * countdown and no account: its Review ends in Reveal, which settles it on the spot and shows every result card. The
+ * Scenario list comes from `scenarios`, and a pick or a way back to the live Turn goes out through `onScenario(id)` and
+ * `onTurn()` (null when there is no live Turn).
  * `signupName` is the GitHub profile name the sign-in brought, for the sign-up form. `onSession()` runs after the
  * session or the saved Forecasts changed, so the chip can recount.
  */
-export function createSheet({ app, model, drafts, place, coach, api, scenarios, signupName = "", now = Date.now, onScreen, onSession, returnFocus }) {
+export function createSheet({
+  app, model, drafts, place, coach: liveCoach, api, scenario = null, scenarios, onScenario, onTurn, signupName = "",
+  now = Date.now, onScreen, onSession, returnFocus,
+}) {
   const total = model.questions.length;
+  const label = scenario ? `Scenario ${scenario.title}` : `Turn ${model.turn}`;
+  // A Scenario's help marks live and die with the sheet. The live Turn's first-visit help (its strip, Warm-up link
+  // and marks) is the live Turn's: a Scenario never reads it or writes it.
+  const coach = scenario ? createCoach({ storage: memoryStorage() }) : liveCoach;
   const st = {
     screen: { kind: "q", i: 0 }, session: NO_SESSION, saved: new Map(), open: false, rulesFrom: null, accountFrom: null,
     signupName, saving: false, saveErrors: new Map(), withdrawing: null, withdrawErrors: new Map(), withdrawn: new Set(),
+    result: null, record: null, index: null, listOpen: false, busy: null,
   };
   let root = null;
   let body = null;
@@ -120,7 +135,7 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
   let dockEl = null;
 
   const q = (i) => model.questions[i];
-  const locked = () => now() >= model.lockAt;
+  const locked = () => !scenario && now() >= model.lockAt;
   const draftState = (id) => (drafts.get(id) ? "draft" : st.saved.has(id) ? "saved" : drafts.isSkipped(id) ? "skip" : "none");
   const stripOn = () => coach.stripVisible(st.session.hasSavedForecast);
 
@@ -129,15 +144,18 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
     root.className = "pr-sheet";
     root.dataset.pr = "sheet";
     root.tabIndex = -1;
-    root.setAttribute("aria-label", `Turn ${model.turn}`);
+    root.setAttribute("aria-label", label);
     root.innerHTML = `<header class="pr-head">
-        <div class="pr-title"><b data-pr="turn">Turn ${esc(model.turn)}</b>
+        <div class="pr-title"><b data-pr="turn">${esc(scenario ? scenario.title : `Turn ${model.turn}`)}</b>
+          <button type="button" class="pr-scenbtn" data-pr="scenarios-toggle" aria-expanded="false" hidden>Scenarios ▾</button>
           <button type="button" class="pr-icon" data-pr="rules-open" aria-label="Rules" title="Rules">?</button>
-          <button type="button" class="pr-icon" data-pr="account-open" aria-label="Account menu" aria-haspopup="menu" aria-expanded="false" title="Account" hidden>👤</button>
-          <button type="button" class="pr-icon" data-pr="close" aria-label="Close the Turn sheet" title="Close">✕</button></div>
-        <div class="pr-menu" role="menu" data-pr="account-menu" hidden>${menuHtml()}</div>
+          ${scenario ? "" : `<button type="button" class="pr-icon" data-pr="account-open" aria-label="Account menu" aria-haspopup="menu" aria-expanded="false" title="Account" hidden>👤</button>`}
+          <button type="button" class="pr-icon" data-pr="close" aria-label="Close the ${scenario ? "Scenario" : "Turn sheet"}" title="Close">✕</button></div>
+        ${scenario ? "" : `<div class="pr-menu" role="menu" data-pr="account-menu" hidden>${menuHtml()}</div>`}
         <div class="pr-lock" data-pr="lock"></div>
         <div class="pr-acct" data-pr="account"></div>
+        <div class="pr-busy" data-pr="busy" role="status" hidden></div>
+        <div class="pr-scenlist" data-pr="scenario-panel" hidden></div>
         <div class="pr-dots" role="group" aria-label="Questions">${model.questions
           .map((x, i) => `<button type="button" class="pr-dot" data-pr="dot" data-i="${i}" aria-label="Question ${i + 1}, ${esc(x.placeName)}"></button>`)
           .join("")}<button type="button" class="pr-dot pr-dot-review" data-pr="dot-review" aria-label="Review">✓</button></div>
@@ -145,6 +163,8 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
     body = root.querySelector(".pr-body");
     root.addEventListener("click", onClick);
     root.addEventListener("keydown", onKey);
+    st.listOpen = false;
+    mountList();
   }
 
   function setMenu(open) {
@@ -157,13 +177,22 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
   function updateHeader() {
     if (!root) return;
     const t = now();
-    root.querySelector('[data-pr="lock"]').textContent = locked()
-      ? `Locked ${etLabel(model.lockAt)}`
-      : `Locks ${etLabel(model.lockAt)} · in ${countdown(model.lockAt - t)}`;
+    root.dataset.phase = st.screen.kind === "results" ? "revealed" : "play";
+    root.querySelector('[data-pr="lock"]').textContent = scenario
+      ? `As it stood at the Lock, ${etLabel(model.lockAt, { year: true })}`
+      : locked()
+        ? `Locked ${etLabel(model.lockAt)}`
+        : `Locks ${etLabel(model.lockAt)} · in ${countdown(model.lockAt - t)}`;
     const { session } = st;
-    root.querySelector('[data-pr="account"]').textContent = accountLine(session, locked());
-    root.querySelector('[data-pr="account-open"]').hidden = !session.player;
+    root.querySelector('[data-pr="account"]').textContent = scenario ? SCENARIO_LABEL : accountLine(session, locked());
+    const accountOpen = root.querySelector('[data-pr="account-open"]');
+    if (accountOpen) accountOpen.hidden = !session.player;
     if (!session.player) setMenu(false);
+    const busy = root.querySelector('[data-pr="busy"]');
+    busy.hidden = !st.busy;
+    busy.textContent = st.busy ?? "";
+    if (st.busy) body.setAttribute("inert", "");
+    else body.removeAttribute("inert");
     root.querySelectorAll('[data-pr="dot"]').forEach((dot) => {
       const i = Number(dot.dataset.i);
       dot.dataset.state = draftState(q(i).id);
@@ -193,8 +222,8 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
   function addWarmup() {
     const strip = body.querySelector('[data-pr="strip"]');
     if (!strip) return;
-    scenarios().then((exists) => {
-      if (!exists || !strip.isConnected || strip.querySelector('[data-pr="warmup"]')) return;
+    scenarios.index().then((index) => {
+      if (!index?.some((s) => s.id === "warmup-2019") || !strip.isConnected || strip.querySelector('[data-pr="warmup"]')) return;
       strip.insertAdjacentHTML("beforeend", `<a class="pr-warm" data-pr="warmup" href="#scenario=warmup-2019">New to this? Warm-up 2019, 4 Questions, results instantly</a>`);
     });
   }
@@ -202,26 +231,29 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
   function renderQuestion(i) {
     const x = q(i);
     const adj = x.series.adjustment === "NSA" ? "not seasonally adjusted" : "seasonally adjusted";
-    body.innerHTML = `${i === 0 && stripOn() ? stripHtml() : ""}
+    body.innerHTML = `${i === 0 ? introHtml() : ""}
       <h2 class="pr-q" data-pr="question" tabindex="-1">${esc(x.title)}, ${esc(periodLabel(x.period))}?</h2>
-      <p class="pr-sub">First Release ${esc(etLabel(x.release.at))} · ${esc(x.series.unit)}, ${adj}, ${esc(x.series.cadence)}</p>
+      <p class="pr-sub">First Release ${esc(etLabel(x.release.at, { year: !!scenario }))} · ${esc(x.series.unit)}, ${adj}, ${esc(x.series.cadence)}</p>
       ${x.notes.map((n) => `<p class="pr-note" data-pr="note-${n.kind}">${esc(n.text)}</p>`).join("")}
       <div class="pr-chartwrap" data-pr="chartwrap"></div>
       <p class="pr-legend"><span class="pr-key pr-key-naive"></span>Naive <b>${formatValue(x.naive.value, x.series.decimals)}</b>
         <span class="pr-key pr-key-spread"></span>Spread <b>${formatValue(x.spread.low, x.series.decimals)} to ${formatValue(x.spread.high, x.series.decimals)}</b></p>
       <div class="pr-fieldswrap"></div>
       <p class="pr-skipped" data-pr="skipped" hidden>${esc(SKIPPED_TEXT)}</p>
-      <p class="pr-saved" data-pr="saved" hidden><span data-pr="saved-text"></span> <button type="button" class="pr-linkbtn" data-pr="edit-saved">Edit</button></p>
-      <p class="pr-err" role="alert" data-pr="withdraw-error" hidden></p>
+      ${scenario ? "" : `<p class="pr-saved" data-pr="saved" hidden><span data-pr="saved-text"></span> <button type="button" class="pr-linkbtn" data-pr="edit-saved">Edit</button></p>
+      <p class="pr-err" role="alert" data-pr="withdraw-error" hidden></p>`}
       <nav class="pr-nav">
         <button type="button" class="pr-btn" data-pr="back"${i === 0 ? " disabled" : ""}>← Back</button>
         <button type="button" class="pr-btn" data-pr="skip">Skip</button>
-        <button type="button" class="pr-btn" data-pr="withdraw" title="Remove your saved Forecast. This Question then counts as Naive." hidden>Withdraw</button>
+        ${scenario ? "" : `<button type="button" class="pr-btn" data-pr="withdraw" title="Remove your saved Forecast. This Question then counts as Naive." hidden>Withdraw</button>`}
         <button type="button" class="pr-btn pr-primary" data-pr="next">${i === total - 1 ? "Review →" : "Next →"}</button>
       </nav>`;
     const draft = drafts.get(x.id);
     chart = createChart({ host: body.querySelector(".pr-chartwrap"), q: x, draft, onDraft: (d) => store(x, d, "chart") });
-    fields = createFields({ host: body.querySelector(".pr-fieldswrap"), q: x, read: () => drafts.get(x.id), onChange: (d) => store(x, d, "fields") });
+    fields = createFields({
+      host: body.querySelector(".pr-fieldswrap"), q: x, read: () => drafts.get(x.id), onChange: (d) => store(x, d, "fields"),
+      max: scenario ? MAX_VALUE : Infinity,
+    });
     syncStatus();
     renderMark();
     addWarmup();
@@ -259,6 +291,7 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
         saved.querySelector('[data-pr="edit-saved"]').hidden = !!drafts.get(x.id) || locked();
       }
     }
+    if (scenario) return; // a Scenario has no saved Forecast to show, withdraw or fail to withdraw
     const withdrawing = st.withdrawing === x.id;
     body.querySelector('[data-pr="skip"]').hidden = !!f;
     const withdraw = body.querySelector('[data-pr="withdraw"]');
@@ -323,8 +356,11 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
         <h2 class="pr-q" tabindex="-1">Review</h2>
         <p class="pr-sub">${nDraft} Draft${nDraft === 1 ? "" : "s"}${nSaved ? ` · ${nSaved} saved` : ""} · ${nSkip} skipped. Anything not answered counts as Naive.</p>
         <ol class="pr-rows">${rows.join("")}</ol>
-        ${saveBarHtml(nDraft, nSaved)}
-        <nav class="pr-nav"><button type="button" class="pr-btn" data-pr="back">← Back</button></nav>
+        ${scenario
+          ? `<p class="pr-sub" data-pr="scenario-review">${esc(SCENARIO_LABEL)}. Reveal settles it on the first Prints and keeps your best and latest Points on this device. Nothing is sent anywhere.</p>
+        <p class="pr-err" role="alert" data-pr="reveal-error" hidden>${esc(UNSCORABLE_TEXT)}</p>`
+          : saveBarHtml(nDraft, nSaved)}
+        <nav class="pr-nav"><button type="button" class="pr-btn" data-pr="back">← Back</button>${scenario ? `<button type="button" class="pr-btn pr-primary" data-pr="reveal">Reveal</button>` : ""}</nav>
       </section>`;
   }
 
@@ -339,8 +375,8 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
       body.innerHTML = refusalHtml({ reason: screen.reason, joinsAt: screen.joinsAt, rowsHtml, hasScenarios });
     };
     paint(false);
-    scenarios().then((exists) => {
-      if (exists && st.screen === screen && body.isConnected) paint(true);
+    scenarios.index().then((index) => {
+      if (index?.some((s) => s.id === "warmup-2019") && st.screen === screen && body.isConnected) paint(true);
     });
   }
 
@@ -350,6 +386,63 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
         <p class="pr-sub">It locked ${esc(etLabel(model.lockAt))}. Forecasts on it are closed, and a Draft that was not saved is gone.</p>
         <ol class="pr-rows">${model.questions.map((x, i) => `<li class="pr-row" data-state="none"><span class="n">${i + 1}</span><span class="t">${esc(x.label)}<small>${esc(x.placeName)}, ${esc(periodLabel(x.period))}</small></span></li>`).join("")}</ol>
       </section>`;
+  }
+
+  function renderResults() {
+    body.innerHTML = resultsHtml({ title: scenario.title, result: st.result, record: st.record, hasTurn: !!onTurn });
+  }
+
+  /** Once revealed only the results (and Rules) show, and results need a Reveal first. */
+  const scenarioScreen = (next) => {
+    if (st.result) return next.kind === "rules" ? next : { kind: "results" };
+    return next.kind === "results" ? { kind: "review" } : next;
+  };
+
+  function reveal() {
+    const result = scenario.settle((id) => drafts.get(id));
+    if (!Number.isFinite(result.total) || !Number.isFinite(result.spreadTotal)) {
+      body.querySelector('[data-pr="reveal-error"]').hidden = false;
+      return;
+    }
+    st.result = result;
+    st.record = scenarios.results.record(scenario.id, result.total);
+    go({ kind: "results" }, { focus: true });
+    paintList();
+  }
+
+  /** A replay starts blank. */
+  function replay() {
+    for (const x of model.questions) drafts.clear(x.id);
+    st.result = null;
+    st.record = null;
+    go({ kind: "q", i: 0 }, { focus: true });
+  }
+
+  function paintList() {
+    const panel = root?.querySelector('[data-pr="scenario-panel"]');
+    if (!panel || !st.index) return;
+    panel.hidden = !st.listOpen;
+    root.querySelector('[data-pr="scenarios-toggle"]').setAttribute("aria-expanded", String(st.listOpen));
+    if (!st.listOpen) return;
+    const back = scenario && onTurn ? `<button type="button" class="pr-btn pr-turnback" data-pr="turn-open">← This week's Turn</button>` : "";
+    panel.innerHTML = back + listHtml(st.index, scenarios.results, scenario?.id);
+  }
+
+  /** The Scenarios button joins the header once the index is known to exist. */
+  function mountList() {
+    const mine = root;
+    scenarios.index().then((index) => {
+      if (!index?.length || root !== mine) return;
+      st.index = index;
+      mine.querySelector('[data-pr="scenarios-toggle"]').hidden = false;
+      paintList();
+    });
+  }
+
+  /** The strip above Question 1: a Turn's first-visit help, or a Scenario's brief. */
+  function introHtml() {
+    if (scenario) return `<div class="pr-strip" data-pr="brief"><p>${esc(scenario.brief)}</p></div>`;
+    return stripOn() ? stripHtml() : "";
   }
 
   /** A new Player: their session replaces the signed-in-only one, and the visitor lands on Review to save. */
@@ -374,6 +467,7 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
   /** Show a screen. `focus` moves keyboard focus into the sheet, which user actions do and landing does not. */
   function go(next, { focus = false } = {}) {
     if (!root) return;
+    if (scenario) next = scenarioScreen(next);
     if (st.screen.kind === "q" && st.screen.i === 0 && markEl) coach.dismiss(markEl.dataset.mark);
     if (next.kind === "rules" && st.screen.kind !== "rules") st.rulesFrom = st.screen;
     if (ACCOUNT_SCREENS.has(next.kind) && !ACCOUNT_SCREENS.has(st.screen.kind)) st.accountFrom = st.screen;
@@ -385,6 +479,7 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
     if (s.kind === "q") renderQuestion(s.i);
     else if (s.kind === "review") renderReview();
     else if (s.kind === "rules") renderRules(body, { onBack: () => go(st.rulesFrom ?? { kind: "q", i: 0 }, { focus: true }) });
+    else if (s.kind === "results") renderResults();
     else if (s.kind === "signup") {
       renderSignup(body, {
         api, name: st.signupName, onRegistered: finishSignup,
@@ -490,12 +585,23 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
         return s.i === total - 1 ? go({ kind: "review" }, { focus: true }) : step(1);
       case "next":
         return s.i === total - 1 ? go({ kind: "review" }, { focus: true }) : step(1);
+      case "reveal": return reveal();
+      case "replay": return replay();
+      case "scenarios-toggle":
+        st.listOpen = !st.listOpen;
+        return paintList();
+      case "scenario-open": return onScenario?.(t.dataset.id);
+      case "turn-open": return onTurn?.();
+      case "warmup":
+      case "warmup-play":
+        e.preventDefault();
+        return onScenario?.("warmup-2019");
     }
   }
 
   /** Left and right move between Questions. The sheet takes them, with focus inside it, so the map does not pan. */
   function onKey(e) {
-    if (e.key === "Escape" && !root.querySelector('[data-pr="account-menu"]').hidden) {
+    if (e.key === "Escape" && root.querySelector('[data-pr="account-menu"]')?.hidden === false) {
       e.preventDefault();
       setMenu(false);
       root.querySelector('[data-pr="account-open"]').focus();
@@ -510,7 +616,7 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
 
   function open(next, { focus = false } = {}) {
     if (app.mode === "city") app.setMode(null); // the City View uses the same dock
-    dockEl = app.ui.dock("right", { width: WIDTH, label: `Turn ${model.turn}` });
+    dockEl = app.ui.dock("right", { width: WIDTH, label });
     dockEl.classList.add("pr-dock");
     dockEl.replaceChildren();
     buildRoot();
@@ -569,11 +675,21 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
     setSession,
     get isOpen() { return st.open; },
     get screen() { return st.screen; },
+    /**
+     * Hold the sheet while a Scenario's packet loads: `text` shows under the header and the body takes no input, so a
+     * fill typed meanwhile is not lost when the Scenario replaces it. `null` lets go.
+     */
+    setBusy(text) {
+      st.busy = text;
+      updateHeader();
+    },
     /** The visitor's saved Forecasts by Question id. */
     get saved() { return st.saved; },
     /** Jump to a Question, as a map click on its place does. */
     showQuestion(x) {
-      if (st.open) go({ kind: "q", i: x.index }, { focus: false });
+      if (st.open && st.screen.kind === "results") {
+        root.querySelector(`[data-pr="result"][data-i="${x.index}"]`)?.scrollIntoView({ block: "nearest" });
+      } else if (st.open) go({ kind: "q", i: x.index }, { focus: false });
       else open({ kind: "q", i: x.index });
     },
     /** The clock moved: the countdown, and the lock itself. */

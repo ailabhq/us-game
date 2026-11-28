@@ -2,6 +2,7 @@ import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { createCoach } from "./coach.js";
 import { createSheet } from "./sheet.js";
+import { createResults } from "./scenarios.js";
 import { createDocument, draftBook, LOCK, NOW, recordingApi, recordingStorage, settle, turnOf } from "./testkit.js";
 
 const GLOBALS = ["document", "location", "localStorage", "sessionStorage", "history"];
@@ -21,7 +22,7 @@ const BOT = { id: "a1", name: "Bot", createdAt: "2026-11-28T00:00:00.000Z", reti
 const refused = (error, status = 500) => ({ ok: false, status, error });
 
 /** The real sheet over a fake document: its own HTML, its own handlers, an api that records every call. */
-function mount({ api = recordingApi(), scenarios = false, codes, overrides } = {}) {
+function mount({ api = recordingApi(), index = null, codes, overrides } = {}) {
   const doc = createDocument();
   set("document", doc);
   const url = { pathname: "/", search: "", hash: "" };
@@ -40,7 +41,8 @@ function mount({ api = recordingApi(), scenarios = false, codes, overrides } = {
   const drafts = draftBook(storage);
   const model = turnOf(codes, overrides);
   const sheet = createSheet({
-    app, model, drafts, place, coach: createCoach({ storage: coachStorage }), api, scenarios: async () => scenarios, now: () => clock.now,
+    app, model, drafts, place, coach: createCoach({ storage: coachStorage }), api, now: () => clock.now,
+    scenarios: { index: async () => index, results: createResults({ storage: recordingStorage() }) },
   });
   const $ = (selector) => dock.querySelector(selector);
   const text = (selector) => $(selector)?.textContent ?? null;

@@ -239,8 +239,14 @@ export class Element extends Target {
   }
   setPointerCapture() {}
   releasePointerCapture() {}
+  /** An inert element, or one inside an inert one, takes nothing a visitor does. */
+  get inert() {
+    for (let n = this; n instanceof Element; n = n.parentNode) if (n.attrs.has("inert")) return true;
+    return false;
+  }
   /** What a visitor does with a pointer: an event of `type` at client coordinates, as one pointer would send. */
   pointer(type, init) {
+    if (this.inert) return;
     this.dispatchEvent(new Event(type, { button: 0, pointerId: 1, buttons: 0, ...init }));
   }
   dispatchEvent(event) {
@@ -253,13 +259,14 @@ export class Element extends Target {
     if (doc) doc.run(event, false);
     return !event.defaultPrevented;
   }
-  /** What a visitor does: press a control. A disabled control takes no click. */
+  /** What a visitor does: press a control. A disabled or inert control takes no click. */
   click() {
-    if (this.disabled) return;
+    if (this.disabled || this.inert) return;
     this.dispatchEvent(new Event("click"));
   }
-  /** What a visitor does: put `text` in a field, as one `input` event. */
+  /** What a visitor does: put `text` in a field, as one `input` event. An inert field takes nothing. */
   enter(text) {
+    if (this.inert) return;
     this.value = text;
     this.ownerDocument.activeElement = this;
     this.dispatchEvent(new Event("input"));
@@ -271,13 +278,16 @@ export class Element extends Target {
   }
   /** What a visitor does: send a form. */
   submit() {
+    if (this.inert) return;
     this.dispatchEvent(new Event("submit"));
   }
   press(key) {
+    if (this.inert) return;
     this.dispatchEvent(new Event("keydown", { key }));
   }
   /** What a visitor does: tick or untick a box. */
   check(on = true) {
+    if (this.inert) return;
     this.checked = on;
     this.dispatchEvent(new Event("change"));
   }
@@ -364,12 +374,15 @@ export const gasQuestion = (code, extra = {}) => {
   };
 };
 
-export function turnOf(codes = ["CA", "FL", "OH"], extra = {}) {
-  return normalizeTurn({
+/** The Turn's packet as the file holds it, for a fetch that serves it. */
+export function turnPacket(codes = ["CA", "FL", "OH"], extra = {}) {
+  return {
     turn: "2026-W49", lock_at: new Date(LOCK).toISOString(), as_of: new Date(NOW).toISOString(), seed: "x", featured: [], releases: [],
     questions: codes.map((c) => gasQuestion(c, extra[c])),
-  });
+  };
 }
+
+export const turnOf = (codes, extra) => normalizeTurn(turnPacket(codes, extra));
 
 export function draftBook(storage = recordingStorage()) {
   return createDrafts({ storage, turn: "2026-W49", lockAt: LOCK, now: () => NOW });

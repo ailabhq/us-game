@@ -1,24 +1,17 @@
 // The Rules screen: what a visitor needs to play, in the sheet (#20 point 5). It ends with the Columbus example from #10,
-// a Forecast that caught the Print and still lost 24 points. The example's numbers come from the scoring rule itself.
+// a Forecast that caught the Print and still lost 24 points. The example's numbers come from scoring.js, the one place
+// the scoring rule is written in the browser.
 import { AGENT_LINK } from "./coach.js";
-
-/** Score of a Forecast against a Print: half the median's miss, a tenth of the width, and any miss of the range. */
-export function score({ low, median, high }, y) {
-  return (2 / 3) * (0.5 * Math.abs(y - median) + 0.1 * (high - low) + Math.max(low - y, 0) + Math.max(y - high, 0));
-}
-
-/** Points: how much lower the Score is than Naive's, in units of Naive's usual miss. */
-export const points = (naiveScore, myScore, scale) => (100 * (naiveScore - myScore)) / scale;
+import { pointForecast, forecast, settle } from "./scoring.js";
 
 /** Columbus, unemployment rate: Naive and the Print are both 3.5, and the range 3.2 to 3.8 is wide for Naive's 0.167 miss. */
 export function columbusExample() {
-  const naive = { low: 3.5, median: 3.5, high: 3.5 };
-  const mine = { low: 3.2, median: 3.5, high: 3.8 };
   const print = 3.5;
+  const naive = pointForecast(print);
+  const mine = forecast(3.2, 3.5, 3.8);
   const scale = 1 / 6;
-  const myScore = score(mine, print);
-  const naiveScore = score(naive, print);
-  return { naive, mine, print, scale, myScore, naiveScore, points: Math.round(points(naiveScore, myScore, scale)) };
+  const result = settle(mine, naive, print, scale);
+  return { naive, mine, print, scale, myScore: result.score, naiveScore: result.scoreNaive, points: Math.round(result.points) };
 }
 
 const SECTIONS = [

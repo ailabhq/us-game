@@ -5,6 +5,7 @@ import { roundTo, validDraft, withField } from "./drafts.js";
 
 const FIELDS = [["low", "Low"], ["median", "Median"], ["high", "High"]];
 export const NEGATIVE_TEXT = "This Series can't be negative. Low, Median and High must each be 0 or more.";
+export const largeText = (max) => `That is too large to score. Low, Median and High must each be at most ${max.toLocaleString("en-US")}.`;
 
 /** The number a field's text holds, rounded to the Series' decimals, or null when it holds none. */
 export function parseField(textValue, decimals) {
@@ -15,11 +16,13 @@ export function parseField(textValue, decimals) {
 
 /**
  * What typing `textValue` into field `name` does to `draft`: `{draft}` to store (null clears the Draft), `{invalid}`
- * for a value the Draft refuses (a low above the median, a high below it, or below 0 when `nonNegative`, which says
- * `reason: "negative"`), or `{}` for nothing yet (half-typed text such as "-" or "3.", or an empty field that has
+ * for a value the Draft refuses (a low above the median, a high below it, below 0 when `nonNegative`, which says
+ * `reason: "negative"`, or beyond `max` in either direction, which says `reason: "large"`, and covers a figure too big
+ * to be a number at all), or `{}` for nothing yet (half-typed text such as "-" or "3.", or an empty field that has
  * nothing to clear).
  */
-export function editField(draft, name, textValue, decimals, nonNegative = false) {
+export function editField(draft, name, textValue, decimals, nonNegative = false, max = Infinity) {
+  if (textValue.trim() !== "" && Math.abs(Number(textValue)) > max) return { invalid: true, reason: "large" };
   const v = parseField(textValue, decimals);
   if (v === null) {
     if (textValue.trim() !== "" || !draft) return {};
@@ -44,9 +47,9 @@ export function fieldView(draft, decimals) {
 /**
  * `read()` is the Draft now. `onChange(draft | null)` gets each valid edit and keeps it, so that `read` answers with it
  * afterwards. Clearing the median clears the Draft. A refused value marks the field invalid and changes nothing until
- * the visitor fixes it or leaves the field.
+ * the visitor fixes it or leaves the field. `max` is the largest figure a field takes, in either direction.
  */
-export function createFields({ host, q, read, onChange }) {
+export function createFields({ host, q, read, onChange, max = Infinity }) {
   const { decimals } = q.series;
   const root = document.createElement("div");
   root.className = "pr-fields";
@@ -71,11 +74,11 @@ export function createFields({ host, q, read, onChange }) {
     inputs[name] = input;
 
     input.addEventListener("input", () => {
-      const edit = editField(read(), name, input.value, decimals, q.series.nonNegative);
+      const edit = editField(read(), name, input.value, decimals, q.series.nonNegative, max);
       if (edit.invalid) input.setAttribute("aria-invalid", "true");
       else input.removeAttribute("aria-invalid");
-      note.hidden = edit.reason !== "negative";
-      note.textContent = note.hidden ? "" : NEGATIVE_TEXT;
+      note.hidden = !edit.reason;
+      note.textContent = edit.reason === "negative" ? NEGATIVE_TEXT : edit.reason === "large" ? largeText(max) : "";
       if (edit.draft !== undefined) onChange(edit.draft);
       paint();
     });

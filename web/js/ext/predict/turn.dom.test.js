@@ -1,0 +1,288 @@
+// The Turn runtime (turn.js) over the fake document: how a Scenario takes the dock from the live Turn, what it may write,
+// and what a slow or missing packet does. The sheet's own screens are in scenario.dom.test.js and sheet.dom.test.js.
+import { afterEach, mock, test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, existsSync } from "node:fs";
+import { createTurnRuntime } from "./turn.js";
+import { createDocument, NOW, recordingStorage, settle, turnPacket } from "./testkit.js";
+
+const GLOBALS = ["document", "location", "localStorage", "sessionStorage", "history", "fetch"];
+const real = new Map(GLOBALS.map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
+const realWarn = console.warn;
+afterEach(() => {
+  mock.timers.reset();
+  console.warn = realWarn;
+  for (const [k, descriptor] of real) {
+    if (descriptor) Object.defineProperty(globalThis, k, descriptor);
+    else delete globalThis[k];
+  }
+});
+const set = (k, v) => Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
+
+const ROOT = new URL("../../../data/game/", import.meta.url);
+const WARM = JSON.parse(readFileSync(new URL("scenarios/warmup-2019.json", ROOT), "utf8"));
+const LIVE_Q1 = "EIA-CA/2027-01-25";
+const DRAFTS_KEY = "predict:drafts:2026-W49";
+
+/** A request held until `release()`: a slow packet. `release(404)` answers it as a file that is not there. */
+function gate() {
+  let release;
+  const promise = new Promise((resolve) => (release = resolve));
+  return { promise, release: (status = 200) => release(status) };
+}
+
+/** Serves the Turn, the Scenario index and the committed packets. A packet with a gate waits for it. */
+function serve(gates = {}) {
+  const requested = [];
+  set("fetch", async (url) => {
+    const path = String(url);
+    requested.push(path);
+    const file = path.replace(/^data\/game\//, "");
+    const status = path.startsWith("data/game/") ? (await gates[file]?.promise) ?? 200 : 404;
+    let body = null;
+    if (status === 200) {
+      if (file === "current.json") body = { open: "2026-W49", previous: "2026-W48" };
+      else if (file === "turns/2026-W49/packet.json") body = turnPacket();
+      else if (existsSync(new URL(file, ROOT))) body = JSON.parse(readFileSync(new URL(file, ROOT), "utf8"));
+    }
+    const found = body !== null;
+    return { ok: found, status: found ? 200 : 404, json: async () => body };
+  });
+  return requested;
+}
+
+/** The runtime over a fresh page. `scenario` is what the URL named, as index.js leaves it in `pending`. */
+async function boot({ gates, scenario = null, storage = recordingStorage() } = {}) {
+  mock.timers.reset();
+  mock.timers.enable({ apis: ["Date", "setTimeout"], now: NOW });
+  const doc = createDocument();
+  doc.head = { appendChild: (link) => (queueMicrotask(() => link.onload?.()), link) };
+  set("document", doc);
+  set("location", { pathname: "/", search: "", hash: "" });
+  set("history", { state: null, pushState() {}, replaceState() {} });
+  set("localStorage", storage);
+  set("sessionStorage", recordingStorage());
+  const requested = serve(gates);
+  const dock = doc.createElement("div");
+  doc.body.appendChild(dock);
+  const docked = [];
+  const chip = { button: null, press: () => chip.onClick() };
+  const app = {
+    mode: null,
+    setMode() {},
+    w: { raw: { states: [] } },
+    cityById: new Map(),
+    state: { highlight: null },
+    setHighlight(h) { app.state.highlight = h; },
+    highlightBounds: () => null,
+    fitBounds() {},
+    hash: { soon() {} },
+    ui: {
+      dock: (_side, opts) => (docked.push(opts.label), dock),
+      undock: () => dock.replaceChildren(),
+      addTopButton(opts) {
+        chip.onClick = opts.onClick;
+        chip.button = doc.createElement("button");
+        chip.button.innerHTML = '<span class="lbl"></span>';
+        doc.body.appendChild(chip.button);
+        return chip.button;
+      },
+    },
+  };
+  const pending = { want: null, landing: false, scenario, signin: null };
+  const rt = createTurnRuntime(app, pending);
+  await rt.run();
+  await settle();
+  return {
+    rt, doc, dock, app, chip, docked, requested, storage,
+    $: (selector) => dock.querySelector(selector),
+    all: (selector) => dock.querySelectorAll(selector),
+    title: () => dock.querySelector('[data-pr="turn"]')?.textContent ?? null,
+    pick: async (id) => {
+      await settle();
+      dock.querySelector('[data-pr="scenarios-toggle"]').click();
+      dock.querySelector(`[data-pr="scenario-open"][data-id="${id}"]`).click();
+      await settle();
+    },
+  };
+}
+
+const typeIn = (m, text) => {
+  const f = m.$('[data-pr="field-median"]');
+  f.enter(text);
+  f.blur();
+};
+const liveDraft = (m) => JSON.parse(m.storage.getItem(DRAFTS_KEY) ?? "null")?.drafts?.[LIVE_Q1]?.median ?? null;
+
+test("a Scenario picked while another packet loads holds the dock: the sheet in it takes no input until the packet arrives", async () => {
+  const gates = { "scenarios/gas-spike-2022.json": gate() };
+  const m = await boot({ gates });
+  m.rt.applyHash("1");
+  typeIn(m, "3.111");
+  assert.equal(liveDraft(m), 3.111);
+  await m.pick("gas-spike-2022");
+
+  assert.equal(m.title(), "Turn 2026-W49", "the Turn is still in the dock while the packet loads");
+  assert.equal(m.$('[data-pr="busy"]').hidden, false);
+  assert.match(m.$('[data-pr="busy"]').textContent, /^Loading the Scenario…$/);
+  const field = m.$('[data-pr="field-median"]');
+  assert.equal(field.inert, true, "its body is inert");
+  field.enter("3.999");
+  m.$('[data-pr="next"]').click();
+  assert.equal(liveDraft(m), 3.111, "a fill typed in the window changes nothing, so none is lost to the swap");
+  assert.equal(m.$('[data-pr="question"]').textContent.includes("State CA"), true, "and a click on Next went nowhere");
+  assert.equal(m.rt.scenarioHash(), "gas-spike-2022");
+
+  gates["scenarios/gas-spike-2022.json"].release();
+  await settle();
+  assert.equal(m.title(), "Gas spike 2022", "the packet arrived and the Scenario took the dock");
+  assert.equal(m.all('[data-pr="sheet"]').length, 1);
+  assert.equal(m.$('[data-pr="busy"]').hidden, true);
+  assert.equal(liveDraft(m), 3.111);
+});
+
+test("a packet that does not load leaves the held sheet as it was, usable again", async () => {
+  const gates = { "scenarios/gas-spike-2022.json": gate() };
+  const m = await boot({ gates });
+  console.warn = () => {};
+  m.rt.applyHash("1");
+  await m.pick("gas-spike-2022");
+  assert.equal(m.$('[data-pr="field-median"]').inert, true);
+  gates["scenarios/gas-spike-2022.json"].release(404);
+  await settle();
+  assert.equal(m.title(), "Turn 2026-W49");
+  assert.equal(m.$('[data-pr="busy"]').hidden, true);
+  assert.equal(m.$('[data-pr="field-median"]').inert, false);
+  typeIn(m, "3.2");
+  assert.equal(liveDraft(m), 3.2, "the Turn takes input again");
+  assert.equal(m.rt.scenarioHash(), null);
+});
+
+test("closing the dock while a packet loads cancels the pick, so the Scenario does not open when it arrives", async () => {
+  for (const close of [
+    ["the sheet's ✕", (m) => m.$('[data-pr="close"]').click()],
+    ["the Turn chip", (m) => m.chip.press()],
+    ["a hash with no Turn", (m) => m.rt.applyHash(null)],
+    ["a hash with no Scenario", (m) => m.rt.applyScenario(null)],
+  ]) {
+    const gates = { "scenarios/gas-spike-2022.json": gate() };
+    const m = await boot({ gates });
+    m.rt.applyHash("1");
+    await m.pick("gas-spike-2022");
+    close[1](m);
+    assert.equal(m.rt.scenarioHash(), null, `${close[0]}: the pick is gone from the hash`);
+    gates["scenarios/gas-spike-2022.json"].release();
+    await settle();
+    assert.equal(m.all('[data-pr="sheet"]').length, close[0] === "a hash with no Scenario" ? 1 : 0, `${close[0]}: nothing opened after the packet`);
+    assert.equal(m.docked.filter((label) => label.startsWith("Scenario")).length, 0, `${close[0]}: no Scenario ever took the dock`);
+    if (close[0] === "a hash with no Scenario") assert.equal(m.$('[data-pr="field-median"]').inert, false, "the held Turn was let go");
+  }
+});
+
+test("closing a Scenario sheet that is held for another pick cancels that pick too", async () => {
+  const gates = { "scenarios/gas-spike-2022.json": gate() };
+  const m = await boot({ gates, scenario: "warmup-2019" });
+  assert.equal(m.title(), "Warm-up 2019");
+  await m.pick("gas-spike-2022");
+  assert.equal(m.$('[data-pr="field-median"]').inert, true);
+  m.$('[data-pr="close"]').click();
+  gates["scenarios/gas-spike-2022.json"].release();
+  await settle();
+  assert.equal(m.all('[data-pr="sheet"]').length, 0);
+  assert.equal(m.rt.scenarioHash(), null);
+});
+
+test("the Turn chip, or a way back to the Turn, while a packet loads wins over the Scenario", async () => {
+  const gates = { "scenarios/warmup-2019.json": gate() };
+  const m = await boot({ gates });
+  m.rt.applyHash(null);
+  m.rt.applyScenario("warmup-2019"); // a link followed with no sheet open: nothing to hold
+  assert.equal(m.rt.scenarioHash(), "warmup-2019");
+  m.chip.press(); // the visitor asks for the Turn
+  assert.equal(m.title(), "Turn 2026-W49");
+  gates["scenarios/warmup-2019.json"].release();
+  await settle();
+  assert.equal(m.title(), "Turn 2026-W49", "the Turn stays");
+  assert.equal(m.rt.scenarioHash(), null);
+});
+
+test("a second pick replaces the first while it loads, and only the second opens", async () => {
+  const gates = { "scenarios/gas-spike-2022.json": gate(), "scenarios/payroll-crash-2020.json": gate() };
+  const m = await boot({ gates });
+  m.rt.applyHash("1");
+  await m.pick("gas-spike-2022");
+  m.$('[data-pr="scenario-open"][data-id="payroll-crash-2020"]').click();
+  assert.equal(m.rt.scenarioHash(), "payroll-crash-2020");
+  gates["scenarios/payroll-crash-2020.json"].release();
+  await settle();
+  assert.equal(m.title(), "Payroll crash 2020");
+  gates["scenarios/gas-spike-2022.json"].release();
+  await settle();
+  assert.equal(m.title(), "Payroll crash 2020", "the slower first packet does not replace the second");
+  assert.equal(m.all('[data-pr="sheet"]').length, 1);
+});
+
+test("a link to a Scenario that is not there lands on the open Turn, as a first visit does", async () => {
+  console.warn = () => {};
+  const m = await boot({ scenario: "no-such-scenario" });
+  assert.equal(m.title(), "Turn 2026-W49", "the dead link opened the Turn sheet");
+  assert.equal(m.all('[data-pr="sheet"]').length, 1);
+  assert.equal(m.rt.scenarioHash(), null);
+  assert.ok(m.requested.includes("data/game/scenarios/no-such-scenario.json"));
+});
+
+test("a Scenario link opens the Scenario alone: the Turn's sheet never shows first", async () => {
+  const m = await boot({ scenario: "warmup-2019" });
+  assert.equal(m.title(), "Warm-up 2019");
+  assert.deepEqual(m.docked, ["Scenario Warm-up 2019"], "only the Scenario ever took the dock");
+  assert.equal(m.rt.scenarioHash(), "warmup-2019");
+  assert.equal(m.rt.hashValue(), null, "and the hash has no turn= key");
+});
+
+test("a played Scenario writes only its own record: no live Drafts key, no coach, and its Drafts are never stored", async () => {
+  const m = await boot({ scenario: "warmup-2019" });
+  const q = WARM.questions;
+  typeIn(m, String(q[0].print.value));
+  m.$('[data-pr="next"]').click();
+  m.$('[data-pr="skip"]').click();
+  m.$('[data-pr="skip"]').click();
+  m.$('[data-pr="skip"]').click();
+  assert.deepEqual(m.storage.written, [], "Drafts and skips left nothing on the device");
+  m.$('[data-pr="reveal"]').click();
+  assert.deepEqual(m.storage.written.map((w) => w.split("=")[0]), ["predict:scenario:warmup-2019"], "Reveal wrote the record and nothing else");
+  assert.equal(m.storage.getItem(DRAFTS_KEY), null);
+  assert.equal(m.storage.getItem("predict:coach"), null);
+  assert.equal(m.all('[data-pr="result"]').length, 4);
+
+  const again = await boot({ scenario: "warmup-2019", storage: m.storage });
+  assert.equal(again.$('[data-pr="field-median"]').value, "", "a fresh page starts blank");
+  assert.deepEqual(again.all('[data-pr="dot"]').map((d) => d.dataset.state), ["none", "none", "none", "none"]);
+});
+
+test("the Turn and a Scenario never share the dock: a pick replaces the Turn, and the way back replaces the Scenario", async () => {
+  const m = await boot({});
+  m.rt.applyHash("1");
+  typeIn(m, "3.5");
+  await m.pick("warmup-2019");
+  assert.equal(m.title(), "Warm-up 2019");
+  assert.equal(m.all('[data-pr="sheet"]').length, 1);
+  m.$('[data-pr="scenarios-toggle"]').click();
+  m.$('[data-pr="turn-open"]').click();
+  assert.equal(m.title(), "Turn 2026-W49");
+  assert.equal(m.all('[data-pr="sheet"]').length, 1);
+  assert.equal(liveDraft(m), 3.5, "the Draft typed before the pick is still there");
+  assert.equal(m.rt.scenarioHash(), null);
+});
+
+test("the Turn chip in the top bar stays with a Scenario in the dock, counting down the Turn, and the Scenario sheet has none of its own", async () => {
+  const m = await boot({ scenario: "warmup-2019" });
+  assert.equal(m.title(), "Warm-up 2019");
+  assert.ok(m.chip.button, "the chip is mounted");
+  assert.equal(m.chip.button.querySelector(".lbl").textContent, "Turn 2026-W49 · locks in 1d 17h · 0/3");
+  assert.equal(m.chip.button.getAttribute("data-state"), "open");
+  assert.equal(m.chip.button.getAttribute("aria-pressed"), "false", "the Turn is not the sheet in the dock");
+  assert.equal(m.$('[data-pr="chip"]'), null);
+  assert.doesNotMatch(m.$('[data-pr="sheet"]').textContent, /locks in|Locks/);
+  m.chip.press();
+  assert.equal(m.title(), "Turn 2026-W49", "and pressing it opens the Turn in place of the Scenario");
+});
