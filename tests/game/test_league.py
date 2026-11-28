@@ -369,6 +369,8 @@ class RecordTest(unittest.TestCase):
         self.assertEqual(record["calibration"], {"k": 1, "n": 1})
         self.assertEqual([(q["question"], q["result"], q["points"]) for q in record["questions"]],
                          [("Q1", "settled", 0.1), ("Q2", "void", 0.0)])
+        self.assertEqual(record["questions"][1], {"turn": "2026-W50", "question": "Q2", "state": STATE, "result": "void",
+                                                  "low": 0.0, "median": 1.0, "high": 2.0, "points": 0.0})
 
     def test_changes_say_nothing_for_a_new_player_who_starts_as_settler(self):
         turn = settled_turn("2026-W50", ["Q1"], {"ada": played({"Q1": fc(0.1)})})

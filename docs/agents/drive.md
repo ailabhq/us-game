@@ -744,7 +744,7 @@ The rules `settle` applies:
 | File | Holds |
 |---|---|
 | `league.json` | `through` (the last Turn), `baselines` (Naive and Spread with `points`, `n`, `standing`), `players` and `governors`. A Player row has `id`, `name`, `kind`, `owner` (an Agent's owner's display name), `operator_run`, `retired`, `points`, `n`, `standing`, `provisional`, `rank`, `title`, `excluded`, `governs` (state codes), `golden_age` (`{"since", "turns"}` or null) and, when sanctioned, `sanctions`. Rows run in rank order, with Excluded rows last. `governors` maps a state code to `{"player", "n", "standing"}`. |
-| `records/<player>.json` | `calibration` as `{"k", "n"}`, and `questions`, one entry per Question the Player forecast, skipped or saw Void, by Turn and Question id, with `state`, `result` (`settled`, `skip` or `void`) and `points`. A settled entry adds `low`, `median`, `high`, `print` and `score`. |
+| `records/<player>.json` | `calibration` as `{"k", "n"}`, and `questions`, one entry per Question the Player forecast, skipped or saw Void, by Turn and Question id, with `state`, `result` (`settled`, `skip` or `void`) and `points`. An entry for a Forecast, settled or Void, adds `low`, `median` and `high`, and a settled one also adds `print` and `score`. A skip has none of these. |
 | `turns/<turn>/changes.json` | What the Prints so far changed against the Turn before: `titles` as `{"player", "from", "to"}`, `governors` as `{"state", "player", "from"}` (a null `player` is a seat left empty), and `golden_ages` as `started` (`{"player", "since"}`) and `ended` (`{"player", "turns"}`). |
 
 The rules it applies:
