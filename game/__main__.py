@@ -41,6 +41,10 @@
       once a Turn has locked, and voids.json or errata.json under turns/. Nothing settles after --now.
   players export [--data DIR]
       Write players.json from the Worker's GET /api/ops/players, once its shape checks out.
+  scenario build <name> [--ledger DIR] [--data DIR]
+      Rebuild one Scenario's packet and the index under scenarios/, from the ledger as it stood at the
+      old Lock. It checks each Release against the agency's archive and exits 1 when one differs. It
+      runs only by hand, and a file that already holds the same bytes is left alone.
   Every turn command reads the sources' schedules to check postponements.json.
   questions, lock and players read WORKER_ORIGIN, which is https or loopback http, and questions
   sync and players export OPS_TOKEN. lock upgrade reads GAME_ALLOW_LOOPBACK_CALENDARS=1 for a stub.
@@ -63,7 +67,7 @@ from http.client import HTTPException
 from pathlib import Path
 from types import ModuleType
 
-from . import ledger, proofs, raw, settlement, turns, worker_client
+from . import ledger, proofs, raw, scenarios, settlement, turns, worker_client
 from .baselines import WINDOW, Baselines, Ineligible, baselines, printed
 from .clock import ET, lock_at, turn_id
 from .ledger import Conflict, Ledger
@@ -530,6 +534,15 @@ def cmd_players_export(args) -> int:
     return 0
 
 
+def cmd_scenario_build(args) -> int:
+    try:
+        path, packet = scenarios.build_to(args.name, args.ledger, args.data)
+    except (scenarios.Refused, OSError, ValueError) as exc:
+        sys.exit(f"scenario build: {exc}")
+    print(f"{path}: {len(packet['questions'])} Questions, Turn {packet['turn']} locked {packet['lock_at']}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python3 -m game", description="The prediction game's pipeline.")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -635,6 +648,14 @@ def main(argv: list[str] | None = None) -> int:
     p = players_sub.add_parser("export", help="write players.json from the Worker")
     with_data(p)
     p.set_defaults(run=cmd_players_export)
+
+    p = sub.add_parser("scenario", help="freeze a past week as a Scenario packet")
+    scenario_sub = p.add_subparsers(dest="scenario_command", required=True)
+    p = scenario_sub.add_parser("build", help="rebuild one Scenario's packet and the index from the ledger")
+    p.add_argument("name", choices=list(scenarios.BY_ID))
+    p.add_argument("--ledger", type=Path, default=ledger.LEDGER_DIR, help="ledger directory")
+    with_data(p)
+    p.set_defaults(run=cmd_scenario_build)
 
     args = parser.parse_args(argv)
     return args.run(args)
