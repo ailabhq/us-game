@@ -117,16 +117,17 @@ def owners(held: Mapping[str, dict]) -> dict[str, str]:
     return found
 
 
-def _refuse_misplaced(data: Path, name: str) -> None:
-    """voids.json and errata.json are read from the data folder itself. One under turns/ is read
-    by nothing, so it is refused rather than left to look as if it applied."""
-    if misplaced := sorted((data / "turns").glob(f"*/{name}")):
+def refuse_misplaced(data: Path, name: str) -> None:
+    """An operator file (voids.json, errata.json, sanctions.json) is read from the data folder itself.
+    One under turns/ or turns/<turn>/ is read by nothing, so it is refused rather than left to look as if it applied."""
+    turns = data / "turns"
+    if misplaced := [*sorted(turns.glob(name)), *sorted(turns.glob(f"*/{name}"))]:
         raise Refused(f"{misplaced[0]} is not read; {name} sits directly under the data folder, as {data / name}")
 
 
 def read_voids(data: Path) -> dict[str, str]:
     path = data / "voids.json"
-    _refuse_misplaced(data, path.name)
+    refuse_misplaced(data, path.name)
     if not path.exists():
         return {}
     found: dict[str, str] = {}
@@ -140,7 +141,7 @@ def read_voids(data: Path) -> dict[str, str]:
 
 def read_errata(data: Path) -> dict[str, dict]:
     path = data / "errata.json"
-    _refuse_misplaced(data, path.name)
+    refuse_misplaced(data, path.name)
     if not path.exists():
         return {}
     found: dict[str, dict] = {}
