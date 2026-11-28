@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CLAIMS_NOTE, createData, etLabel, normalizeTurn, periodLabel, shortPeriod, yearsBefore } from "./data.js";
+import { readFileSync } from "node:fs";
+import { CLAIMS_NOTE, SCENARIO_CLAIMS_NOTE, createData, etLabel, formatValue, normalizeScenario, normalizeTurn, periodLabel, shortPeriod, yearsBefore } from "./data.js";
 import { yDomain } from "./chart.js";
 
 const monthly = (extra = {}) => {
@@ -98,11 +99,81 @@ test("the Turn files are fetched with revalidation, and a missing file is not an
   const data = createData({ fetchFn });
   assert.deepEqual(await data.current(), { open: "2026-W49", previous: "2026-W48" });
   assert.equal((await data.turn("2026-W49")).questions.length, 1);
-  assert.equal(await data.hasScenarios(), false);
-  assert.equal(await data.hasScenarios(), false);
+  assert.equal(await data.scenarioIndex(), null);
+  assert.equal(await data.scenarioIndex(), null);
   assert.deepEqual(calls.map(([u]) => u), ["data/game/current.json", "data/game/turns/2026-W49/packet.json", "data/game/scenarios/index.json"], "the index is asked once");
   assert.ok(calls.every(([, cache]) => cache === "no-cache"));
   assert.ok(!calls.some(([u]) => u.includes("series.json")), "series.json is never read");
   await assert.rejects(data.turn("2026-W50"), /no packet/);
   assert.equal(await createData({ fetchFn: async () => ({ ok: true, status: 200, json: async () => { throw new Error("html"); } }) }).current(), null);
+});
+
+const ROOT = new URL("../../../data/game/scenarios/", import.meta.url);
+const packetFile = (name) => JSON.parse(readFileSync(new URL(name, ROOT), "utf8"));
+const IDS = ["warmup-2019", "lockdown-claims-2020", "payroll-crash-2020", "gas-spike-2022"];
+
+test("a CES Question reads as total nonfarm payrolls in thousands of jobs", () => {
+  const q = normalizeScenario(packetFile("payroll-crash-2020.json")).model.questions[0];
+  assert.equal(q.label, "Total nonfarm payrolls");
+  assert.equal(q.title, "Total nonfarm payrolls in Michigan");
+  assert.equal(q.series.unit, "thousands of jobs");
+});
+
+test("a Scenario's claims Question carries its own note, not the live one", () => {
+  const lockdown = normalizeScenario(packetFile("lockdown-claims-2020.json")).model.questions;
+  for (const q of lockdown) {
+    assert.deepEqual(q.notes.filter((n) => n.kind === "claims").map((n) => n.text), [SCENARIO_CLAIMS_NOTE]);
+  }
+  assert.notEqual(SCENARIO_CLAIMS_NOTE, CLAIMS_NOTE);
+  assert.doesNotMatch(SCENARIO_CLAIMS_NOTE, /day after/, "the Scenario's Print is first seen a week on, not the day after");
+  const live = normalizeTurn(packetFile("lockdown-claims-2020.json")).questions[0];
+  assert.equal(live.notes.find((n) => n.kind === "claims").text, CLAIMS_NOTE, "a live Turn keeps its note");
+});
+
+test("a Scenario's Print and note stay out of the Question the chart reads", () => {
+  for (const id of IDS) {
+    const s = normalizeScenario(packetFile(`${id}.json`));
+    assert.equal(s.id, id);
+    assert.equal(s.answers.length, s.model.questions.length);
+    for (const q of s.model.questions) {
+      assert.deepEqual(Object.keys(q).filter((k) => /print|happened|actual/i.test(k)), [], `${q.id}: no Print or note on the Question`);
+      assert.ok(q.history.every((h) => h.period < q.period), `${q.id}: history stops before the asked period`);
+      assert.ok(q.history.length >= 36, `${q.id}: 36 points of history`);
+    }
+  }
+});
+
+test("each Scenario's note names the Print figure the Question settles on", () => {
+  for (const id of IDS) {
+    const s = normalizeScenario(packetFile(`${id}.json`));
+    for (const [i, q] of s.model.questions.entries()) {
+      const raw = packetFile(`${id}.json`).questions[i];
+      assert.ok(s.answers[i].happened.includes(formatValue(raw.print.value, q.series.decimals)), `${q.id}: "${s.answers[i].happened}" names ${raw.print.value}`);
+      assert.equal(raw.id, q.id);
+    }
+  }
+});
+
+test("the loader reads the index and one packet, and refuses an id that is not a Scenario", async () => {
+  const files = { "data/game/scenarios/index.json": { scenarios: [{ id: "warmup-2019", title: "Warm-up 2019", brief: "b", questions: 4 }, { id: "../x", title: "bad" }] } };
+  for (const id of IDS) files[`data/game/scenarios/${id}.json`] = packetFile(`${id}.json`);
+  const calls = [];
+  const fetchFn = async (url, init) => {
+    calls.push(url);
+    assert.equal(init.cache, "no-cache");
+    const body = files[url];
+    return body ? { ok: true, status: 200, json: async () => body } : { ok: false, status: 404, json: async () => null };
+  };
+  const data = createData({ fetchFn });
+  assert.deepEqual((await data.scenarioIndex()).map((s) => s.id), ["warmup-2019"], "an entry whose id is not a slug is dropped");
+  assert.equal((await data.scenario("warmup-2019")).model.questions.length, 4);
+  await assert.rejects(data.scenario("../current"), /not a Scenario/);
+  await assert.rejects(data.scenario("nope-2000"), /no packet/);
+  assert.equal(calls.some((u) => u.includes("..")), false);
+  files["data/game/scenarios/warmup-2019.json"] = packetFile("gas-spike-2022.json");
+  await assert.rejects(data.scenario("warmup-2019"), /packet is for gas-spike-2022/);
+});
+
+test("etLabel can carry the year", () => {
+  assert.equal(etLabel(Date.parse("2020-03-23T04:00:00.000Z"), { year: true }), "Mon 23 Mar 2020 00:00 ET");
 });

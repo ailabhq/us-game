@@ -119,7 +119,7 @@ export function createTurnRuntime(app, pending) {
     const drafts = createDrafts({ storage, turn: model.turn, lockAt: model.lockAt, now: () => Date.now() });
     const place = createPlace(app, model.questions);
     const sheet = createSheet({
-      app, model, drafts, place, coach, api, scenarios: data.hasScenarios, now: () => Date.now(),
+      app, model, drafts, place, coach, api, scenarios: data.scenarioIndex, now: () => Date.now(),
       returnFocus: () => button?.focus(),
       onScreen() {
         paintPressed();
