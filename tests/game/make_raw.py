@@ -7,9 +7,12 @@ hold the values the committed ledger holds, and each added week is the last valu
 (or NA where the Series prints NA). The page's `fetched_at` is 2026-12-08T16:00Z, after the Lock
 at 2026-12-07T05:00Z. The schedule page is copied unchanged.
 
+    mkdir -p <out dir> && cp -R tests/fixtures/game/raw/. <out dir>/
     python3 -m tests.game.make_raw <out dir>
 
-then `python3 -m game prints poll --offline --raw <out dir> --now 2026-12-09T05:00Z`.
+The first command copies every source's saved pages, because `prints poll` also refreshes the next
+Turn, which reads every source's schedule page. This script then replaces `<out dir>/eia`. Run
+`python3 -m game prints poll --offline --raw <out dir> --now 2026-12-09T05:00Z`.
 """
 
 from __future__ import annotations

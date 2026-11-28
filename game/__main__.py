@@ -45,6 +45,11 @@
       Rebuild one Scenario's packet and the index under scenarios/, from the ledger as it stood at the
       old Lock. It checks each Release against the agency's archive and exits 1 when one differs. It
       runs only by hand, and a file that already holds the same bytes is left alone.
+  league build [--data DIR]
+      Write league.json, records/<player>.json and turns/<turn>/changes.json from every scores.json,
+      players.json and sanctions.json: Standing, rank, Titles, Governors and Golden ages. Reads
+      each Question's state from its packet and never reads scenarios/. Refuses a missing players.json
+      and a sanctions.json under turns/.
   Every turn command reads the sources' schedules to check postponements.json.
   questions, lock and players read WORKER_ORIGIN, which is https or loopback http, and questions
   sync and players export OPS_TOKEN. lock upgrade reads GAME_ALLOW_LOOPBACK_CALENDARS=1 for a stub.
@@ -67,7 +72,7 @@ from http.client import HTTPException
 from pathlib import Path
 from types import ModuleType
 
-from . import ledger, proofs, raw, scenarios, settlement, turns, worker_client
+from . import league, ledger, proofs, raw, scenarios, settlement, turns, worker_client
 from .baselines import WINDOW, Baselines, Ineligible, baselines, printed
 from .clock import ET, lock_at, turn_id
 from .ledger import Conflict, Ledger
@@ -543,6 +548,20 @@ def cmd_scenario_build(args) -> int:
     return 0
 
 
+def cmd_league_build(args) -> int:
+    try:
+        written = league.run(args.data)
+    except (settlement.Refused, OSError, ValueError) as exc:
+        sys.exit(f"league build: {exc}")
+    if written is None:
+        print("no Turn has a scores.json")
+        return 0
+    print(f"{written.players} Players, {written.turns} Turns, {written.governors} Governors; league.json "
+          f"{'written' if written.table else 'unchanged'}; {written.records} records and {written.changes} "
+          "changes files written")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python3 -m game", description="The prediction game's pipeline.")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -656,6 +675,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--ledger", type=Path, default=ledger.LEDGER_DIR, help="ledger directory")
     with_data(p)
     p.set_defaults(run=cmd_scenario_build)
+
+    p = sub.add_parser("league", help="Standing, Titles, Governors and Golden ages")
+    league_sub = p.add_subparsers(dest="league_command", required=True)
+    p = league_sub.add_parser("build", help="write league.json, records and changes from every scores.json")
+    with_data(p)
+    p.set_defaults(run=cmd_league_build)
 
     args = parser.parse_args(argv)
     return args.run(args)
