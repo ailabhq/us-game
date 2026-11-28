@@ -736,6 +736,22 @@ The rules `settle` applies:
 
 `tests/game/stub_calendar.py` serves two stub OpenTimestamps calendars for a lane. From the repo root, run `python3 -m tests.game.stub_calendar --port 9511 --confirm-file <path>` and set `OTS_CALENDARS=http://127.0.0.1:9511/a,http://127.0.0.1:9511/b` in `worker/.dev.vars`. A stamp then stores a pending `.ots`. `lock upgrade` contacts only https calendars, and the stub is plain http on loopback, so export `GAME_ALLOW_LOOPBACK_CALENDARS=1` for `lock upgrade`. It then finds a Bitcoin attestation once the confirm file exists. Without the variable, `lock upgrade` prints `failed` for each stub calendar and exits 1.
 
+### Scenarios
+
+A Scenario is a past week rebuilt as it stood at its Lock and frozen as a packet under `web/data/game/scenarios/` (#17). `index.json` lists the four packets with `id`, `title`, `brief` and `questions`. `warmup-2019.json`, `lockdown-claims-2020.json`, `payroll-crash-2020.json` and `gas-spike-2022.json` each hold the Turn packet fields `turn`, `lock_at`, `as_of` and `questions`, so the sheet reads a Question as it reads a real one. A Question adds `print`, the first Print that settles it with its `first_seen_at` and the archive page that holds it, and `happened`, its one-line note. The history stops at the old Lock, and `print` is never in it.
+
+```sh
+python3 -m game scenario build warmup-2019
+```
+
+The command rewrites `scenarios/<id>.json` and `scenarios/index.json` under `--data` (default `web/data/game`), reading the ledgers under `--ledger`, and prints the packet's path, Question count, Turn and Lock. A rebuild from the committed ledger changes no byte, and `git diff` stays empty. It makes no request and needs no `--now`. It runs only by hand: no workflow, Worker or `prints poll` step calls it, and a packet changes only by a deliberate commit.
+
+- A Question's Release is the instant the ledger first saw its Print. Its Turn is the ET week holding that instant, and its Lock is that Turn's Monday 00:00 ET. Naive, Spread and `scale` come from the ledger as of that Lock, by the rules of `turn baselines`. All Questions of one Scenario must lock together, or the build exits 1.
+- The build checks each Release against the agency's archive and exits 1 when they differ. A BLS Release must match the date in the archived news release the Print cites, `.../news.release/archives/laus_05172019.htm` for 17 May 2019 at 10:00 ET. An EIA Release must match `eia.release_for`, which reads EIA's archived schedule pages and the federal holiday rule. A claims Release must match `dol_claims.first_seen`, the release that posted the week's page 8, and the Print must cite that week's `page8/<year>/<mmddyy>.html`.
+- Claims before 10 October 2020 are first seen at the release after their own, because that release posts page 8. Kansas for the week ending 21 March 2020 is first seen Thursday 2 April 2020, so the Lockdown Scenario's Turn is 2020-W14 and it locks Monday 30 March 2020 at 00:00 ET. Its history ends with the week ending 14 March, and its Print is 23,563 from `page8/2020/032120.html`.
+- `happened` is a template in `game/scenarios.py`. It may name `{print}`, `{naive}`, `{last}`, `{low}` and `{high}`, which the build fills from the packet, so a figure in a note never differs from the Question's.
+- The Scenario index makes the Turn sheet's strip show its Warm-up link `[data-pr=warmup]`, which points at `#scenario=warmup-2019`. Until the Scenario list ships, that hash opens nothing.
+
 ### Run a command in tmux
 
 Run each command in its own tmux window, then save the pane:
@@ -777,7 +793,7 @@ The Turn sheet and the Turn chip read `data/game/current.json` and the open Turn
 
 	While more than a day remains the chip repaints on the hour, 5 ms past it, so a shorter `run_for` fires nothing and the page keeps the open Turn. `page.clock.fast_forward(3_600_005)` does the same without running the timers in between. Both leave the page on `Turn 2026-W49 · locked` and the locked sheet.
 
-	The Worker keeps its own clock, `X-Dev-Now`, for saves. Without a Worker, `/api/session` answers 404 and the sheet reads as signed out. That adds one console line, "Failed to load resource", per load, and so does the Scenario index until P23 adds it.
+	The Worker keeps its own clock, `X-Dev-Now`, for saves. Without a Worker, `/api/session` answers 404 and the sheet reads as signed out. That adds one console line, "Failed to load resource", per load.
 
 The sheet docks on landing when the hash names no `city`, `state`, `view` or `advisor` key. A hash with `turn=<n>` opens it on Question n, `turn=review` on Review and `turn=rules` on Rules. The sheet writes the same key as you move.
 
