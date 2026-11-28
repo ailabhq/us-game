@@ -443,3 +443,12 @@ test("a closed sheet leaves no click listener on the page", () => {
   m.sheet.open({ kind: "q", i: 0 });
   assert.equal(m.doc.handlers.get("click").length, 1, "opening twice does not stack it");
 });
+
+test("My Agents says exactly what a token can do, which is more than save", async () => {
+  const m = mount({ api: recordingApi({ agents: { ok: true, agents: [BOT] } }) });
+  await openAgents(m);
+  const text = m.text('[data-pr="agents"]');
+  assert.match(text, /Its token can save, read and withdraw that Agent's own Forecasts and check its session\./);
+  assert.match(text, /It can't manage your account or your other Agents\./);
+  assert.equal(text.includes("nothing else"), false);
+});

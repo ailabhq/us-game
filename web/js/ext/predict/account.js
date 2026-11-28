@@ -207,6 +207,9 @@ export function agentRowHtml(agent, { open, forecastsHtml, confirm, busy }) {
     </li>`;
 }
 
+/** What a token can do, from the Worker: act as that one Agent on its session and its own Forecasts, and nothing of the owner's. */
+export const TOKEN_LINE = "Its token can save, read and withdraw that Agent's own Forecasts and check its session. It can't manage your account or your other Agents.";
+
 export function agentsHtml(s, { questions, turn, href }) {
   const active = s.agents?.filter((a) => a.retiredAt === null) ?? [];
   const retired = s.agents?.filter((a) => a.retiredAt !== null) ?? [];
@@ -225,7 +228,7 @@ export function agentsHtml(s, { questions, turn, href }) {
   return `<section class="pr-account" data-pr="agents">
       <button type="button" class="pr-btn" data-pr="account-back">← Back</button>
       <h2 class="pr-q" tabindex="-1">My Agents</h2>
-      <p class="pr-sub">An Agent is a program that plays as its own Player in Turn ${esc(turn)}. Its token lets it save Forecasts and nothing else. <a href="${esc(AGENT_LINK.href)}" target="_blank" rel="noopener">${esc(AGENT_LINK.text)}</a></p>
+      <p class="pr-sub">An Agent is a program that plays as its own Player in Turn ${esc(turn)}. ${esc(TOKEN_LINE)} <a href="${esc(AGENT_LINK.href)}" target="_blank" rel="noopener">${esc(AGENT_LINK.text)}</a></p>
       ${s.token ? tokenPanelHtml(s.token) : ""}
       <p class="pr-err" role="alert" data-pr="agents-error"${s.error ? "" : " hidden"}>${s.error ? errorHtml(s.error, "agent", href) : ""}</p>
       <form class="pr-form" data-pr="agent-form" novalidate>
