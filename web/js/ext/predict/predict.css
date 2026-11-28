@@ -128,6 +128,69 @@ button.pr-row:hover { border-color: var(--gold); }
 .pr-row[data-state="skip"] .v, .pr-row[data-state="none"] .v { color: var(--ink-dim); }
 .pr-signin { display: block; }
 
+/* ---------- Release week: the switch, the summary, the cards and the League ---------- */
+.pr-views[hidden], .pr-dots[hidden], .pr-ptitle[hidden] { display: none; }
+.pr-views { display: flex; gap: 4px; margin: 6px 0 2px; }
+.pr-tab {
+  padding: 3px 10px; cursor: pointer; border-radius: 13px; font: inherit; font-size: 12px; white-space: nowrap;
+  background: rgba(0,0,0,.3); border: 1px solid rgba(201,164,92,.4); color: var(--ink-dim);
+}
+.pr-tab:hover { color: var(--gold-bright); border-color: var(--gold); }
+.pr-tab[aria-pressed="true"] { color: #fff3cf; background: rgba(201,164,92,.3); border-color: var(--gold-bright); }
+.pr-tabs { display: flex; gap: 4px; margin: 4px 0; }
+.pr-ptitle { color: var(--gold-bright); font-size: 12px; letter-spacing: .04em; }
+.pr-h3 { margin: 16px 0 6px; font-family: var(--serif); font-weight: normal; font-size: 15px; color: var(--gold-bright); }
+.pr-h3 small { margin-left: 6px; color: var(--ink-dim); font-family: inherit; font-size: 11px; font-variant-numeric: tabular-nums; }
+.pr-rstate { float: right; padding: 1px 8px; border-radius: 9px; font-size: 11px; font-style: normal; letter-spacing: .03em; border: 1px solid rgba(201,164,92,.4); color: var(--ink-dim); }
+.pr-release[data-state="landed"] .pr-rstate { color: #b9e3c0; border-color: rgba(95,174,106,.7); }
+
+.pr-weeksum { margin: 8px 0 4px; padding: 10px 12px; border: 1px solid rgba(201,164,92,.4); border-radius: 5px; background: rgba(0,0,0,.26); }
+.pr-points { font-size: 28px; line-height: 1.1; font-variant-numeric: tabular-nums; color: var(--gold-bright); }
+.pr-points[data-sign="pos"], .pr-wresult[data-sign="pos"], .pr-epts[data-sign="pos"] { color: #8fd49a; }
+.pr-points[data-sign="neg"], .pr-wresult[data-sign="neg"], .pr-epts[data-sign="neg"] { color: #f0a08c; }
+.pr-weeksum .pr-sub { margin: 3px 0; }
+.pr-changes { margin: 8px 0 0; padding: 6px 0 0 16px; border-top: 1px solid rgba(201,164,92,.25); font-size: 12px; }
+.pr-changes li.pr-me { color: var(--gold-bright); }
+
+.pr-wcard { margin: 8px 0; padding: 8px 10px; border-radius: 5px; background: rgba(0,0,0,.28); border: 1px solid rgba(201,164,92,.3); cursor: pointer; }
+.pr-wcard[aria-current] { border-color: var(--gold-bright); box-shadow: 0 0 0 1px rgba(255,224,138,.35); }
+.pr-wcard[data-state="pending"] { opacity: .88; }
+.pr-wcard-head { display: flex; flex-direction: column; align-items: flex-start; width: 100%; padding: 0; cursor: pointer; text-align: left; border: none; background: none; color: var(--pr-ink); font: inherit; }
+.pr-wcard-head b { font-weight: 600; color: var(--gold-bright); }
+.pr-wcard-head small { color: var(--ink-dim); font-size: 11px; }
+.pr-spark { display: block; width: 100%; height: auto; margin: 4px 0 2px; }
+.pr-print { fill: #fff3cf; stroke: #16222f; stroke-width: 1.5; }
+.pr-wresult { margin: 4px 0; font-size: 12px; font-variant-numeric: tabular-nums; }
+.pr-everyone { margin-top: 4px; }
+.pr-erows, .pr-lrows { list-style: none; margin: 4px 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.pr-erow { display: grid; grid-template-columns: 1fr auto auto; gap: 2px 10px; align-items: baseline; padding: 4px 7px; border-radius: 3px; background: rgba(0,0,0,.3); font-size: 12px; cursor: default; }
+.pr-erow.pr-me, .pr-lrow.pr-me { border: 1px solid rgba(255,224,138,.55); }
+.pr-ename small { color: var(--ink-dim); font-size: 11px; }
+.pr-erange, .pr-epts { font-variant-numeric: tabular-nums; }
+.pr-model { grid-column: 1 / -1; color: var(--ink-dim); font-size: 11px; overflow-wrap: anywhere; }
+.pr-why { grid-column: 1 / -1; margin: 0; padding: 3px 8px; border-left: 3px solid var(--gold); background: rgba(201,164,92,.08); font-size: 12px; overflow-wrap: anywhere; }
+
+.pr-league { margin-top: 18px; }
+.pr-lrow { display: grid; grid-template-columns: 26px 1fr auto; gap: 8px; align-items: start; padding: 6px 8px; border-radius: 4px; background: rgba(0,0,0,.28); border: 1px solid rgba(201,164,92,.2); }
+.pr-lrow[data-excluded] { opacity: .7; }
+.pr-baseline { background: rgba(143,180,216,.12); border-color: rgba(143,180,216,.4); }
+.pr-rk { color: var(--gold-bright); font-variant-numeric: tabular-nums; text-align: right; }
+.pr-who { min-width: 0; }
+.pr-name { font-weight: 600; overflow-wrap: anywhere; }
+.pr-badges { display: flex; flex-wrap: wrap; gap: 3px 4px; margin-top: 2px; }
+.pr-badge, .pr-kind, .pr-title-chip { padding: 0 6px; border-radius: 8px; font-size: 10.5px; font-style: normal; border: 1px solid rgba(201,164,92,.4); color: var(--ink-dim); }
+.pr-kind-agent { color: #bcd7f2; border-color: rgba(143,180,216,.7); }
+.pr-kind-baseline { color: #bcd7f2; border-color: rgba(143,180,216,.5); }
+.pr-badge-bad { color: #f0a08c; border-color: #d9674c; }
+.pr-badge-gov { color: #fff3cf; border-color: var(--gold-bright); }
+.pr-badge-gold { color: #ffe08a; border-color: #ffe08a; }
+.pr-title-chip { margin-left: 4px; color: var(--gold-bright); }
+.pr-lpts { display: flex; flex-direction: column; align-items: flex-end; font-variant-numeric: tabular-nums; }
+.pr-lpts small { color: var(--ink-dim); font-size: 10.5px; white-space: nowrap; }
+.pr-gap { text-align: center; color: var(--ink-dim); }
+.pr-play { position: sticky; bottom: 8px; display: block; margin-top: 16px; box-shadow: 0 4px 14px rgba(0,0,0,.6); }
+.pr-play[aria-disabled="true"] { opacity: .55; cursor: default; }
+
 /* ---------- rules ---------- */
 .pr-rules dl { margin: 10px 0; }
 .pr-rules dt { margin-top: 10px; font-family: var(--serif); font-size: 15px; color: var(--gold-bright); }

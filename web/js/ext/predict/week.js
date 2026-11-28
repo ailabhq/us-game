@@ -180,7 +180,7 @@ export function buildWeek({ files, meId = null, now, stateName = (s) => s }) {
   }
 
   return {
-    turn: model.turn, lockAt: model.lockAt, questions, releases, summary, me,
+    turn: model.turn, lockAt: model.lockAt, meId, questions, releases, summary, me,
     league: files.league ?? { players: [], baselines: [], governors: {}, through: null },
     changes: changeLines(files.changes, byId, meId, stateName),
     byId,

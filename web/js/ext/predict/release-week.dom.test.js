@@ -1,0 +1,242 @@
+import { afterEach, test } from "node:test";
+import assert from "node:assert/strict";
+import { createCoach } from "./coach.js";
+import { createSheet, screenFromHash, screenToHash } from "./sheet.js";
+import {
+  AFTER_PRINT, BEFORE_PRINT, createDocument, draftBook, LOCK, NOW, recordingApi, recordingStorage, turnOf, WEEK_PLAYER as P, weekFiles,
+} from "./testkit.js";
+import { buildWeek } from "./week.js";
+
+const GLOBALS = ["document", "location", "localStorage", "sessionStorage", "history"];
+const real = new Map(GLOBALS.map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
+afterEach(() => {
+  for (const [k, descriptor] of real) {
+    if (descriptor) Object.defineProperty(globalThis, k, descriptor);
+    else delete globalThis[k];
+  }
+});
+const set = (k, v) => Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
+
+const X = "<img src=x onerror=window.__xss=1>";
+const session = (id, name = "Ada") => ({ player: { id, kind: "human", name }, signedIn: true, hasSavedForecast: true });
+
+/** The real sheet over a fake document, with Release week of 2026-W50 set on it. */
+function mount({ meId = null, now = AFTER_PRINT, files = weekFiles(), clock = NOW } = {}) {
+  const doc = createDocument();
+  set("document", doc);
+  set("location", { pathname: "/", search: "", hash: "" });
+  set("history", { state: null, pushState() {}, replaceState() {} });
+  set("localStorage", recordingStorage());
+  set("sessionStorage", recordingStorage());
+  const dock = doc.createElement("div");
+  doc.body.appendChild(dock);
+  const app = { mode: null, setMode() {}, ui: { dock: () => dock, undock: () => dock.replaceChildren() } };
+  const framed = [];
+  const shown = [];
+  const place = { frame: (q) => framed.push(q.id), show: () => shown.push("turn"), hide() {} };
+  const weekPlace = { frame: (q) => framed.push(q.id), show: () => shown.push("week"), hide() {} };
+  const t = { now: clock };
+  const sheet = createSheet({
+    app, model: turnOf(), drafts: draftBook(), place, coach: createCoach({ storage: recordingStorage() }), api: recordingApi(),
+    scenarios: async () => false, now: () => t.now,
+  });
+  const build = (id = meId, at = now) => buildWeek({ files, meId: id, now: at, stateName: (s) => ({ OH: "Ohio" })[s] ?? s });
+  if (meId) sheet.setSession(session(meId), []);
+  sheet.setWeek(build(), { weekPlace });
+  const $ = (selector) => dock.querySelector(selector);
+  const all = (selector) => dock.querySelectorAll(selector);
+  return { doc, dock, sheet, place, weekPlace, framed, shown, t, build, $, all, text: (s) => $(s)?.textContent ?? null };
+}
+
+test("the header offers the open Turn and Last Turn · Release week, and the second opens the week", () => {
+  const m = mount({ meId: P.ada });
+  m.sheet.open({ kind: "q", i: 0 });
+  assert.equal(m.$('[data-pr="views"]').hidden, false);
+  assert.equal(m.text('[data-pr="view-week"]'), "Last Turn \u00b7 Release week");
+  assert.equal(m.$('[data-pr="view-turn"]').getAttribute("aria-pressed"), "true");
+  assert.equal(m.$('[data-pr="week"]'), null, "the landing view is the open Turn");
+  m.$('[data-pr="view-week"]').click();
+  assert.ok(m.$('[data-pr="week"]'));
+  assert.equal(m.$('[data-pr="view-week"]').getAttribute("aria-pressed"), "true");
+  assert.equal(m.$(".pr-dots").hidden, true, "the open Turn's progress dots are not about this week");
+  assert.match(m.text('[data-pr="lock"]'), /^Turn 2026-W50 locked /);
+  m.$('[data-pr="view-turn"]').click();
+  assert.equal(m.$('[data-pr="week"]'), null);
+  assert.ok(m.$('[data-pr="question"]'));
+});
+
+test("a Turn with no Release week shows no switch and falls back to Question 1 for a week link", () => {
+  const m = mount();
+  m.sheet.setWeek(null);
+  m.sheet.open({ kind: "week" });
+  assert.equal(m.$('[data-pr="views"]').hidden, true);
+  assert.equal(m.sheet.screen.kind, "q");
+});
+
+test("Release week shows the summary, one landed section, one pending section and the League", () => {
+  const m = mount({ meId: P.ada });
+  m.sheet.open({ kind: "week" });
+  assert.equal(m.text('[data-pr="week-points"]'), "+26 pts", "25.5 rounds away from zero");
+  assert.equal(m.$('[data-pr="week-points"]').dataset.sign, "pos");
+  assert.match(m.text('[data-pr="week-counts"]'), /2 of 3 settled/);
+  assert.match(m.text('[data-pr="week-counts"]'), /ranges caught 1 of 2 \(aim 80%\)/);
+  assert.match(m.text('[data-pr="golden-line"]'), /Golden age \u00b7 3 Turns in a row/);
+  assert.deepEqual(m.all('[data-pr="release"]').map((r) => r.dataset.state), ["landed", "pending"]);
+  assert.match(m.text('[data-pr="release-state"]'), /^landed$/);
+  assert.deepEqual(m.all('[data-pr="card"]').map((c) => c.dataset.state), ["landed", "landed", "pending"]);
+  assert.ok(m.$('[data-pr="league"]'));
+  assert.deepEqual(m.all('[data-pr="baseline"]').map((r) => r.dataset.id), ["naive", "spread"]);
+  assert.match(m.text('[data-pr="changes"]'), /You: Settler \u2192 Warlord/);
+});
+
+test("the Player's Title shows in the sheet header", () => {
+  const m = mount({ meId: P.ada });
+  m.sheet.open({ kind: "q", i: 0 });
+  assert.equal(m.text('[data-pr="player-title"]'), "Title \u00b7 Warlord");
+  assert.equal(m.$('[data-pr="player-title"]').hidden, false);
+  const out = mount();
+  out.sheet.open({ kind: "q", i: 0 });
+  assert.equal(out.$('[data-pr="player-title"]').hidden, true, "a visitor who is not a Player has no Title");
+});
+
+test("a card's line leads with the viewer's Points and a caught Print can lose", () => {
+  const m = mount({ meId: P.ada });
+  m.sheet.open({ kind: "week" });
+  const boston = m.all('[data-pr="card"]')[0];
+  const line = boston.querySelector('[data-pr="week-result"]');
+  assert.match(line.textContent, /^\u221215 pts \u00b7 Print \$3\.000; your range 2\.900\u20133\.100 caught it; Score \$0\.013 vs Naive \$0\.200$/);
+  assert.equal(line.dataset.sign, "neg");
+  const oh = m.all('[data-pr="card"]')[1].querySelector('[data-pr="week-result"]');
+  assert.match(oh.textContent, /^\+40 pts \u00b7 Print \$3\.900; your range 3\.500\u20133\.700 missed it \(Print above your high\)/);
+  assert.ok(boston.querySelector('[data-pr="spark-print"]'), "a landed card draws its Print");
+  assert.ok(boston.querySelector('[data-pr="spark-range"]'), "and the viewer's range");
+});
+
+test("a spectator reads no 'your range' row and no personal summary", () => {
+  for (const meId of [null, P.cy]) {
+    const m = mount({ meId });
+    m.sheet.open({ kind: "week" });
+    assert.equal(m.$('[data-pr="week-points"]'), null);
+    assert.ok(m.$('[data-pr="week-spectator"]'));
+    assert.equal(m.dock.textContent.includes("your range"), false);
+    assert.equal(m.dock.textContent.includes("your Forecast"), false);
+    assert.equal(m.all('[data-pr="spark-range"]').length, 0);
+    assert.match(m.all('[data-pr="week-result"]')[0].textContent, /^Print \$3\.000 \u00b7 Naive \$3\.100 \(Score \$0\.200\) \u00b7 Spread 3\.000\u20133\.250 caught it, \+50 pts$/);
+  }
+});
+
+test("before a Release the card has no Print in its text, its line or its sparkline", () => {
+  const m = mount({ meId: P.ada, now: BEFORE_PRINT });
+  m.sheet.setWeek(m.build(P.ada, BEFORE_PRINT));
+  m.sheet.open({ kind: "week" });
+  assert.deepEqual(m.all('[data-pr="release"]').map((r) => r.dataset.state), ["pending", "pending"]);
+  assert.equal(m.all('[data-pr="spark-print"]').length, 0);
+  assert.equal(m.dock.textContent.includes("3.900"), false, "Ohio's Print is in the files and nowhere on the page");
+  assert.match(m.all('[data-pr="week-result"]')[0].textContent, /^Pending \u00b7 the Print is due Tue 8 Dec 10:00 ET$/);
+  assert.equal(m.text('[data-pr="week-points"]'), "0 pts");
+});
+
+test("a click on a card flies the map to its place and marks the card", () => {
+  const m = mount({ meId: P.ada });
+  m.sheet.open({ kind: "week" });
+  m.all('[data-pr="card"]')[0].querySelector('[data-pr="card-fly"]').click();
+  assert.deepEqual(m.framed, ["EIA-BOSTON/2026-12-07"]);
+  assert.equal(m.all('[data-pr="card"]')[0].getAttribute("aria-current"), "true");
+  m.all('[data-pr="card"]')[1].querySelector('[data-pr="week-result"]').click();
+  assert.deepEqual(m.framed, ["EIA-BOSTON/2026-12-07", "EIA-OH/2026-12-07"], "the whole card is the target");
+  assert.equal(m.all('[data-pr="card"]')[0].getAttribute("aria-current"), null);
+});
+
+test("Everyone's Forecasts open on demand with each rationale, and stay open when a Print lands", () => {
+  const m = mount({ meId: P.ada, now: BEFORE_PRINT });
+  m.sheet.setWeek(m.build(P.ada, BEFORE_PRINT));
+  m.sheet.open({ kind: "week" });
+  const toggle = () => m.all('[data-pr="card"]')[0].querySelector('[data-pr="everyone-toggle"]');
+  assert.equal(toggle().getAttribute("aria-expanded"), "false");
+  assert.equal(m.all('[data-pr="everyone-row"]').length, 0, "nothing is drawn until it opens");
+  toggle().click();
+  assert.equal(toggle().getAttribute("aria-expanded"), "true");
+  assert.match(m.text('[data-pr="rationale"]'), /Gas moves slowly\./);
+  assert.equal(m.all('[data-pr="everyone-row"]').length, 4, "Naive, Spread, Bot and Ada");
+  m.sheet.setWeek(m.build(P.ada, AFTER_PRINT));
+  assert.equal(toggle().getAttribute("aria-expanded"), "true", "a newer model keeps the card open");
+  assert.match(m.all('[data-pr="everyone-row"]')[2].textContent, /Bot[\s\S]*Agent of Ada[\s\S]*\+60 pts/);
+  toggle().click();
+  assert.equal(m.all('[data-pr="everyone-row"]').length, 0);
+});
+
+test("a name, an owner, a model and a rationale from the dump never become markup", () => {
+  const files = weekFiles();
+  files.dump.forecasts[2] = { ...files.dump.forecasts[2], rationale: X, model: X };
+  files.league.players[0] = { ...files.league.players[0], name: X, owner: X };
+  const m = mount({ meId: P.ada, files });
+  m.sheet.open({ kind: "week" });
+  m.all('[data-pr="card"]')[0].querySelector('[data-pr="everyone-toggle"]').click();
+  assert.equal(m.dock.querySelector("img"), null);
+  assert.ok(m.dock.textContent.includes(X), "the text is there, as text");
+});
+
+test("the League filters keep Humans and Agents apart and show an Agent's owner", () => {
+  const m = mount({ meId: P.ada });
+  m.sheet.open({ kind: "week" });
+  const kinds = () => m.all('[data-pr="league-row"]').map((r) => r.dataset.kind);
+  assert.deepEqual(kinds(), ["agent", "human", "human"]);
+  m.$('[data-filter="human"]').click();
+  assert.deepEqual(kinds(), ["human", "human"]);
+  m.$('[data-filter="agent"]').click();
+  assert.deepEqual(kinds(), ["agent"]);
+  assert.equal(m.text('[data-pr="owner"]'), "owner Ada");
+  assert.equal(m.all('[data-pr="baseline"]').length, 0);
+  m.$('[data-filter="all"]').click();
+  assert.equal(m.all('[data-pr="baseline"]').length, 2);
+});
+
+test("a map click on a place of Release week lands on that Question's card", () => {
+  const m = mount({ meId: P.ada });
+  m.sheet.open({ kind: "week" });
+  m.sheet.revealCard("EIA-OH/2026-12-07");
+  assert.equal(m.all('[data-pr="card"]')[1].getAttribute("aria-current"), "true");
+});
+
+test("the Play button names the next Turn and takes the visitor to Question 1", () => {
+  const m = mount({ meId: P.ada });
+  m.sheet.open({ kind: "week" });
+  assert.equal(m.text('[data-pr="play-next"]'), "Play Turn 2026-W51 \u00b7 locks Mon 00:00 ET");
+  m.$('[data-pr="play-next"]').click();
+  assert.equal(m.sheet.screen.kind, "q");
+  assert.ok(m.$('[data-pr="question"]'));
+});
+
+test("a Turn that has locked and has no next Turn yet shows its Release week, with Play waiting", () => {
+  const m = mount({ meId: P.ada, clock: LOCK + 1 });
+  m.sheet.open({ kind: "q", i: 0 });
+  assert.equal(m.sheet.screen.kind, "week", "a locked Turn lands on its Release week");
+  assert.equal(m.$('[data-pr="views"]').hidden, true, "there is no open Turn to switch to");
+  assert.equal(m.$('[data-pr="play-next"]').getAttribute("aria-disabled"), "true");
+  m.$('[data-pr="play-next"]').click();
+  assert.equal(m.sheet.screen.kind, "week", "Play does nothing until the next Turn opens");
+});
+
+test("a Turn that has locked and has no Release week yet keeps the locked screen, and the week replaces it when it arrives", () => {
+  const m = mount({ meId: P.ada, clock: LOCK + 1 });
+  m.sheet.setWeek(null);
+  m.sheet.open({ kind: "q", i: 0 });
+  assert.ok(m.$('[data-pr="locked"]'));
+  m.sheet.setWeek(m.build(), { weekPlace: m.weekPlace });
+  assert.equal(m.sheet.screen.kind, "week");
+});
+
+test("the map shows the places of the screen: the open Turn's, then the week's", () => {
+  const m = mount({ meId: P.ada });
+  m.sheet.open({ kind: "q", i: 0 });
+  assert.equal(m.shown.at(-1), "turn");
+  m.sheet.go({ kind: "week" });
+  assert.equal(m.shown.at(-1), "week");
+  m.sheet.go({ kind: "q", i: 1 });
+  assert.equal(m.shown.at(-1), "turn");
+});
+
+test("the hash names Release week", () => {
+  assert.equal(screenToHash({ kind: "week" }), "week");
+  assert.deepEqual(screenFromHash("week", 10), { kind: "week" });
+});
