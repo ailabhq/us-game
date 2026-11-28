@@ -456,6 +456,8 @@ A source module exports four names, and the commands call them like this:
 
 `now` is the `--now` instant in UTC. `get(url)` returns a `game.raw.Raw` with `url`, `body` bytes and `fetched_at`, and `raw.evidence` is the Print's evidence. The command records the returned Prints into the ledger, so a source never writes a file. It also rewrites a ledger's header when the module's `Series` changed.
 
+A source module sets `NON_NEGATIVE = False` to opt its Series out of the floor at 0, and without it `baselines` and the `turn` commands floor Naive, both Spread bounds and each past Naive that Spread and `scale` read at 0.
+
 A saved page's file name is its URL without the scheme, with each run of characters other than letters, digits, `.`, `_` and `-` replaced by `_`, as `game.raw.file_name(url)` computes. Next to it, `<name>.meta.json` holds the URL and the fetch time. `game.raw.save(dir, raw)` writes both, which is how a test or a fixture adds a page.
 
 ### EIA gasoline

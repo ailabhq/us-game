@@ -65,11 +65,11 @@ A fixed, rule-based forecaster listed alongside Players so their skill has a ref
 _Avoid_: Bot, house, benchmark
 
 **Naive**:
-The Baseline that forecasts the latest published value of the Series. When the Series is not seasonally adjusted, it adds the change over the same stretch of periods one year earlier (52 weeks for a weekly Series); if either end of that stretch was never printed, it uses the most recent earlier year, up to three years back, in which both were. Its low, median and high are equal.
+The Baseline that forecasts the latest published value of the Series. When the Series is not seasonally adjusted, it adds the change over the same stretch of periods one year earlier (52 weeks for a weekly Series); if either end of that stretch was never printed, it uses the most recent earlier year, up to three years back, in which both were. Its low, median and high are equal. It is never below 0 for a Series that can't go negative, which is every Series today.
 _Avoid_: Persistence, random walk, same-as-last
 
 **Spread**:
-The Baseline that takes Naive's value as its median and an 80% range from Naive's misses on that Series' last 36 printed periods.
+The Baseline that takes Naive's value as its median and an 80% range from Naive's misses on that Series' last 36 printed periods. For a Series that can't go negative, those misses are taken against Naive's floored values and neither bound goes below 0.
 _Avoid_: Climatology, naive range
 
 **League**:
