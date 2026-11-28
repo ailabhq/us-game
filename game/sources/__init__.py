@@ -3,6 +3,9 @@
 To add a source, drop a module in this package that exports SERIES, schedule(), fetch_latest()
 and backfill(). The module name is the source name, and every Series in SERIES names it as its
 source. Modules whose names start with "_" are shared helpers and are not sources.
+
+A module may set NON_NEGATIVE = False when its Series can go negative. Without it, the source's
+Series count or price something that cannot be negative, and Naive and Spread never go below 0.
 """
 
 from __future__ import annotations
@@ -43,3 +46,8 @@ def _series(sources: dict[str, ModuleType]) -> dict[str, Series]:
 
 SOURCES = _discover()
 SERIES = _series(SOURCES)
+
+
+def non_negative(source: str) -> bool:
+    """Whether a source's Series can't go negative. An unregistered source gets the default, True."""
+    return getattr(SOURCES.get(source), "NON_NEGATIVE", True)

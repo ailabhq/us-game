@@ -4,7 +4,10 @@ import re
 import unittest
 from dataclasses import replace
 from datetime import UTC, date, datetime
+from types import SimpleNamespace
+from unittest import mock
 
+from game import sources
 from game.baselines import Ineligible, baselines, eligible, naive, printed, scale, spread
 from game.model import Adjustment, Cadence, Month, Place, Print, Series, Week
 
@@ -160,6 +163,56 @@ class SpreadAndScaleTest(unittest.TestCase):
         self.assertAlmostEqual(b.scale, 3.7 / 36)
         self.assertEqual(b.spread.low, 13.7)
         self.assertAlmostEqual(b.spread.high, 13.8)
+
+
+class FloorTest(unittest.TestCase):
+    """Series that count or price something never have a negative Naive or Spread bound, unless their source opts out."""
+
+    PERMITS = replace(series(Adjustment.NSA, decimals=0), source="census_permits", unit="housing units permitted")
+
+    def san_francisco(self):
+        """Every month prints 100 except Oct 2023, Oct 2025 (204), Nov 2023, Nov 2025 (97) and Oct 2024, Oct 2026 (0).
+        Nov 2024's Naive in the backtest is 0 + 97 - 204 = -107, and so is the target Nov 2026's."""
+        values = {p: 100 for p in months(Month(2022, 1), 58)}
+        values.update({Month(2023, 10): 204, Month(2023, 11): 97, Month(2024, 10): 0,
+                       Month(2025, 10): 204, Month(2025, 11): 97, Month(2026, 10): 0})
+        return values
+
+    def test_every_source_the_game_ships_counts_something_that_cannot_be_negative(self):
+        for name in ("bls_ces", "bls_laus", "census_permits", "dol_claims", "eia"):
+            with self.subTest(name):
+                self.assertIn(name, sources.SOURCES)
+                self.assertTrue(sources.non_negative(name))
+
+    def test_san_francisco_county_naive_is_floored_at_0(self):
+        values = {Month(2025, 10): 204, Month(2025, 11): 97, Month(2026, 10): 0}
+        n = naive(self.PERMITS, values, Month(2026, 11))
+        self.assertEqual((n.value, n.period, n.stretch), (0, Month(2026, 10), (Month(2025, 10), Month(2025, 11))))
+
+    def test_a_series_that_opts_out_keeps_its_negative_naive(self):
+        values = {Month(2025, 10): 204, Month(2025, 11): 97, Month(2026, 10): 0}
+        with mock.patch.dict(sources.SOURCES, {"census_permits": SimpleNamespace(NON_NEGATIVE=False)}):
+            self.assertEqual(naive(self.PERMITS, values, Month(2026, 11)).value, -107)
+
+    def test_spread_low_is_clamped_to_0_and_scale_comes_from_the_floored_misses(self):
+        history = prints(self.san_francisco())
+        b = baselines(self.PERMITS, history, Month(2026, 11))
+        self.assertEqual(b.naive.value, 0)
+        self.assertEqual((b.spread.low, b.spread.median, b.spread.high), (0, 0, 1.5))
+        self.assertEqual(b.scale, 1035 / 36)
+
+    def test_an_opted_out_series_keeps_a_negative_spread_and_the_unfloored_scale(self):
+        history = prints(self.san_francisco())
+        with mock.patch.dict(sources.SOURCES, {"census_permits": SimpleNamespace(NON_NEGATIVE=False)}):
+            b = baselines(self.PERMITS, history, Month(2026, 11))
+        self.assertEqual(b.naive.value, -107)
+        self.assertEqual((b.spread.low, b.spread.median, b.spread.high), (-162, -107, -105.5))
+        self.assertEqual(b.scale, 1142 / 36)
+
+    def test_an_unregistered_source_is_non_negative_by_default(self):
+        self.assertFalse("test" in sources.SOURCES)
+        b = baselines(replace(self.PERMITS, source="test"), prints(self.san_francisco()), Month(2026, 11))
+        self.assertEqual(b.naive.value, 0)
 
 
 if __name__ == "__main__":
