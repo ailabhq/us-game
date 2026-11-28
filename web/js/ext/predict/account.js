@@ -105,13 +105,13 @@ export function renderSignup(parent, { api, name, onRegistered, onRules }) {
 
 // --- refusal -----------------------------------------------------------------------------------------------------
 
-/** The refusal screen's words for a `signin_error`. `joinsAt` is the ISO instant the account can join. */
-export function refusalText(reason, joinsAt) {
+/** The refusal screen's words for a `signin_error`. `joinsAt` is the ISO instant the account can join. `hasScenarios` says a Scenario can be played now. */
+export function refusalText(reason, joinsAt, hasScenarios = false) {
   if (reason === "account_too_new") {
     const date = dateLabel(joinsAt);
     return {
       title: date ? `Your GitHub account can join on ${date}.` : "Your GitHub account is too new to join yet.",
-      body: "An account must be 90 days old to play, so one person can't run many. Until then you can practise: a Scenario needs no account.",
+      body: `An account must be 90 days old to play, so one person can't run many.${hasScenarios ? " Until then you can play a Scenario, which needs no account." : ""}`,
     };
   }
   if (reason === "account_deleted") {
@@ -128,7 +128,7 @@ export function refusalText(reason, joinsAt) {
  * once the Scenario index is known to exist.
  */
 export function refusalHtml({ reason, joinsAt, rowsHtml, hasScenarios }) {
-  const { title, body } = refusalText(reason, joinsAt);
+  const { title, body } = refusalText(reason, joinsAt, hasScenarios);
   const warm = reason !== "access_denied" && hasScenarios
     ? `<a class="pr-btn pr-primary pr-signin" data-pr="warmup-play" href="#scenario=warmup-2019">Play the Warm-up 2019 Scenario</a>`
     : "";

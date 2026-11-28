@@ -255,6 +255,20 @@ test("the refusal says the date the account can join, and offers the Warm-up Sce
   assert.ok(refusalText("account_deleted").title.includes("deleted"));
 });
 
+test("the refusal talks of a Scenario only where the button to play one is on screen, and never says practise", () => {
+  const base = { reason: "account_too_new", joinsAt: "2026-12-12T09:30:00.000Z", rowsHtml: "" };
+  const withIndex = refusalHtml({ ...base, hasScenarios: true });
+  const without = refusalHtml({ ...base, hasScenarios: false });
+  assert.ok(withIndex.includes('data-pr="warmup-play"'));
+  assert.match(withIndex, /Until then you can play a Scenario, which needs no account\./);
+  assert.equal(without.includes("warmup-play"), false);
+  assert.equal(/scenario/i.test(without), false, "no button, no sentence about one");
+  assert.match(without, /one person can&#39;t run many\.<\/p>/);
+  for (const html of [withIndex, without, refusalHtml({ ...base, reason: "account_deleted", hasScenarios: true })]) {
+    assert.equal(/practi[sc]e|replay|training|tutorial/i.test(html), false, "GLOSSARY.md lists these as terms to avoid for a Scenario");
+  }
+});
+
 test("the refusal never writes the reason it was handed as markup", () => {
   assert.equal(refusalHtml({ reason: X, joinsAt: X, rowsHtml: "", hasScenarios: false }).includes("<img"), false);
 });
