@@ -450,8 +450,12 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
     else syncStatus();
   }
 
+  /** A click anywhere on the page but the menu and its button closes the menu, the map and the top bar included. */
+  function onDocumentClick(e) {
+    if (!e.target.closest?.('[data-pr="account-menu"], [data-pr="account-open"]')) setMenu(false);
+  }
+
   function onClick(e) {
-    if (!e.target.closest('[data-pr="account-menu"], [data-pr="account-open"]')) setMenu(false);
     const t = e.target.closest("[data-pr]");
     if (!t) return;
     const s = st.screen;
@@ -511,6 +515,7 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
     buildRoot();
     dockEl.appendChild(root);
     st.open = true;
+    document.addEventListener("click", onDocumentClick, true);
     place.show();
     go(next ?? st.screen, { focus });
     if (focus) root.focus({ preventScroll: true });
@@ -519,6 +524,7 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
   function close() {
     if (!st.open) return;
     st.open = false;
+    document.removeEventListener("click", onDocumentClick, true);
     chart?.destroy();
     chart = null;
     if (dockEl?.contains(root)) {
@@ -534,6 +540,7 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
   function lostDock() {
     if (!st.open || root?.isConnected) return;
     st.open = false;
+    document.removeEventListener("click", onDocumentClick, true);
     chart = null;
     root = null;
     dockEl?.classList.remove("pr-dock");

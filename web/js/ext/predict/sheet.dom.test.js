@@ -408,3 +408,38 @@ test("the skip tip is for Skip, so a saved Question 1 does not show it", async (
   await settle();
   assert.equal(m.$('[data-pr="coach"]'), null, "and a withdraw is the answer the tip was about");
 });
+
+test("a click on the map, the top bar or the sheet closes the account menu, and one on its button toggles it", () => {
+  const m = mount();
+  const map = m.doc.createElement("canvas");
+  const bar = m.doc.createElement("button");
+  m.doc.body.append(map, bar);
+  m.sheet.setSession(PLAYER, []);
+  m.sheet.open({ kind: "q", i: 0 });
+  const menu = () => m.$('[data-pr="account-menu"]');
+  for (const outside of [map, bar, m.$('[data-pr="question"]'), m.$('[data-pr="lock"]')]) {
+    m.$('[data-pr="account-open"]').click();
+    assert.equal(menu().hidden, false);
+    outside.click();
+    assert.equal(menu().hidden, true, outside.tagName);
+  }
+  m.$('[data-pr="account-open"]').click();
+  m.$('[data-pr="account-open"]').click();
+  assert.equal(menu().hidden, true, "the button toggles it");
+  m.$('[data-pr="account-open"]').click();
+  m.$('[data-pr="account-menu"]').click();
+  assert.equal(menu().hidden, false, "a click inside the menu leaves it to its item");
+  m.$('[data-pr="menu-agents"]').click();
+  assert.equal(menu().hidden, true, "and the item closes it as it opens its screen");
+});
+
+test("a closed sheet leaves no click listener on the page", () => {
+  const m = mount();
+  m.sheet.open({ kind: "q", i: 0 });
+  assert.equal((m.doc.handlers.get("click") ?? []).length, 1);
+  m.sheet.close();
+  assert.equal((m.doc.handlers.get("click") ?? []).length, 0);
+  m.sheet.open({ kind: "q", i: 0 });
+  m.sheet.open({ kind: "q", i: 0 });
+  assert.equal(m.doc.handlers.get("click").length, 1, "opening twice does not stack it");
+});
