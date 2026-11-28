@@ -40,6 +40,7 @@ export function yDomain(q) {
   const span = hi - lo || q.scale * 4 || 1;
   lo -= span * PAD;
   hi += span * PAD;
+  if (q.series.nonNegative) lo = Math.max(0, lo); // a Spread band can reach below 0, and the axis must not
   const step = niceStep((hi - lo) / 5);
   const ticks = [];
   for (let t = Math.ceil(lo / step) * step; t <= hi + step * 1e-9; t += step) ticks.push(roundTo(t, 10));

@@ -109,3 +109,40 @@ test("slider handles report the axis, widened for a Draft that lies off it", () 
   assert.deepEqual(sliderBounds(dom, { median: 3.5, low: null, high: null }), { min: 3, max: 4 });
   assert.deepEqual(sliderBounds(dom, { median: 3.5, low: 2.5, high: 4.5 }), { min: 2.5, max: 4.5 });
 });
+
+function permits(unit = "housing units permitted") {
+  const raw = packet();
+  const history = raw.questions[0].history.map((h, i) => ({ period: h.period.slice(0, 7), value: 20 + (i % 9) * 60 }));
+  const unique = [...new Map(history.map((h) => [h.period, h])).values()];
+  return normalizeTurn({
+    ...raw,
+    questions: [{
+      ...raw.questions[0], id: "BPS-CO-06075/2027-02", period: "2027-02", scale: 120, history: unique,
+      series: { id: "BPS-CO-06075", source: "census_permits", place: { kind: "county", id: "06075", name: "San Francisco County", state: "CA" }, unit, decimals: 0, adjustment: "NSA", cadence: "monthly" },
+      naive: { value: 160, period: "2027-01", seasonal_year: 2026, years_back: 1 },
+      spread: { low: -249, median: 160, high: 565 },
+    }],
+  }).questions[0];
+}
+
+test("a Series that cannot be negative never gets a negative axis, even when its Spread band does", () => {
+  const q = permits();
+  assert.equal(q.series.nonNegative, true);
+  const dom = yDomain(q);
+  assert.equal(dom.lo, 0);
+  assert.ok(dom.hi > 565);
+  assert.deepEqual(dom.ticks.filter((t) => t < 0), []);
+  assert.equal(dom.ticks[0], 0);
+  assert.equal(layout(q, dom).yAt(-249), layout(q, dom).plot.y1, "the band's part below 0 is clipped to the axis");
+});
+
+test("a non-negative Series that stays well above 0 keeps its padded axis", () => {
+  const dom = yDomain(question());
+  assert.ok(dom.lo > 2.8 && dom.lo < 3.0, `gas stays near its values: ${dom.lo}`);
+});
+
+test("a unit that is not a level can go below 0 and keeps its negative axis", () => {
+  const q = permits("change in housing units permitted");
+  assert.equal(q.series.nonNegative, false);
+  assert.ok(yDomain(q).lo < -249);
+});

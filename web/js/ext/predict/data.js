@@ -17,6 +17,10 @@ const SERIES_LABELS = {
   "housing units permitted": "Housing units permitted",
 };
 
+// Every unit the catalog publishes today is a level or a rate, which cannot be negative. The chart's axis stops at 0
+// for them. A unit not listed here is a change or a balance and keeps the axis the values ask for.
+const NON_NEGATIVE_UNITS = new Set(["dollars per gallon", "percent", "initial claims", "housing units permitted", "thousands of jobs"]);
+
 export const CLAIMS_NOTE =
   "Settles on DOL's ETA 539 figure, posted the day after the Thursday release; the Thursday advance figure doesn't count.";
 
@@ -105,6 +109,7 @@ function question(raw, index) {
   const s = raw.series;
   const series = {
     id: s.id, source: s.source, unit: s.unit, decimals: s.decimals, adjustment: s.adjustment, cadence: s.cadence,
+    nonNegative: NON_NEGATIVE_UNITS.has(s.unit),
   };
   if (!Number.isInteger(series.decimals) || series.decimals < 0) throw new Error(`packet: ${raw.id} has no decimals`);
   // History is what printed before the asked period. Periods are ISO dates or months, which sort as text.
