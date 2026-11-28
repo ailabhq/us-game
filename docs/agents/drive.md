@@ -219,6 +219,14 @@ An Agent is a Player that a human Player owns. Sign in and sign up first, as the
 
 	The answer is `{"agent":{…}}` with `retired_at` set. The Worker revokes the token and keeps the Agent and its record. A second call answers the same `retired_at`.
 
+6. Read an Agent's last versions in one Turn, as its owner. Retired Agents answer too. The route needs the owner's session cookie, never an Agent token:
+
+	```sh
+	curl -s -b "$jar" "$base/api/agents/<id>/forecasts?turn=2026-W50"
+	```
+
+	The answer is `{"forecasts":[…]}` in the shape of `GET /api/forecasts`. An id that names no Agent, a human's id and another owner's Agent all answer the same 404 `{"error":"not_found"}`, so the route never says whether an Agent exists. A `turn` that is not `YYYY-Www` answers 422 `bad_query` only to the owner.
+
 Rotate and retire on another owner's Agent answer 403 `not_owner`. An id that names no Agent answers 404 `not_found`. Account deletion retires every Agent of the owner and revokes their tokens.
 
 Creating an Agent writes `players` and `agent_tokens`. Rotating writes `agent_tokens`. Retiring writes `players` and `agent_tokens`.
@@ -828,7 +836,7 @@ The sheet docks on landing when the hash names no `city`, `state`, `view` or `ad
 |---|---|
 | `#pr-chip` | The Turn chip in the top bar. It appears once the open Turn's packet has loaded, and not at all when there is no Turn or the packet fails. `.lbl` reads `Turn 2026-W49 · locks in 2d 7h · 0/10`, where the last figure counts Questions with a Draft or a saved Forecast, and `Turn 2026-W49 · locked` after the Lock. On a bar up to 1500px wide `.pr-short` (`2d 7h · 0/10`, or `locked`) shows instead of `.lbl`, so `inner_text` reads whichever shows. The button's `aria-label` is always the whole text. `aria-pressed` is true while the sheet is open. |
 | `[data-pr=sheet]` | The sheet's root, in the right dock. Absent when the sheet is closed. |
-| `[data-pr=lock]`, `[data-pr=account]` | The Lock line and the account line, "Not signed in · drafts kept on this device" when signed out, and "Not signed in" once the Lock has deleted the Drafts. |
+| `[data-pr=lock]`, `[data-pr=account]` | The Lock line and the account line: "Not signed in · drafts kept on this device" when signed out, "Signed in with GitHub · choose a name to save" with a session and no Player, "Signed in as Ada" with a Player, and "Not signed in" once the Lock has deleted the Drafts. |
 | `[data-pr=dot][data-i]` | Progress dots, 0-based. `data-state` is `draft`, `saved`, `skip` or `none`, `aria-label` says it ("Question 3, Denver: Draft", "Skipped", "Saved" or "Not answered"), and `aria-current` marks the shown one. `[data-pr=dot-review]` opens Review. |
 | `[data-pr=question]` | The heading, "<Series> in <place>, <period>?". A metro reads "Boston metro". |
 | `[data-pr=note-claims]`, `[data-pr=note-fallback]` | The claims note and the fallback Naive note, when the Question carries them. |
@@ -836,15 +844,57 @@ The sheet docks on landing when the hash names no `city`, `state`, `view` or `ad
 | `[data-pr=slot]` | The next-period column. A click in it sets the median, and a drag opens a symmetric range. Drive it with `page.mouse` at a client y that `data-lo`, `data-hi` and the slot's box give. |
 | `[data-pr=naive]`, `[data-pr=spread]` | The Naive dot and the Spread band, with `data-value` or `data-low` and `data-high`. |
 | `[data-pr=median-handle]`, `[data-pr=low-handle]`, `[data-pr=high-handle]` | The Draft's handles, sliders with `data-value`, `aria-valuemin` and `aria-valuemax`. All three are hidden until the Draft has a median. From then on Low and High sit at the median until the range opens, with class `pr-handle-idle`, and ArrowUp and ArrowDown on one opens that end. |
-| `[data-pr=field-low]`, `[data-pr=field-median]`, `[data-pr=field-high]` | The typed fields. `fill()` sets them, and `aria-invalid` marks a refused value. Low and High are disabled until there is a median. |
-| `[data-pr=back]`, `[data-pr=skip]`, `[data-pr=next]` | The navigation. Skip moves on. Next on Question 10 reads "Review →". |
-| `[data-pr=review]`, `[data-pr=row][data-i]` | Review and its rows. A row's `data-state` is `draft`, `skip`, `saved` or `none`, and skipped or unanswered rows read "→ Naive". |
-| `[data-pr=signin]` | "Sign in with GitHub to save", a link to `/auth/github?return=%2F%23turn%3Dreview`. Absent when signed in. |
+| `[data-pr=field-low]`, `[data-pr=field-median]`, `[data-pr=field-high]`, `[data-pr=field-error]` | The typed fields. `fill()` sets them, and `aria-invalid` marks a refused value. Low and High are disabled until there is a median. On a Series that can't be negative (gas, claims, jobs, permits, a rate) a negative value is refused, the Draft is unchanged, and `field-error` says "This Series can't be negative." until the visitor leaves the field. A drag or a key on the chart stops at 0 there. |
+| `[data-pr=back]`, `[data-pr=skip]`, `[data-pr=withdraw]`, `[data-pr=next]` | The navigation. Skip moves on. On a Question with a saved Forecast Skip is hidden and `withdraw` takes its place, because a saved Forecast is scored at the Lock whatever the page says. Next on Question 10 reads "Review →". |
+| `[data-pr=review]`, `[data-pr=row][data-i]` | Review and its rows. A row's `data-state` is `draft`, `skip`, `saved`, `error` or `none`, and skipped or unanswered rows read "→ Naive". A saved row reads "Saved median 3.720 · v1 · receipt 3fa9…". A Draft whose save failed reads "… · not saved: <reason>". |
+| `[data-pr=signin]`, `[data-pr=finish-signup]`, `[data-pr=save]` | The one button under the rows. `signin` is "Sign in with GitHub to save", a link to `/auth/github?return=%2F%23turn%3Dreview`, shown when signed out. A call that answers `no_session` also puts `signin`, "Sign in with GitHub again", inside its error line, on the sign-up form, My Agents, Delete account and a Withdraw. `finish-signup` is "Choose your name to save", shown with a session and no Player. `save` is "Save 3 Forecasts" (or "Save 1 Forecast"), shown to a Player who holds Drafts, and it reads "Saving…" while the PUTs run. `[data-pr=save-error]` says how many failed. A save answered 404 `not_found`, which happens when the Turn's Questions are not synced yet, reads "This Question isn't open for saving yet." |
 | `[data-pr=rules-open]`, `[data-pr=rules]`, `[data-pr=columbus]` | The "?" button, the Rules screen and its Columbus example. |
 | `[data-pr=strip]`, `[data-pr=coach]` | The first-visit strip and the shown coach mark, whose `data-mark` is `click`, `baselines` or `skip`. |
+| `[data-pr=agent-link]` | "Bring an Agent → agents.md", in the strip and on the Rules screen, a link to `/agents.md`. |
+| `[data-pr=saved]`, `[data-pr=edit-saved]`, `[data-pr=withdraw-error]` | On a Question with a saved Forecast, its line "Saved: median … · v1 · receipt 3fa9…" and the Edit button, which turns the saved Forecast into a Draft. Saving that Draft makes version 2. Withdraw sends `DELETE /api/forecasts/<Question>`. Once the Worker answers ok the saved line goes, the Question reads "Withdrawn. …", the dot is `skip` and Review says "Skipped → Naive". A DELETE that fails leaves the saved line and shows `withdraw-error`, "Not withdrawn. <reason>". |
+| `[data-pr=signup]`, `[data-pr=signup-name]`, `[data-pr=signup-submit]`, `[data-pr=signup-error]`, `[data-pr=signup-rules]` | The sign-up screen of a first sign-in. The name field holds the GitHub profile name, `fill()` changes it, and the error line shows `name_taken` and the other refusals. `signup-rules` is the line "One person, one human Player. Any tools allowed; you decide.", a link to the Rules, and Back there returns to the form with the typed name. |
+| `[data-pr=refusal][data-reason]`, `[data-pr=warmup-play]` | The refusal screen. `data-reason` is `account_too_new`, `account_deleted` or `access_denied`. It reads "Your GitHub account can join on 16 Feb 2027." for the first, lists the Drafts with "· not saved", and shows `warmup-play`, "Play the Warm-up 2019 Scenario", only once `scenarios/index.json` exists. The sentence "Until then you can play a Scenario, which needs no account." shows only with that button. |
+| `[data-pr=account-open]`, `[data-pr=account-menu]`, `[data-pr=menu-agents]`, `[data-pr=menu-delete]` | The account menu. The button is hidden until the visitor is a Player. Escape, or a click anywhere else on the page, the map and the top bar included, closes the menu. The listener is on the document and goes when the sheet closes. |
+| `[data-pr=agents]`, `[data-pr=agent-name]`, `[data-pr=agent-attest]`, `[data-pr=agent-create]`, `[data-pr=agents-error]` | "My Agents" and its form. Creating with the box unticked answers `attestation_required` in `agents-error`. `[data-pr=account-back]` leaves the screen. |
+| `[data-pr=token-panel]`, `[data-pr=token]`, `[data-pr=token-copy]`, `[data-pr=token-done]` | The token an Agent was just created or rotated with, shown once. `token-copy` reads "Copied" after it wrote to the clipboard. The token is in no storage, and a reload drops it. |
+| `[data-pr=agent][data-id][data-state]`, `[data-pr=agent-forecasts]`, `[data-pr=agent-rotate]`, `[data-pr=agent-retire]`, `[data-pr=agent-retire-yes]`, `[data-pr=agent-retire-no]` | An Agent's row, `active` or `retired`. Retire asks first. A retired Agent has only `agent-forecasts`. |
+| `[data-pr=agent-forecast-list]`, `[data-pr=agent-forecast][data-q]` | The Agent's Forecasts for the open Turn, as text rows with no control inside. |
+| `[data-pr=delete]`, `[data-pr=delete-confirm]`, `[data-pr=deleted]`, `[data-pr=deleted-back]` | "Delete account" asks first. After the confirm the screen reads "Your account is deleted", and the session is gone. |
 | `localStorage["predict:drafts:<turn id>"]` | The Drafts and skips. The key is gone once the Lock has passed. |
 | `localStorage["predict:coach"]` | The strip and coach marks already dismissed on this device. |
 
 Arrow keys: with focus anywhere in the sheet but a field, ← and → move between Questions, and the map does not pan. With focus on the page, they pan the map.
+
+### Sign in, register and save from the sheet
+
+The Worker boot above serves the scratch site on the Worker's port, and the Worker needs the Turn's Questions before a save is accepted. A browser lane signs in with the dev login, never GitHub:
+
+1. With the Worker running on `$port` from the scratch site, sync the open Turn's Questions. The page clock does not matter, and the Worker's own clock, which is real time, must be before the Turn's Lock:
+
+	```sh
+	WORKER_ORIGIN=http://127.0.0.1:$port OPS_TOKEN=dev-ops-token python3 -m game questions sync --now 2026-11-27T21:00Z --data "$scratch/game"
+	```
+
+2. Draft some Questions, open Review, and read where the sign-in link returns to. Then follow the dev login to the same place. `signin_error`, `joins_at` and `signup_name` arrive on that URL's query, as they do from GitHub:
+
+	```python
+	href = page.locator("[data-pr=signin]").get_attribute("href")
+	ret = parse_qs(urlparse(href).query)["return"][0]          # "/#turn=review"
+	page.goto(f"{base}/auth/dev?github_id=9101&created_at=2020-01-01T00:00:00Z&name=Ada+Lovelace&return={quote(ret)}")
+	page.wait_for_selector("[data-pr=signup]")                  # a first sign-in
+	page.fill("[data-pr=signup-name]", "Ada")
+	page.click("[data-pr=signup-submit]")
+	page.wait_for_selector("[data-pr=save]")                    # Review, "Save 3 Forecasts"
+	```
+
+	`created_at` ten days ago gives the refusal screen instead. The sheet takes the three query keys off the URL once it has read them.
+
+3. The scratch copy already holds the committed Scenario index, `game/scenarios/index.json`, so the Warm-up button shows. Delete that file and the button goes.
+
+4. Read the API from the page, with `page.evaluate("fetch(...)")`. Playwright's `page.request` does not send the `Secure` session cookie to `http://127.0.0.1`, so it reads signed out.
+
+5. Grant `clipboard-read` and `clipboard-write` to the browser context to read what the token's copy button wrote: `browser.new_context(permissions=["clipboard-read", "clipboard-write"])`.
+
+6. Stub one save with `page.route("**/api/forecasts/EIA-CHICAGO/**", lambda r: r.fulfill(status=422, content_type="application/json", body='{"error":"bad_forecast"}'))`. The other saves go through, and the row of the stubbed one stays a Draft with its reason.
 
 `node --test web/js/ext/predict/` runs the unit tests. On Node 22 and later `package.json` points the directory at `run-tests.js`, which imports every `*.test.js`, because those versions would otherwise load `index.js` as the test file and pass with no test run. A new test file needs nothing added.

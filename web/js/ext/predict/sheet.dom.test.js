@@ -1,0 +1,525 @@
+import { afterEach, test } from "node:test";
+import assert from "node:assert/strict";
+import { createCoach } from "./coach.js";
+import { createSheet } from "./sheet.js";
+import { createDocument, draftBook, LOCK, NOW, recordingApi, recordingStorage, settle, turnOf } from "./testkit.js";
+
+const GLOBALS = ["document", "location", "localStorage", "sessionStorage", "history"];
+const real = new Map(GLOBALS.map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
+afterEach(() => {
+  for (const [k, descriptor] of real) {
+    if (descriptor) Object.defineProperty(globalThis, k, descriptor);
+    else delete globalThis[k];
+  }
+});
+
+const set = (k, v) => Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
+
+const PLAYER = { player: { id: "p1", kind: "human", name: "Ada" }, signedIn: true, hasSavedForecast: false };
+const NO_PLAYER = { player: null, signedIn: true, hasSavedForecast: false };
+const BOT = { id: "a1", name: "Bot", createdAt: "2026-11-28T00:00:00.000Z", retiredAt: null };
+const refused = (error, status = 500) => ({ ok: false, status, error });
+
+/** The real sheet over a fake document: its own HTML, its own handlers, an api that records every call. */
+function mount({ api = recordingApi(), scenarios = false, codes, overrides } = {}) {
+  const doc = createDocument();
+  set("document", doc);
+  const url = { pathname: "/", search: "", hash: "" };
+  const pushed = [];
+  set("location", url);
+  set("history", { state: null, pushState: (...a) => pushed.push(a), replaceState: (...a) => pushed.push(a) });
+  set("localStorage", recordingStorage());
+  set("sessionStorage", recordingStorage());
+  const dock = doc.createElement("div");
+  doc.body.appendChild(dock);
+  const clock = { now: NOW };
+  const app = { mode: null, setMode() {}, ui: { dock: () => dock, undock: () => dock.replaceChildren() } };
+  const place = { frame() {}, show() {}, hide() {} };
+  const storage = recordingStorage();
+  const coachStorage = recordingStorage();
+  const drafts = draftBook(storage);
+  const model = turnOf(codes, overrides);
+  const sheet = createSheet({
+    app, model, drafts, place, coach: createCoach({ storage: coachStorage }), api, scenarios: async () => scenarios, now: () => clock.now,
+  });
+  const $ = (selector) => dock.querySelector(selector);
+  const text = (selector) => $(selector)?.textContent ?? null;
+  return { doc, dock, sheet, api, drafts, model, clock, url, pushed, $, text, storages: [storage, coachStorage, globalThis.localStorage, globalThis.sessionStorage] };
+}
+
+const holdDrafts = (m, medians) => medians.forEach((v, i) => v !== null && m.drafts.set(m.model.questions[i].id, { median: v, low: null, high: null }));
+
+test("typing or drawing a Draft, and editing a saved Forecast, send nothing until Save", async () => {
+  const m = mount();
+  const saved = { question: m.model.questions[2].id, low: 3, median: 3.1, high: 3.2, version: 7, receipt: "ab12" };
+  m.sheet.setSession(PLAYER, [saved]);
+  m.sheet.open({ kind: "q", i: 0 });
+  m.$('[data-pr="field-median"]').enter("3.5");
+  m.$('[data-pr="field-median"]').blur();
+  m.$('[data-pr="next"]').click();
+  m.$('[data-pr="field-median"]').enter("3.4");
+  m.$('[data-pr="field-median"]').blur();
+  m.sheet.go({ kind: "q", i: 2 });
+  m.$('[data-pr="edit-saved"]').click();
+  m.sheet.go({ kind: "review" });
+  assert.deepEqual(m.api.calls, [], "no request left the page");
+  assert.equal(m.drafts.ids().length, 3, "the Drafts are on the device");
+
+  m.$('[data-pr="save"]').click();
+  await settle();
+  const sent = new Map(m.api.named("saveForecast").map((c) => [c[1], c[2]]));
+  assert.deepEqual(sent.get(m.model.questions[0].id), { low: 3.5, median: 3.5, high: 3.5 });
+  assert.deepEqual(sent.get(m.model.questions[1].id), { low: 3.4, median: 3.4, high: 3.4 });
+  assert.deepEqual(sent.get(m.model.questions[2].id), { low: 3, median: 3.1, high: 3.2 });
+  assert.equal(m.api.calls.length, 3, "Save is the only thing that sent a Forecast");
+});
+
+test("the saved version a visitor reads is the one the server answered", async () => {
+  const m = mount();
+  m.sheet.setSession(PLAYER, []);
+  holdDrafts(m, [3.5, null, null]);
+  m.sheet.open({ kind: "review" });
+  m.$('[data-pr="save"]').click();
+  await settle();
+  assert.match(m.text('[data-pr="row"][data-i="0"]'), /· v7 · receipt 7ab9…/);
+  m.sheet.go({ kind: "q", i: 0 });
+  assert.match(m.text('[data-pr="saved-text"]'), /· v7 · receipt 7ab9…/);
+  m.$('[data-pr="edit-saved"]').click();
+  m.sheet.go({ kind: "review" });
+  m.$('[data-pr="save"]').click();
+  await settle();
+  assert.match(m.text('[data-pr="row"][data-i="0"]'), /· v8 · /, "the second save shows the second version");
+});
+
+test("a save that landed sets hasSavedForecast, which ends the strip, and one that did not leaves it", async () => {
+  const fresh = mount();
+  fresh.sheet.setSession(PLAYER, []);
+  fresh.sheet.open({ kind: "q", i: 0 });
+  assert.ok(fresh.$('[data-pr="strip"]'), "a Player who has never saved sees the strip");
+
+  const down = mount({ api: recordingApi({ saveForecast: () => refused("internal") }) });
+  down.sheet.setSession(PLAYER, []);
+  holdDrafts(down, [3.5, null, null]);
+  down.sheet.open({ kind: "review" });
+  down.$('[data-pr="save"]').click();
+  await settle();
+  down.sheet.go({ kind: "q", i: 0 });
+  assert.ok(down.$('[data-pr="strip"]'), "nothing was saved, so the strip stays");
+
+  const m2 = mount();
+  m2.sheet.setSession(PLAYER, []);
+  holdDrafts(m2, [3.5, 3.6, null]);
+  m2.sheet.open({ kind: "review" });
+  m2.$('[data-pr="save"]').click();
+  await settle();
+  m2.sheet.go({ kind: "q", i: 0 });
+  assert.equal(m2.$('[data-pr="strip"]'), null, "a saved Forecast ends the strip");
+});
+
+test("a save the server answers with no_session sends the visitor to sign in", async () => {
+  const m = mount({ api: recordingApi({ saveForecast: () => refused("no_session", 401) }) });
+  m.sheet.setSession(PLAYER, []);
+  holdDrafts(m, [3.5, null, null]);
+  m.sheet.open({ kind: "review" });
+  assert.ok(m.$('[data-pr="save"]'));
+  m.$('[data-pr="save"]').click();
+  await settle();
+  assert.equal(m.$('[data-pr="save"]'), null, "there is nothing to press that cannot work");
+  const link = m.$('[data-pr="signin"]');
+  assert.equal(link.getAttribute("href"), "/auth/github?return=%2F%23turn%3Dreview");
+  assert.match(m.text('[data-pr="row"][data-i="0"]'), /Your session ended/);
+  assert.equal(m.drafts.ids().length, 1, "the Draft is kept");
+});
+
+test("a signed-in visitor with no Player is sent to the sign-up, and the Lock is not an exception", async () => {
+  const m = mount();
+  m.sheet.open({ kind: "review" });
+  assert.ok(m.$('[data-pr="signin"]'));
+  m.sheet.setSession(NO_PLAYER, []);
+  assert.ok(m.$('[data-pr="signup"]'), "Review gives way to the sign-up");
+
+  const late = mount();
+  late.sheet.open({ kind: "review" });
+  late.clock.now = LOCK + 1000;
+  late.sheet.setSession(NO_PLAYER, []);
+  assert.equal(late.$('[data-pr="signup"]'), null, "after the Lock there is nothing to save");
+  assert.ok(late.$('[data-pr="locked"]'));
+
+  const quiet = mount();
+  quiet.sheet.open({ kind: "q", i: 1 });
+  quiet.sheet.setSession(NO_PLAYER, []);
+  assert.equal(quiet.$('[data-pr="signup"]'), null, "a visitor reading a Question is left there");
+});
+
+test("registering lands on Review with the Save button, under the name chosen", async () => {
+  const m = mount();
+  holdDrafts(m, [3.5, null, null]);
+  m.sheet.open({ kind: "review" });
+  m.sheet.setSession(NO_PLAYER, []);
+  m.$('[data-pr="signup-name"]').enter("Ada");
+  m.$('[data-pr="signup-form"]').submit();
+  await settle();
+  assert.deepEqual(m.api.named("register"), [["register", "Ada"]]);
+  assert.ok(m.$('[data-pr="review"]'));
+  assert.ok(m.$('[data-pr="save"]'));
+  assert.equal(m.text('[data-pr="account"]'), "Signed in as Ada");
+});
+
+test("Delete account asks first, and a deleted account leaves the sheet signed out", async () => {
+  const m = mount();
+  m.sheet.setSession(PLAYER, []);
+  m.sheet.open({ kind: "q", i: 0 });
+  m.$('[data-pr="account-open"]').click();
+  m.$('[data-pr="menu-delete"]').click();
+  assert.ok(m.$('[data-pr="delete"]'));
+  assert.deepEqual(m.api.named("deleteAccount"), [], "choosing it from the menu deletes nothing");
+  m.$('[data-pr="delete"]').click();
+  m.$('[data-pr="delete-error"]').click();
+  assert.deepEqual(m.api.named("deleteAccount"), [], "only the confirm button deletes");
+  m.$('[data-pr="account-back"]').click();
+  assert.deepEqual(m.api.named("deleteAccount"), [], "backing out deletes nothing");
+
+  m.$('[data-pr="account-open"]').click();
+  m.$('[data-pr="menu-delete"]').click();
+  m.$('[data-pr="delete-confirm"]').click();
+  await settle();
+  assert.equal(m.api.named("deleteAccount").length, 1);
+  assert.ok(m.$('[data-pr="deleted"]'));
+  assert.match(m.text('[data-pr="account"]'), /^Not signed in/);
+  assert.equal(m.$('[data-pr="account-open"]').hidden, true);
+});
+
+async function openAgents(m) {
+  m.sheet.setSession(PLAYER, []);
+  m.sheet.open({ kind: "q", i: 0 });
+  m.$('[data-pr="account-open"]').click();
+  m.$('[data-pr="menu-agents"]').click();
+  await settle();
+}
+
+test("Retire asks first, and Cancel retires nothing", async () => {
+  const m = mount({ api: recordingApi({ agents: { ok: true, agents: [BOT] } }) });
+  await openAgents(m);
+  m.$('[data-pr="agent-retire"]').click();
+  assert.deepEqual(m.api.named("retireAgent"), [], "the first press only asks");
+  assert.ok(m.$('[data-pr="agent-retire-yes"]'));
+  m.$('[data-pr="agent-retire-no"]').click();
+  assert.deepEqual(m.api.named("retireAgent"), []);
+  assert.equal(m.$('[data-pr="agent-retire-yes"]'), null);
+  m.$('[data-pr="agent-retire"]').click();
+  m.$('[data-pr="agent-retire-yes"]').click();
+  await settle();
+  assert.deepEqual(m.api.named("retireAgent"), [["retireAgent", "a1"]]);
+});
+
+test("an Agent's token is shown once and is written to no storage, no URL and no history", async () => {
+  const m = mount({ api: recordingApi({ agents: { ok: true, agents: [BOT] } }) });
+  await openAgents(m);
+  m.$('[data-pr="agent-name"]').enter("Bot");
+  m.$('[data-pr="agent-attest"]').check(true);
+  m.$('[data-pr="agent-form"]').submit();
+  await settle();
+  const token = m.text('[data-pr="token"]');
+  assert.match(token, /^TOKEN-never-stored/, "it is on screen");
+  assert.deepEqual(m.api.named("createAgent"), [["createAgent", "Bot", true]]);
+
+  m.$('[data-pr="token-done"]').click();
+  assert.equal(m.$('[data-pr="token-panel"]'), null, "I have saved it removes it");
+  assert.equal(m.dock.textContent.includes(token), false, "and nothing on the page still holds it");
+
+  m.$('[data-pr="agent-rotate"]').click();
+  await settle();
+  const rotated = m.text('[data-pr="token"]');
+  assert.match(rotated, /^ROTATED-never-stored/);
+
+  for (const secret of [token, rotated]) {
+    assert.equal(m.storages.some((s) => s.written.some((w) => w.includes(secret))), false, "no storage holds it");
+    assert.equal(JSON.stringify(m.url).includes(secret), false, "the URL does not");
+    assert.equal(JSON.stringify(m.pushed).includes(secret), false, "no history entry does");
+  }
+  assert.equal(m.storages.every((s) => s.written.every((w) => !/token/i.test(w))), true);
+});
+
+test("a save the server answers 404 says the Question is not open for saving, not that an Agent is missing", async () => {
+  const m = mount({ api: recordingApi({ saveForecast: () => refused("not_found", 404) }) });
+  m.sheet.setSession(PLAYER, []);
+  holdDrafts(m, [3.5, null, null]);
+  m.sheet.open({ kind: "review" });
+  m.$('[data-pr="save"]').click();
+  await settle();
+  const row = m.text('[data-pr="row"][data-i="0"]');
+  assert.match(row, /isn't open for saving yet/);
+  assert.doesNotMatch(row, /Agent/);
+  assert.equal(m.drafts.ids().length, 1, "the Draft is kept");
+});
+
+const SIGN_IN = "/auth/github?return=%2F%23turn%3Dreview";
+
+test("a lost session on the sign-up form offers sign-in", async () => {
+  const m = mount({ api: recordingApi({ register: refused("no_session", 401) }) });
+  m.sheet.open({ kind: "review" });
+  m.sheet.setSession(NO_PLAYER, []);
+  m.$('[data-pr="signup-name"]').enter("Ada");
+  m.$('[data-pr="signup-form"]').submit();
+  await settle();
+  assert.equal(m.$('[data-pr="signin"]').getAttribute("href"), SIGN_IN);
+  assert.equal(m.$('[data-pr="signup-error"]').hidden, false);
+});
+
+test("a lost session on My Agents offers sign-in", async () => {
+  const m = mount({ api: recordingApi({ createAgent: refused("no_session", 401) }) });
+  await openAgents(m);
+  m.$('[data-pr="agent-name"]').enter("Bot");
+  m.$('[data-pr="agent-attest"]').check(true);
+  m.$('[data-pr="agent-form"]').submit();
+  await settle();
+  assert.equal(m.$('[data-pr="signin"]').getAttribute("href"), SIGN_IN);
+  assert.equal(m.$('[data-pr="agents-error"]').hidden, false);
+});
+
+test("a lost session on Delete account offers sign-in", async () => {
+  const m = mount({ api: recordingApi({ deleteAccount: refused("no_session", 401) }) });
+  m.sheet.setSession(PLAYER, []);
+  m.sheet.open({ kind: "q", i: 0 });
+  m.$('[data-pr="account-open"]').click();
+  m.$('[data-pr="menu-delete"]').click();
+  m.$('[data-pr="delete-confirm"]').click();
+  await settle();
+  assert.equal(m.$('[data-pr="signin"]').getAttribute("href"), SIGN_IN);
+  assert.equal(m.$('[data-pr="delete-error"]').hidden, false);
+});
+
+const savedOn = (m, i, version = 7) => ({ question: m.model.questions[i].id, low: 3, median: 3.1, high: 3.2, version, receipt: "ab12cd34" });
+
+test("a saved Question offers Withdraw, and only an unsaved one offers Skip", () => {
+  const m = mount();
+  m.sheet.setSession(PLAYER, [savedOn(m, 1)]);
+  m.sheet.open({ kind: "q", i: 0 });
+  assert.equal(m.$('[data-pr="skip"]').hidden, false);
+  assert.equal(m.$('[data-pr="withdraw"]').hidden, true);
+  m.sheet.go({ kind: "q", i: 1 });
+  assert.equal(m.$('[data-pr="skip"]').hidden, true, "Skip would say Naive while the server keeps the Forecast");
+  assert.equal(m.$('[data-pr="withdraw"]').hidden, false);
+  m.$('[data-pr="edit-saved"]').click();
+  assert.equal(m.$('[data-pr="withdraw"]').hidden, false, "editing it does not make it unsaved");
+});
+
+test("Withdraw sends the DELETE, and only then does the Question read as skipped", async () => {
+  let answer;
+  const m = mount({ api: recordingApi({ deleteForecast: () => new Promise((resolve) => (answer = resolve)) }) });
+  m.sheet.setSession(PLAYER, [savedOn(m, 1)]);
+  m.sheet.open({ kind: "q", i: 1 });
+  m.$('[data-pr="withdraw"]').click();
+  assert.deepEqual(m.api.named("deleteForecast"), [["deleteForecast", m.model.questions[1].id]]);
+  assert.equal(m.$('[data-pr="withdraw"]').disabled, true, "one DELETE at a time");
+  assert.equal(m.$('[data-pr="saved"]').hidden, false, "the Forecast is saved until the Worker says it is not");
+  assert.equal(m.$('[data-pr="skipped"]').hidden, true);
+
+  answer({ ok: true, version: 8 });
+  await settle();
+  assert.equal(m.$('[data-pr="saved"]').hidden, true);
+  assert.equal(m.$('[data-pr="skipped"]').hidden, false);
+  assert.match(m.text('[data-pr="skipped"]'), /^Withdrawn\./);
+  assert.equal(m.$('[data-pr="skip"]').hidden, false);
+  assert.equal(m.$('[data-pr="withdraw"]').hidden, true);
+  assert.equal(m.sheet.saved.size, 0);
+  m.sheet.go({ kind: "review" });
+  assert.equal(m.$('[data-pr="row"][data-i="1"]').getAttribute("data-state"), "skip");
+  assert.equal(m.text('[data-pr="row"][data-i="1"]').includes("Skipped → Naive"), true);
+});
+
+test("a DELETE that fails keeps the saved Forecast on screen and says why", async () => {
+  const m = mount({ api: recordingApi({ deleteForecast: refused("internal") }) });
+  m.sheet.setSession(PLAYER, [savedOn(m, 1)]);
+  m.sheet.open({ kind: "q", i: 1 });
+  m.$('[data-pr="withdraw"]').click();
+  await settle();
+  assert.equal(m.$('[data-pr="saved"]').hidden, false);
+  assert.match(m.text('[data-pr="saved-text"]'), /v7/);
+  assert.equal(m.$('[data-pr="withdraw-error"]').hidden, false);
+  assert.match(m.text('[data-pr="withdraw-error"]'), /^Not withdrawn\. The server failed\./);
+  assert.equal(m.$('[data-pr="skipped"]').hidden, true, "it is not skipped");
+  assert.equal(m.drafts.isSkipped(m.model.questions[1].id), false);
+  assert.equal(m.$('[data-pr="withdraw"]').disabled, false, "and it can be tried again");
+  m.sheet.go({ kind: "review" });
+  assert.equal(m.$('[data-pr="row"][data-i="1"]').getAttribute("data-state"), "saved");
+  assert.match(m.text('[data-pr="row"][data-i="1"]'), /Saved median 3\.100/);
+});
+
+test("a Question skipped on this device but saved from another reads as saved, never as Naive", () => {
+  const m = mount();
+  m.drafts.skip(m.model.questions[1].id);
+  m.sheet.setSession(PLAYER, [savedOn(m, 1)]);
+  m.sheet.open({ kind: "q", i: 1 });
+  assert.equal(m.$('[data-pr="skipped"]').hidden, true, "the server scores the saved Forecast at the Lock");
+  assert.equal(m.$('[data-pr="saved"]').hidden, false);
+  m.sheet.go({ kind: "review" });
+  assert.equal(m.$('[data-pr="row"][data-i="1"]').getAttribute("data-state"), "saved");
+  assert.equal(m.text('[data-pr="row"][data-i="1"]').includes("Naive"), false);
+  assert.match(m.text(".pr-sub"), / 0 skipped\./);
+});
+
+test("a DELETE the server answers with its own reason shows that reason", async () => {
+  for (const [error, status, words] of [["locked", 409, /locked/], ["network", 0, /Could not reach/], ["not_found", 404, /no saved Forecast/]]) {
+    const m = mount({ api: recordingApi({ deleteForecast: refused(error, status) }) });
+    m.sheet.setSession(PLAYER, [savedOn(m, 0)]);
+    m.sheet.open({ kind: "q", i: 0 });
+    m.$('[data-pr="withdraw"]').click();
+    await settle();
+    assert.match(m.text('[data-pr="withdraw-error"]'), words, error);
+    assert.equal(m.$('[data-pr="saved"]').hidden, false, error);
+  }
+});
+
+test("a DELETE with no session offers sign-in and still shows the saved Forecast", async () => {
+  const m = mount({ api: recordingApi({ deleteForecast: refused("no_session", 401) }) });
+  m.sheet.setSession(PLAYER, [savedOn(m, 0)]);
+  m.sheet.open({ kind: "q", i: 0 });
+  m.$('[data-pr="withdraw"]').click();
+  await settle();
+  assert.equal(m.$('[data-pr="signin"]').getAttribute("href"), SIGN_IN);
+  assert.equal(m.$('[data-pr="saved"]').hidden, false);
+  assert.match(m.text('[data-pr="account"]'), /^Not signed in/);
+});
+
+test("Skip after a withdraw and an edit reads as a skip again", async () => {
+  const m = mount();
+  m.sheet.setSession(PLAYER, [savedOn(m, 0)]);
+  m.sheet.open({ kind: "q", i: 0 });
+  m.$('[data-pr="withdraw"]').click();
+  await settle();
+  m.$('[data-pr="field-median"]').enter("3.2");
+  m.$('[data-pr="field-median"]').blur();
+  m.sheet.go({ kind: "q", i: 0 });
+  m.$('[data-pr="skip"]').click();
+  m.sheet.go({ kind: "q", i: 0 });
+  assert.match(m.text('[data-pr="skipped"]'), /^Skipped\./);
+});
+
+const reachSkipTip = (m) => {
+  m.sheet.open({ kind: "q", i: 0 });
+  for (let i = 0; i < 2; i++) m.$('[data-pr="coach-dismiss"]').click();
+};
+
+test("the skip tip is the last thing on the screen, after the buttons, so it covers no field and no Edit", () => {
+  const m = mount();
+  reachSkipTip(m);
+  const tip = m.$('[data-pr="coach"]');
+  assert.equal(tip.getAttribute("data-mark"), "skip");
+  const screen = tip.parentNode.children;
+  assert.equal(screen.at(-1), tip);
+  assert.equal(screen.at(-2).matches(".pr-nav"), true);
+  assert.equal(m.$(".pr-nav").contains(tip), false, "not inside the row of buttons");
+});
+
+test("the skip tip is for Skip, so a saved Question 1 does not show it", async () => {
+  const m = mount();
+  m.sheet.setSession(PLAYER, [savedOn(m, 0)]);
+  reachSkipTip(m);
+  assert.equal(m.$('[data-pr="coach"]'), null, "Skip is not on screen, so there is nothing to point at");
+  m.$('[data-pr="withdraw"]').click();
+  await settle();
+  assert.equal(m.$('[data-pr="coach"]'), null, "and a withdraw is the answer the tip was about");
+});
+
+test("a click on the map, the top bar or the sheet closes the account menu, and one on its button toggles it", () => {
+  const m = mount();
+  const map = m.doc.createElement("canvas");
+  const bar = m.doc.createElement("button");
+  m.doc.body.append(map, bar);
+  m.sheet.setSession(PLAYER, []);
+  m.sheet.open({ kind: "q", i: 0 });
+  const menu = () => m.$('[data-pr="account-menu"]');
+  for (const outside of [map, bar, m.$('[data-pr="question"]'), m.$('[data-pr="lock"]')]) {
+    m.$('[data-pr="account-open"]').click();
+    assert.equal(menu().hidden, false);
+    outside.click();
+    assert.equal(menu().hidden, true, outside.tagName);
+  }
+  m.$('[data-pr="account-open"]').click();
+  m.$('[data-pr="account-open"]').click();
+  assert.equal(menu().hidden, true, "the button toggles it");
+  m.$('[data-pr="account-open"]').click();
+  m.$('[data-pr="account-menu"]').click();
+  assert.equal(menu().hidden, false, "a click inside the menu leaves it to its item");
+  m.$('[data-pr="menu-agents"]').click();
+  assert.equal(menu().hidden, true, "and the item closes it as it opens its screen");
+});
+
+test("a closed sheet leaves no click listener on the page", () => {
+  const m = mount();
+  m.sheet.open({ kind: "q", i: 0 });
+  assert.equal((m.doc.handlers.get("click") ?? []).length, 1);
+  m.sheet.close();
+  assert.equal((m.doc.handlers.get("click") ?? []).length, 0);
+  m.sheet.open({ kind: "q", i: 0 });
+  m.sheet.open({ kind: "q", i: 0 });
+  assert.equal(m.doc.handlers.get("click").length, 1, "opening twice does not stack it");
+});
+
+test("My Agents says exactly what a token can do, which is more than save", async () => {
+  const m = mount({ api: recordingApi({ agents: { ok: true, agents: [BOT] } }) });
+  await openAgents(m);
+  const text = m.text('[data-pr="agents"]');
+  assert.match(text, /Its token can save, read and withdraw that Agent's own Forecasts and check its session\./);
+  assert.match(text, /It can't manage your account or your other Agents\./);
+  assert.equal(text.includes("nothing else"), false);
+});
+
+const typed = (m, field, text) => {
+  m.$(`[data-pr="field-${field}"]`).enter(text);
+  m.$(`[data-pr="field-${field}"]`).blur();
+};
+
+test("a negative Low, Median or High on a Series that can't be negative is refused inline and the Draft stays as it was", () => {
+  const m = mount();
+  const id = m.model.questions[0].id;
+  m.sheet.open({ kind: "q", i: 0 });
+  m.$('[data-pr="field-median"]').enter("-50");
+  assert.equal(m.$('[data-pr="field-error"]').hidden, false);
+  assert.match(m.text('[data-pr="field-error"]'), /can't be negative/);
+  assert.equal(m.$('[data-pr="field-median"]').getAttribute("aria-invalid"), "true");
+  assert.equal(m.drafts.get(id), null, "nothing was stored");
+  m.$('[data-pr="field-median"]').blur();
+  assert.equal(m.$('[data-pr="field-error"]').hidden, true, "leaving the field clears the note");
+
+  typed(m, "median", "3.5");
+  const before = m.drafts.get(id);
+  for (const field of ["low", "high", "median"]) {
+    m.$(`[data-pr="field-${field}"]`).enter("-1");
+    assert.equal(m.$('[data-pr="field-error"]').hidden, false, field);
+    assert.deepEqual(m.drafts.get(id), before, `${field} left the Draft unchanged`);
+    m.$(`[data-pr="field-${field}"]`).blur();
+  }
+  typed(m, "low", "0");
+  assert.equal(m.drafts.get(id).low, 0, "0 is allowed");
+  assert.deepEqual(m.api.calls, []);
+});
+
+test("a Series that can be negative takes a negative median", () => {
+  const change = { series: { id: "BPS-X", source: "census_permits", place: { kind: "county", id: "1", name: "X", state: "CA" }, unit: "change in housing units permitted", decimals: 0, adjustment: "NSA", cadence: "monthly" } };
+  const m = mount({ codes: ["CA"], overrides: { CA: change } });
+  m.sheet.open({ kind: "q", i: 0 });
+  typed(m, "median", "-50");
+  assert.equal(m.$('[data-pr="field-error"]').hidden, true);
+  assert.equal(m.drafts.get(m.model.questions[0].id).median, -50);
+});
+
+const permitsBelowZero = {
+  series: { id: "BPS-X", source: "census_permits", place: { kind: "county", id: "1", name: "X", state: "CA" }, unit: "housing units permitted", decimals: 0, adjustment: "NSA", cadence: "monthly" },
+  naive: { value: -107, period: "2027-01-18", seasonal_year: 2026, years_back: 1 },
+  spread: { low: -441, median: -107, high: 216 },
+};
+
+test("a click on the chart below 0, where the axis goes to show Naive, is held at 0 on a Series that can't be negative", () => {
+  const m = mount({ codes: ["CA"], overrides: { CA: permitsBelowZero } });
+  m.sheet.open({ kind: "q", i: 0 });
+  const chart = m.$('[data-pr="chart"]');
+  assert.ok(Number(chart.getAttribute("data-lo")) < -441, "the axis shows the band");
+  chart.getBoundingClientRect = () => ({ left: 0, top: 0, width: 480, height: 250 });
+  const slot = m.$('[data-pr="slot"]');
+  const x = Number(slot.getAttribute("x")) + 20;
+  chart.pointer("pointerdown", { target: slot, clientX: x, clientY: 224 });
+  chart.pointer("pointerup", { clientX: x, clientY: 224 });
+  assert.equal(m.drafts.get(m.model.questions[0].id).median, 0);
+});

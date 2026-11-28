@@ -13,6 +13,9 @@ export const MARKS = [
 export const stripText = (count) =>
   `Forecast ${count} real U.S. numbers before Monday 00:00 ET. A range that catches the Print without being wider than needed beats Naive → Points.`;
 
+/** The way in for a builder with an Agent (#20 point 9), from the strip and from Rules. agents.md is served from this origin. */
+export const AGENT_LINK = { href: "/agents.md", text: "Bring an Agent → agents.md" };
+
 export function createCoach({ storage }) {
   let state = { strip: false, marks: [] };
   try {
@@ -35,7 +38,8 @@ export function createCoach({ storage }) {
     }
   };
   return {
-    stripVisible: () => !state.strip,
+    /** The strip shows until the first Draft, and never to a Player who has saved a Forecast, on any device. */
+    stripVisible: (hasSavedForecast = false) => !state.strip && !hasSavedForecast,
     /** The visitor drafted: the strip is done and so is the first coach mark. */
     noteDraft() {
       if (!state.strip) {

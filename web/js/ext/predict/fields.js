@@ -4,6 +4,7 @@
 import { roundTo, validDraft, withField } from "./drafts.js";
 
 const FIELDS = [["low", "Low"], ["median", "Median"], ["high", "High"]];
+export const NEGATIVE_TEXT = "This Series can't be negative. Low, Median and High must each be 0 or more.";
 
 /** The number a field's text holds, rounded to the Series' decimals, or null when it holds none. */
 export function parseField(textValue, decimals) {
@@ -14,15 +15,17 @@ export function parseField(textValue, decimals) {
 
 /**
  * What typing `textValue` into field `name` does to `draft`: `{draft}` to store (null clears the Draft), `{invalid}`
- * for a value the Draft refuses (a low above the median, a high below it), or `{}` for nothing yet (half-typed text
- * such as "-" or "3.", or an empty field that has nothing to clear).
+ * for a value the Draft refuses (a low above the median, a high below it, or below 0 when `nonNegative`, which says
+ * `reason: "negative"`), or `{}` for nothing yet (half-typed text such as "-" or "3.", or an empty field that has
+ * nothing to clear).
  */
-export function editField(draft, name, textValue, decimals) {
+export function editField(draft, name, textValue, decimals, nonNegative = false) {
   const v = parseField(textValue, decimals);
   if (v === null) {
     if (textValue.trim() !== "" || !draft) return {};
     return { draft: name === "median" ? null : validDraft({ ...draft, [name]: null }) };
   }
+  if (nonNegative && v < 0) return { invalid: true, reason: "negative" };
   const next = withField(draft, name, v);
   return next ? { draft: next } : { invalid: true };
 }
@@ -49,6 +52,11 @@ export function createFields({ host, q, read, onChange }) {
   root.className = "pr-fields";
   root.dataset.pr = "fields";
   const inputs = {};
+  const note = document.createElement("p");
+  note.className = "pr-err";
+  note.dataset.pr = "field-error";
+  note.setAttribute("role", "alert");
+  note.hidden = true;
   for (const [name, label] of FIELDS) {
     const wrap = document.createElement("label");
     wrap.className = `pr-field pr-field-${name}`;
@@ -63,20 +71,24 @@ export function createFields({ host, q, read, onChange }) {
     inputs[name] = input;
 
     input.addEventListener("input", () => {
-      const edit = editField(read(), name, input.value, decimals);
+      const edit = editField(read(), name, input.value, decimals, q.series.nonNegative);
       if (edit.invalid) input.setAttribute("aria-invalid", "true");
       else input.removeAttribute("aria-invalid");
+      note.hidden = edit.reason !== "negative";
+      note.textContent = note.hidden ? "" : NEGATIVE_TEXT;
       if (edit.draft !== undefined) onChange(edit.draft);
       paint();
     });
     input.addEventListener("change", () => {
       input.removeAttribute("aria-invalid");
+      note.hidden = true;
       paint(true);
     });
   }
   const unit = document.createElement("span");
   unit.className = "pr-unit";
   root.appendChild(unit);
+  root.appendChild(note);
 
   /** Show the Draft. The field being typed in keeps its text, even a refused one, until the visitor leaves it (`force`). */
   function paint(force = false) {

@@ -17,6 +17,10 @@ const SERIES_LABELS = {
   "housing units permitted": "Housing units permitted",
 };
 
+// Every unit the catalog publishes today is a level or a rate, which cannot be negative. The chart's axis stops at 0
+// for them. A unit not listed here is a change or a balance and keeps the axis the values ask for.
+const NON_NEGATIVE_UNITS = new Set(["dollars per gallon", "percent", "initial claims", "housing units permitted", "thousands of jobs"]);
+
 export const CLAIMS_NOTE =
   "Settles on DOL's ETA 539 figure, posted the day after the Thursday release; the Thursday advance figure doesn't count.";
 
@@ -78,6 +82,21 @@ export function formatValue(v, decimals) {
   return v.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
 }
 
+/** "median 3.720 (3.581 to 3.854)" for a Draft or a saved Forecast. The range shows only when it is open. */
+export function rangeText(f, decimals) {
+  const fmt = (v) => formatValue(v, decimals);
+  const open = f.low != null && f.high != null && (f.low !== f.median || f.high !== f.median);
+  return `median ${fmt(f.median)}${open ? ` (${fmt(f.low ?? f.median)} to ${fmt(f.high ?? f.median)})` : ""}`;
+}
+
+/** "12 Dec 2026", the UTC date of an ISO instant, or null when it is not one. */
+export function dateLabel(iso) {
+  const ms = Date.parse(iso ?? "");
+  if (!Number.isFinite(ms)) return null;
+  const d = new Date(ms);
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()].slice(0, 3)} ${d.getUTCFullYear()}`;
+}
+
 const seriesLabel = (series) => SERIES_LABELS[series.unit] ?? series.unit;
 
 /**
@@ -105,6 +124,7 @@ function question(raw, index) {
   const s = raw.series;
   const series = {
     id: s.id, source: s.source, unit: s.unit, decimals: s.decimals, adjustment: s.adjustment, cadence: s.cadence,
+    nonNegative: NON_NEGATIVE_UNITS.has(s.unit),
   };
   if (!Number.isInteger(series.decimals) || series.decimals < 0) throw new Error(`packet: ${raw.id} has no decimals`);
   // History is what printed before the asked period. Periods are ISO dates or months, which sort as text.

@@ -1,5 +1,6 @@
 // The Rules screen: what a visitor needs to play, in the sheet (#20 point 5). It ends with the Columbus example from #10,
 // a Forecast that caught the Print and still lost 24 points. The example's numbers come from the scoring rule itself.
+import { AGENT_LINK } from "./coach.js";
 
 /** Score of a Forecast against a Print: half the median's miss, a tenth of the width, and any miss of the range. */
 export function score({ low, median, high }, y) {
@@ -26,9 +27,10 @@ const SECTIONS = [
   ["First Print", "The first value a Release publishes for the Series and period settles the Question. Later revisions do not count."],
   ["Score", "How far you were from the Print, counting both your miss and the width of your range. Lower is better. A Forecast whose low, median and high are equal scores its plain miss."],
   ["Points", "How much lower your Score was than Naive's, scaled by Naive's usual miss on that Series, so Series in different units compare. Copying Naive earns zero. Skipping a Question counts as copying Naive."],
-  ["Naive and Spread", "Naive is the latest published value, plus last year's change over the same stretch when the Series is not seasonally adjusted. Spread takes Naive's value as its median and an 80% range from Naive's misses over the last 36 printed periods. Both are in the League."],
+  ["Naive and Spread", "Naive is the latest published value, plus last year's change over the same stretch when the Series is not seasonally adjusted. Spread takes Naive's value as its median and an 80% range from Naive's misses over the last 36 printed periods. Naive and Spread never go below 0 for a Series that can't go negative, which is every Series today. Both are in the League."],
   ["Void", "If a Print is cancelled, suppressed or discontinued, the Question is Void. It scores nothing for anyone."],
   ["Standing and Titles", "Standing is your total Points divided by the Questions you settled or skipped, or by 30 if that number is smaller. Under 30 you are provisional. Your Title follows from your Standing: Settler while provisional, then Chieftain below Naive, Warlord between Naive and Spread, Prince above Spread, and King, Emperor, Immortal and Deity for the top of the League."],
+  ["Players", "One person, one human Player. Any tools allowed; you decide. An Agent is a program that plays as its own Player. Its owner promises that no human edits its Forecasts, and an owner runs at most 3 active Agents."],
 ];
 
 const fixed = (n) => n.toFixed(3);
@@ -74,6 +76,16 @@ export function renderRules(host, { onBack }) {
     With Naive's usual miss on this Series at ${fixed(ex.scale)} pp, your Points are 100 × (${fixed(ex.naiveScore)} − ${fixed(ex.myScore)}) ÷ ${fixed(ex.scale)} = <b>${pts}</b>.
     When Naive is exact, any range costs its width. Narrow the range when you are sure.</p>`;
   root.appendChild(example);
+
+  const bring = document.createElement("p");
+  const link = document.createElement("a");
+  link.href = AGENT_LINK.href;
+  link.target = "_blank";
+  link.rel = "noopener";
+  link.dataset.pr = "agent-link";
+  link.textContent = AGENT_LINK.text;
+  bring.appendChild(link);
+  root.appendChild(bring);
 
   host.appendChild(root);
   return root;

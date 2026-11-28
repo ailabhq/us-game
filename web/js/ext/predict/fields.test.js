@@ -141,6 +141,11 @@ test("editField says what an edit does", () => {
   assert.deepEqual(editField(d, "high", "3.9", 3), { draft: { median: 3.7, low: 3.6, high: 3.9 } });
   assert.deepEqual(editField(d, "low", "", 3), { draft: { median: 3.7, low: null, high: null } });
   assert.deepEqual(editField(d, "median", "", 3), { draft: null });
+  assert.deepEqual(editField(null, "median", "-50", 0, true), { invalid: true, reason: "negative" });
+  assert.deepEqual(editField(d, "low", "-3", 0, true), { invalid: true, reason: "negative" });
+  assert.deepEqual(editField(d, "high", "-3", 0, true), { invalid: true, reason: "negative" });
+  assert.deepEqual(editField(null, "median", "-50", 0, false), { draft: { median: -50, low: null, high: null } }, "a Series that can go negative takes it");
+  assert.deepEqual(editField(null, "median", "0", 0, true), { draft: { median: 0, low: null, high: null } }, "0 is not negative");
   assert.deepEqual(editField(null, "median", "", 3), {}, "nothing to clear");
   assert.deepEqual(editField(d, "high", "x", 3), {});
 });

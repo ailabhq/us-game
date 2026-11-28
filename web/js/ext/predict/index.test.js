@@ -41,3 +41,26 @@ test("a link's turn= survives in the hash until the Turn has loaded", () => {
   calls.hash.turn.set(null);
   assert.equal(calls.hash.turn.get(), null);
 });
+
+test("a return from GitHub is taken off the URL at install, and the rest of the URL stays", () => {
+  const writes = [];
+  const realHistory = globalThis.history;
+  globalThis.history = { state: null, replaceState: (...args) => writes.push(args) };
+  try {
+    globalThis.location = { pathname: "/", search: "?signin_error=account_too_new&joins_at=2026-12-12T00%3A00%3A00.000Z&x=1", hash: "#turn=review" };
+    install(fakeApp().app);
+    assert.deepEqual(writes, [[null, "", "/?x=1#turn=review"]]);
+
+    writes.length = 0;
+    globalThis.location = { pathname: "/", search: "?signup_name=Ada", hash: "#turn=review" };
+    install(fakeApp().app);
+    assert.deepEqual(writes, [[null, "", "/#turn=review"]]);
+
+    writes.length = 0;
+    globalThis.location = { pathname: "/", search: "?x=1", hash: "" };
+    install(fakeApp().app);
+    assert.deepEqual(writes, [], "a URL with none of them is left alone");
+  } finally {
+    globalThis.history = realHistory;
+  }
+});
