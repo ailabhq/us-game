@@ -694,7 +694,7 @@ export function createSheet({
     },
     /** The clock moved: the countdown, and the lock itself. */
     tick() {
-      if (!st.open || scenario) return;
+      if (!st.open) return;
       if (locked() && st.screen.kind !== "locked" && !SURVIVES_LOCK.has(st.screen.kind)) go({ kind: "locked" });
       else updateHeader();
     },

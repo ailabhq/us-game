@@ -176,3 +176,139 @@ test("Reveal on a total that is not a number stays on Review with the reason and
   assert.equal(results.getItem(KEY), JSON.stringify({ v: 1, best: 80, latest: 80 }), "the earlier best is still there");
   assert.deepEqual(results.written, [`${KEY}={"v":1,"best":80,"latest":80}`], "and nothing was written after it");
 });
+
+test("Back from Review goes to the last Question: no results, and no Print anywhere in the page", () => {
+  const m = mountScenario();
+  playAll(m, ["4.3", null, null, null]);
+  assert.ok(m.$('[data-pr="review"]'));
+  m.$('[data-pr="back"]').click();
+  assert.equal(m.sheet.screen.kind, "q");
+  assert.equal(m.sheet.screen.i, 3);
+  assert.equal(m.$('[data-pr="results"]'), null);
+  assert.equal(m.$('[data-pr="result"]'), null);
+  const page = m.html();
+  assert.ok(!page.includes("first seen"), "no first-seen time before Reveal");
+  for (const q of WARM.questions) assert.ok(!page.includes(q.happened), "no note before Reveal");
+  m.$('[data-pr="dot-review"]').click();
+  m.$('[data-pr="dot"][data-i="0"]').click();
+  assert.equal(m.sheet.screen.kind, "q", "a dot from Review shows its Question too");
+  assert.equal(m.$('[data-pr="results"]'), null);
+});
+
+test("Reveal settles on the visitor's Drafts: the card and the total are the Points of what was typed", () => {
+  const m = mountScenario();
+  playAll(m, exactOnQ1(WARM.questions[0].print.value));
+  m.$('[data-pr="reveal"]').click();
+  const q0 = WARM.questions[0];
+  const expected = settle(forecast(q0.print.value, q0.print.value, q0.print.value), pointForecast(q0.naive.value), q0.print.value, q0.scale).points;
+  assert.ok(expected > 50, "an exact forecast beats Naive by a lot");
+  const cards = m.all('[data-pr="result"]');
+  assert.equal(cards.length, 4, "every card shows at once");
+  assert.equal(cards[0].dataset.points, expected.toFixed(6));
+  assert.match(m.text('[data-pr="yours"]'), /^Forecast 4\.3$/);
+  assert.equal(m.$('[data-pr="total-points"]').dataset.points, expected.toFixed(6), "the others were skipped or left alone, which score 0");
+  for (const c of cards.slice(1)) assert.equal(c.dataset.points, (0).toFixed(6));
+  assert.equal(m.all('[data-pr="spread-points"]').length, 4, "Spread's Points are beside yours");
+  assert.equal(m.all('[data-pr="happened"]').length, 4);
+  assert.equal(m.api.calls.length, 0, "nothing went to the Worker");
+});
+
+test("Reveal keeps best and latest on this device, and a worse play keeps the best", () => {
+  const results = recordingStorage();
+  const m = mountScenario({ results });
+  assert.equal(results.getItem(KEY), null);
+  playAll(m, exactOnQ1(WARM.questions[0].print.value));
+  m.$('[data-pr="reveal"]').click();
+  const shown = Number(m.$('[data-pr="total-points"]').dataset.points);
+  const { v, best: first, latest } = JSON.parse(results.getItem(KEY));
+  assert.equal(v, 1);
+  assert.ok(first > 50 && Math.abs(first - shown) < 1e-6, "best is the total the page shows");
+  assert.equal(latest, first);
+  assert.match(m.text('[data-pr="total-record"]'), /^best \+\d+ · latest \+\d+ · practice, not counted$/);
+
+  m.$('[data-pr="replay"]').click();
+  for (let i = 0; i < 4; i++) m.$('[data-pr="skip"]').click();
+  m.$('[data-pr="reveal"]').click();
+  assert.deepEqual(JSON.parse(results.getItem(KEY)), { v: 1, best: first, latest: 0 }, "skipping everything scores 0 and keeps the best");
+  assert.match(m.text('[data-pr="total-record"]'), /^best \+\d+ · latest 0 · practice, not counted$/);
+  assert.deepEqual(results.written.map((w) => w.split("=")[0]), [KEY, KEY], "the Scenario's own key and nothing else");
+});
+
+test("Replay starts blank: no Draft, no field text, no results, and the record is left alone", () => {
+  const results = recordingStorage();
+  const m = mountScenario({ results });
+  playAll(m, exactOnQ1(WARM.questions[0].print.value));
+  m.$('[data-pr="reveal"]').click();
+  const record = results.getItem(KEY);
+  m.$('[data-pr="replay"]').click();
+  assert.equal(m.sheet.screen.kind, "q");
+  assert.equal(m.sheet.screen.i, 0);
+  assert.equal(m.$('[data-pr="field-median"]').value, "");
+  assert.equal(m.drafts.ids().length, 0);
+  assert.deepEqual(m.all('[data-pr="dot"]').map((d) => d.dataset.state), ["none", "none", "none", "none"]);
+  assert.equal(m.$('[data-pr="results"]'), null);
+  m.$('[data-pr="dot-review"]').click();
+  assert.equal(m.sheet.screen.kind, "review", "Review is reachable again, and results are not");
+  assert.equal(results.getItem(KEY), record, "Replay writes nothing");
+});
+
+test("once revealed a click on a dot goes back to the results, never to a Question or an early Review", () => {
+  const m = mountScenario();
+  playAll(m, exactOnQ1(WARM.questions[0].print.value));
+  m.$('[data-pr="reveal"]').click();
+  m.$('[data-pr="dot"][data-i="1"]').click();
+  assert.equal(m.sheet.screen.kind, "results");
+  m.$('[data-pr="dot-review"]').click();
+  assert.equal(m.sheet.screen.kind, "results");
+});
+
+test("a Scenario has no Lock: its Question opens, shows the Lock it stood at, and never counts down or locks", () => {
+  const m = mountScenario();
+  m.sheet.open({ kind: "q", i: 0 });
+  assert.ok(m.$('[data-pr="question"]'), "the 2019 Lock is long past, yet Question 1 shows");
+  assert.equal(m.$('[data-pr="locked"]'), null);
+  assert.match(m.text('[data-pr="lock"]'), /^As it stood at the Lock, \w{3} 13 May 2019 00:00 ET$/);
+  m.sheet.tick();
+  assert.equal(m.sheet.screen.kind, "q", "a tick does not lock it");
+  assert.doesNotMatch(m.text('[data-pr="lock"]'), /Locked|Locks|in \d/);
+  m.sheet.go({ kind: "review" });
+  assert.equal(m.sheet.screen.kind, "review");
+});
+
+test("a Scenario's Drafts are never stored, so they leave no key and a fresh page starts blank", () => {
+  const m = mountScenario();
+  m.sheet.open({ kind: "q", i: 0 });
+  fill(m, "4.3");
+  assert.equal(m.drafts.ids().length, 1);
+  assert.deepEqual(globalThis.localStorage.written, [], "nothing reached the page's storage");
+  assert.deepEqual(m.coachStorage.written, []);
+
+  const again = mountScenario();
+  again.sheet.open({ kind: "q", i: 0 });
+  assert.equal(again.$('[data-pr="field-median"]').value, "");
+});
+
+test("the Scenarios list shows each Scenario with its record, and a pick goes to onScenario", async () => {
+  const picked = [];
+  const results = recordingStorage();
+  results.setItem("predict:scenario:warmup-2019", JSON.stringify({ v: 1, best: 80, latest: 12 }));
+  const m = mountScenario({ results, onScenario: (id) => picked.push(id), onTurn: () => picked.push("turn") });
+  m.sheet.open({ kind: "q", i: 0 });
+  await settleAll();
+  assert.equal(m.$('[data-pr="scenarios-toggle"]').hidden, false);
+  m.$('[data-pr="scenarios-toggle"]').click();
+  assert.equal(m.all('[data-pr="scenario-open"]').length, 4);
+  assert.equal(m.$('[data-pr="scenario-record"]').textContent, "best +80 · latest +12 · practice, not counted");
+  m.$('[data-pr="scenario-open"][data-id="gas-spike-2022"]').click();
+  m.$('[data-pr="turn-open"]').click();
+  assert.deepEqual(picked, ["gas-spike-2022", "turn"]);
+});
+
+test("the strip's Warm-up link opens the Warm-up through onScenario", async () => {
+  const picked = [];
+  const live = mountLive({ onScenario: (id) => picked.push(id) });
+  live.sheet.open({ kind: "q", i: 0 });
+  await settleAll();
+  live.$('[data-pr="warmup"]').click();
+  assert.deepEqual(picked, ["warmup-2019"]);
+});
