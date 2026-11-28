@@ -346,6 +346,19 @@ test("a DELETE that fails keeps the saved Forecast on screen and says why", asyn
   assert.match(m.text('[data-pr="row"][data-i="1"]'), /Saved median 3\.100/);
 });
 
+test("a Question skipped on this device but saved from another reads as saved, never as Naive", () => {
+  const m = mount();
+  m.drafts.skip(m.model.questions[1].id);
+  m.sheet.setSession(PLAYER, [savedOn(m, 1)]);
+  m.sheet.open({ kind: "q", i: 1 });
+  assert.equal(m.$('[data-pr="skipped"]').hidden, true, "the server scores the saved Forecast at the Lock");
+  assert.equal(m.$('[data-pr="saved"]').hidden, false);
+  m.sheet.go({ kind: "review" });
+  assert.equal(m.$('[data-pr="row"][data-i="1"]').getAttribute("data-state"), "saved");
+  assert.equal(m.text('[data-pr="row"][data-i="1"]').includes("Naive"), false);
+  assert.match(m.text(".pr-sub"), / 0 skipped\./);
+});
+
 test("a DELETE the server answers with its own reason shows that reason", async () => {
   for (const [error, status, words] of [["locked", 409, /locked/], ["network", 0, /Could not reach/], ["not_found", 404, /no saved Forecast/]]) {
     const m = mount({ api: recordingApi({ deleteForecast: refused(error, status) }) });

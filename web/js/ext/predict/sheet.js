@@ -43,7 +43,8 @@ const STATE_WORDS = { draft: "Draft", skip: "Skipped", saved: "Saved", none: "No
 export const dotLabel = (i, placeName, state) => `Question ${i + 1}, ${placeName}: ${STATE_WORDS[state]}`;
 
 /**
- * The value text of a Review row, plain: the Draft, else Skip, else the saved Forecast, else the Naive fallback.
+ * The value text of a Review row, plain: the Draft, else the saved Forecast, else Skip, else the Naive fallback.
+ * A saved Forecast outranks a skip marker, because the server scores it at the Lock whatever this device skipped.
  * A Draft says why it is not saved when `error` is the reason a save was refused, and says so when `notSaved`.
  */
 export function reviewValue({ draft, skipped, saved, decimals, error, notSaved }) {
@@ -51,8 +52,8 @@ export function reviewValue({ draft, skipped, saved, decimals, error, notSaved }
     const text = rangeText(draft, decimals);
     return error ? `${text} · not saved: ${error}` : notSaved ? `${text} · not saved` : text;
   }
-  if (skipped) return "Skipped → Naive";
   if (saved) return `Saved ${rangeText(saved, decimals)} · v${saved.version} · receipt ${String(saved.receipt).slice(0, 4)}…`;
+  if (skipped) return "Skipped → Naive";
   return "Not answered → Naive";
 }
 
@@ -120,7 +121,7 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
 
   const q = (i) => model.questions[i];
   const locked = () => now() >= model.lockAt;
-  const draftState = (id) => (drafts.get(id) ? "draft" : drafts.isSkipped(id) ? "skip" : st.saved.has(id) ? "saved" : "none");
+  const draftState = (id) => (drafts.get(id) ? "draft" : st.saved.has(id) ? "saved" : drafts.isSkipped(id) ? "skip" : "none");
   const stripOn = () => coach.stripVisible(st.session.hasSavedForecast);
 
   function buildRoot() {
@@ -246,7 +247,7 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
     const x = q(st.screen.i);
     const skipped = body.querySelector('[data-pr="skipped"]');
     if (skipped) {
-      skipped.hidden = !drafts.isSkipped(x.id) || !!drafts.get(x.id);
+      skipped.hidden = !drafts.isSkipped(x.id) || !!drafts.get(x.id) || st.saved.has(x.id);
       skipped.textContent = st.withdrawn.has(x.id) ? WITHDRAWN_TEXT : SKIPPED_TEXT;
     }
     const saved = body.querySelector('[data-pr="saved"]');
@@ -316,7 +317,7 @@ export function createSheet({ app, model, drafts, place, coach, api, scenarios, 
       return reviewRowHtml(x, i, error ? "error" : draftState(x.id), value);
     });
     const nDraft = model.questions.filter((x) => drafts.get(x.id)).length;
-    const nSkip = model.questions.filter((x) => drafts.isSkipped(x.id)).length;
+    const nSkip = model.questions.filter((x) => drafts.isSkipped(x.id) && !st.saved.has(x.id)).length;
     const nSaved = model.questions.filter((x) => st.saved.has(x.id)).length;
     body.innerHTML = `<section class="pr-review" data-pr="review">
         <h2 class="pr-q" tabindex="-1">Review</h2>
