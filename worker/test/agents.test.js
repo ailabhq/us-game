@@ -295,6 +295,7 @@ describe("GET /api/agents/<id>/forecasts", () => {
     expect(forecasts).toEqual([expect.objectContaining({ question: gas, player: agent.id, version: 1, median: 2.5 })]);
     expect(await (await readForecasts(agent.id, { cookie: owner.cookie, turn: "2026-W51" })).json()).toEqual({ forecasts: [] });
     expect((await readForecasts(agent.id, { cookie: owner.cookie, turn: "W50" })).status).toBe(422);
+    expect((await readForecasts(agent.id, { cookie: owner.cookie, turn: "2026-W50x" })).status).toBe(422);
     await call(`/api/agents/${agent.id}/retire`, { method: "POST", cookie: owner.cookie });
     const retired = await readForecasts(agent.id, { cookie: owner.cookie });
     expect((await retired.json()).forecasts).toHaveLength(1);
