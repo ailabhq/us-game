@@ -147,8 +147,8 @@ button.pr-row:hover { border-color: var(--gold); }
 .pr-menuitem:hover, .pr-menuitem:focus-visible { background: rgba(201,164,92,.2); outline: none; }
 .pr-err { margin: 8px 0; padding: 6px 9px; font-size: 12px; border-left: 3px solid #d9674c; border-radius: 4px; background: rgba(217,103,76,.14); }
 .pr-err[hidden] { display: none; }
-.pr-row[data-state="error"] { border-color: #d9674c; }
-.pr-row[data-state="error"] .v { color: #f0a08c; }
+.pr-row[data-state="error"] { border-color: #d9674c; grid-template-columns: 22px 1fr; }
+.pr-row[data-state="error"] .v { grid-column: 2; text-align: left; color: #f0a08c; }
 .pr-row[data-state="saved"] { border-color: rgba(95,174,106,.6); }
 .pr-linkbtn { padding: 0 2px; cursor: pointer; border: none; background: none; color: var(--gold-bright); font: inherit; text-decoration: underline; }
 .pr-danger { background: linear-gradient(180deg, #7a3326, #54221a); border-color: #d9674c; color: #ffe3da; }
@@ -173,6 +173,7 @@ button.pr-row:hover { border-color: var(--gold); }
 .pr-agent-acts .pr-btn { margin: 0; padding: 4px 10px; font-size: 12px; }
 .pr-agent-fc { margin-top: 8px; }
 .pr-afcs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
-.pr-afc { display: grid; grid-template-columns: 1fr auto; gap: 8px; padding: 5px 8px; border-radius: 3px; background: rgba(0,0,0,.3); font-size: 12px; }
+.pr-afc { display: grid; gap: 2px; padding: 5px 8px; border-radius: 3px; background: rgba(0,0,0,.3); font-size: 12px; }
 .pr-afc .t small { display: block; color: var(--ink-dim); font-size: 11px; }
-.pr-afc .v { font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; }
+.pr-afc .v { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.pr-account a, .pr-token a, .pr-rules a { color: var(--gold-bright); }
