@@ -5,10 +5,10 @@
 // results, result, points, spread-points, happened, replay, turn-open.
 import { esc } from "../../format.js";
 import { countdown } from "./chip.js";
-import { AGENT_LINK, stripText } from "./coach.js";
+import { AGENT_LINK, createCoach, stripText } from "./coach.js";
 import { createChart } from "./chart.js";
 import { etLabel, formatValue, periodLabel, rangeText } from "./data.js";
-import { effective } from "./drafts.js";
+import { effective, memoryStorage } from "./drafts.js";
 import { createFields } from "./fields.js";
 import { renderRules } from "./rules.js";
 import {
@@ -113,11 +113,14 @@ export function screenFromHash(v, total) {
  * session or the saved Forecasts changed, so the chip can recount.
  */
 export function createSheet({
-  app, model, drafts, place, coach, api, scenario = null, scenarios, onScenario, onTurn, signupName = "",
+  app, model, drafts, place, coach: liveCoach, api, scenario = null, scenarios, onScenario, onTurn, signupName = "",
   now = Date.now, onScreen, onSession, returnFocus,
 }) {
   const total = model.questions.length;
   const label = scenario ? `Scenario ${scenario.title}` : `Turn ${model.turn}`;
+  // A Scenario's help marks live and die with the sheet. The live Turn's first-visit help (its strip, Warm-up link
+  // and marks) is the live Turn's: a Scenario never reads it or writes it.
+  const coach = scenario ? createCoach({ storage: memoryStorage() }) : liveCoach;
   const st = {
     screen: { kind: "q", i: 0 }, session: NO_SESSION, saved: new Map(), open: false, rulesFrom: null, accountFrom: null,
     signupName, saving: false, saveErrors: new Map(), withdrawing: null, withdrawErrors: new Map(), withdrawn: new Set(),
@@ -230,12 +233,12 @@ export function createSheet({
         <span class="pr-key pr-key-spread"></span>Spread <b>${formatValue(x.spread.low, x.series.decimals)} to ${formatValue(x.spread.high, x.series.decimals)}</b></p>
       <div class="pr-fieldswrap"></div>
       <p class="pr-skipped" data-pr="skipped" hidden>${esc(SKIPPED_TEXT)}</p>
-      <p class="pr-saved" data-pr="saved" hidden><span data-pr="saved-text"></span> <button type="button" class="pr-linkbtn" data-pr="edit-saved">Edit</button></p>
-      <p class="pr-err" role="alert" data-pr="withdraw-error" hidden></p>
+      ${scenario ? "" : `<p class="pr-saved" data-pr="saved" hidden><span data-pr="saved-text"></span> <button type="button" class="pr-linkbtn" data-pr="edit-saved">Edit</button></p>
+      <p class="pr-err" role="alert" data-pr="withdraw-error" hidden></p>`}
       <nav class="pr-nav">
         <button type="button" class="pr-btn" data-pr="back"${i === 0 ? " disabled" : ""}>← Back</button>
         <button type="button" class="pr-btn" data-pr="skip">Skip</button>
-        <button type="button" class="pr-btn" data-pr="withdraw" title="Remove your saved Forecast. This Question then counts as Naive." hidden>Withdraw</button>
+        ${scenario ? "" : `<button type="button" class="pr-btn" data-pr="withdraw" title="Remove your saved Forecast. This Question then counts as Naive." hidden>Withdraw</button>`}
         <button type="button" class="pr-btn pr-primary" data-pr="next">${i === total - 1 ? "Review →" : "Next →"}</button>
       </nav>`;
     const draft = drafts.get(x.id);
@@ -278,6 +281,7 @@ export function createSheet({
         saved.querySelector('[data-pr="edit-saved"]').hidden = !!drafts.get(x.id) || locked();
       }
     }
+    if (scenario) return; // a Scenario has no saved Forecast to show, withdraw or fail to withdraw
     const withdrawing = st.withdrawing === x.id;
     body.querySelector('[data-pr="skip"]').hidden = !!f;
     const withdraw = body.querySelector('[data-pr="withdraw"]');
