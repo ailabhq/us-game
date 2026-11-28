@@ -260,6 +260,12 @@ class GovernorTest(unittest.TestCase):
                               {"dee": played({"Q4": fc(0.1), "Q5": fc(0.1)}), "cy": played({"Q4": fc(0.3), "Q5": fc(0.2)})})
         self.assertEqual(self.governors(first, second)[STATE]["player"], "dee")
 
+    def test_a_forecast_on_a_void_question_is_not_a_players_first_forecast_in_the_state(self):
+        void = ("2026-W49", {"turn": "2026-W49", "questions": [question("Q0", "void")],
+                             "players": {"dee": {"n": 0, "points": 0.0, "forecasts": {"Q0": fc(0.0)}, "skips": []}}})
+        second = settled_turn("2026-W50", [f"Q{i}" for i in range(1, 6)], {"dee": self.five([0.1] * 5), "cy": self.five([0.1] * 5)})
+        self.assertEqual(self.governors(void, second)[STATE], {"player": "cy", "n": 5, "standing": 0.1})
+
     def test_a_governor_needs_a_standing_above_zero_and_five_questions(self):
         zero = settled_turn("2026-W50", [f"Q{i}" for i in range(1, 6)], {"ada": self.five([0.1, -0.1, 0.2, -0.2, 0.0])})
         self.assertEqual(self.governors(zero), {})
