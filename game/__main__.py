@@ -41,6 +41,11 @@
       once a Turn has locked, and voids.json or errata.json under turns/. Nothing settles after --now.
   players export [--data DIR]
       Write players.json from the Worker's GET /api/ops/players, once its shape checks out.
+  league build [--data DIR]
+      Write league.json, records/<player>.json and turns/<turn>/changes.json from every scores.json,
+      players.json and sanctions.json: Standing, rank, Titles, Governors and Golden ages. Reads
+      each Question's state from its packet and never reads scenarios/. Refuses a missing players.json
+      and a sanctions.json under turns/.
   Every turn command reads the sources' schedules to check postponements.json.
   questions, lock and players read WORKER_ORIGIN, which is https or loopback http, and questions
   sync and players export OPS_TOKEN. lock upgrade reads GAME_ALLOW_LOOPBACK_CALENDARS=1 for a stub.
@@ -63,7 +68,7 @@ from http.client import HTTPException
 from pathlib import Path
 from types import ModuleType
 
-from . import ledger, proofs, raw, settlement, turns, worker_client
+from . import league, ledger, proofs, raw, settlement, turns, worker_client
 from .baselines import WINDOW, Baselines, Ineligible, baselines, printed
 from .clock import ET, lock_at, turn_id
 from .ledger import Conflict, Ledger
@@ -530,6 +535,20 @@ def cmd_players_export(args) -> int:
     return 0
 
 
+def cmd_league_build(args) -> int:
+    try:
+        written = league.run(args.data)
+    except (settlement.Refused, OSError, ValueError) as exc:
+        sys.exit(f"league build: {exc}")
+    if written is None:
+        print("no Turn has a scores.json")
+        return 0
+    print(f"{written.players} Players, {written.turns} Turns, {written.governors} Governors; league.json "
+          f"{'written' if written.table else 'unchanged'}; {written.records} records and {written.changes} "
+          "changes files written")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python3 -m game", description="The prediction game's pipeline.")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -635,6 +654,12 @@ def main(argv: list[str] | None = None) -> int:
     p = players_sub.add_parser("export", help="write players.json from the Worker")
     with_data(p)
     p.set_defaults(run=cmd_players_export)
+
+    p = sub.add_parser("league", help="Standing, Titles, Governors and Golden ages")
+    league_sub = p.add_subparsers(dest="league_command", required=True)
+    p = league_sub.add_parser("build", help="write league.json, records and changes from every scores.json")
+    with_data(p)
+    p.set_defaults(run=cmd_league_build)
 
     args = parser.parse_args(argv)
     return args.run(args)
