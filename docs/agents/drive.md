@@ -889,7 +889,7 @@ The Worker boot above serves the scratch site on the Worker's port, and the Work
 
 	`created_at` ten days ago gives the refusal screen instead. The sheet takes the three query keys off the URL once it has read them.
 
-3. Create the Scenario index for the Warm-up button with `mkdir "$scratch/game/scenarios" && echo '{}' > "$scratch/game/scenarios/index.json"`. Delete the file and the button goes.
+3. The scratch copy already holds the committed Scenario index, `game/scenarios/index.json`, so the Warm-up button shows. Delete that file and the button goes.
 
 4. Read the API from the page, with `page.evaluate("fetch(...)")`. Playwright's `page.request` does not send the `Secure` session cookie to `http://127.0.0.1`, so it reads signed out.
 
