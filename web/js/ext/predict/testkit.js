@@ -433,3 +433,98 @@ export function recordingApi(answers = {}) {
 export const settle = async () => {
   for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r));
 };
+
+// --- Release week: the files of a locked Turn --------------------------------------------------------------------
+
+export const PRINT_AT = Date.parse("2026-12-08T15:00:00.000Z");
+export const WEEK_LOCK = Date.parse("2026-12-07T05:00:00.000Z");
+export const AFTER_PRINT = Date.parse("2026-12-09T05:00:00.000Z");
+export const BEFORE_PRINT = Date.parse("2026-12-08T12:00:00.000Z");
+
+export const WEEK_PLAYER = { ada: "11111111-aaaa", bot: "22222222-bbbb", bea: "33333333-cccc", cy: "44444444-dddd" };
+const ID = WEEK_PLAYER;
+
+const weekQuestion = (code, place, release, extra = {}) => ({
+  ...gasQuestion(code, extra),
+  id: `EIA-${code}/2026-12-07`, period: "2026-12-07", release,
+  series: { ...gasQuestion(code).series, place },
+});
+
+/**
+ * The files of 2026-W50 as the pipeline writes them: three Questions in two Releases, a dump of three Players, scores with
+ * the first Release landed, the League and the Turn's changes. `over` replaces any file whole.
+ */
+export function weekFiles(over = {}) {
+  const eia = { id: "eia-2026-12-08", at: new Date(PRINT_AT).toISOString() };
+  const dol = { id: "dol_claims-2026-12-05", at: "2026-12-11T13:30:00.000Z" };
+  const packet = {
+    turn: "2026-W50", lock_at: new Date(WEEK_LOCK).toISOString(), as_of: new Date(WEEK_LOCK).toISOString(), seed: "x", featured: [], releases: [],
+    questions: [
+      weekQuestion("BOSTON", { kind: "metro", id: "14460", name: "Boston", state: "MA" }, eia),
+      weekQuestion("OH", { kind: "state", id: "39", name: "Ohio", state: "OH" }, eia),
+      {
+        ...weekQuestion("AR", { kind: "state", id: "05", name: "Arkansas", state: "AR" }, dol), id: "DOL-AR/2026-12-05", period: "2026-12-05", scale: 100,
+        series: { id: "DOL-AR", source: "dol_claims", place: { kind: "state", id: "05", name: "Arkansas", state: "AR" }, unit: "initial claims", decimals: 0, adjustment: "NSA", cadence: "weekly", week_ends: "Saturday" },
+        naive: { value: 2000, period: "2026-11-28", seasonal_year: 2025, years_back: 1 }, spread: { low: 1800, median: 2000, high: 2300 },
+        history: gasQuestion("AR").history.map((h) => ({ ...h, value: Math.round(h.value * 640) })),
+      },
+    ],
+  };
+  const fc = (player, question, low, median, high, extra = {}) => ({
+    player, question, low, median, high, model: null, rationale: null, receipt: "ab", server_time: "2026-12-02T12:00:00.000Z", version: 1, ...extra,
+  });
+  const dump = {
+    lock_at: packet.lock_at, questions: packet.questions.map((q) => q.id),
+    forecasts: [
+      fc(ID.ada, "EIA-BOSTON/2026-12-07", 2.9, 3.0, 3.1),
+      fc(ID.ada, "EIA-OH/2026-12-07", 3.5, 3.6, 3.7),
+      fc(ID.bot, "EIA-BOSTON/2026-12-07", 3.0, 3.1, 3.2, { model: "claude-opus-5, web search on", rationale: "Gas moves slowly." }),
+      fc(ID.bea, "EIA-OH/2026-12-07", 3.0, 3.1, 3.2),
+      fc(ID.bea, "DOL-AR/2026-12-05", 1800, 2000, 2200),
+    ],
+  };
+  const sq = (id, series, period, status, extra = {}) => ({
+    id, series, period, scale: 0.1, status,
+    naive: { value: 3.1, score: status === "settled" ? 0.2 : null, points: 0 },
+    spread: { low: 3.0, median: 3.1, high: 3.25, score: status === "settled" ? 0.1 : null, points: status === "settled" ? 50 : 0 },
+    ...extra,
+  });
+  const scores = {
+    turn: "2026-W50", lock_at: packet.lock_at,
+    questions: [
+      sq("EIA-BOSTON/2026-12-07", "EIA-BOSTON", "2026-12-07", "settled", { print: 3.0 }),
+      sq("EIA-OH/2026-12-07", "EIA-OH", "2026-12-07", "settled", { print: 3.9 }),
+      sq("DOL-AR/2026-12-05", "DOL-AR", "2026-12-05", "pending"),
+    ],
+    players: {
+      [ID.ada]: { n: 2, points: 25.5, skips: [], forecasts: {
+        "EIA-BOSTON/2026-12-07": { low: 2.9, median: 3.0, high: 3.1, score: 0.0133, points: -14.5 },
+        "EIA-OH/2026-12-07": { low: 3.5, median: 3.6, high: 3.7, score: 0.3, points: 40 },
+      } },
+      [ID.bot]: { n: 1, points: 60, skips: ["EIA-OH/2026-12-07"], forecasts: { "EIA-BOSTON/2026-12-07": { low: 3.0, median: 3.1, high: 3.2, score: 0.1, points: 60 } } },
+      [ID.bea]: { n: 1, points: -10, skips: ["EIA-BOSTON/2026-12-07"], forecasts: { "EIA-OH/2026-12-07": { low: 3.0, median: 3.1, high: 3.2, score: 0.5, points: -10 } } },
+    },
+  };
+  const row = (id, name, kind, rank, extra = {}) => ({
+    id, name, kind, owner: null, operator_run: false, retired: false, points: 0, n: 2, standing: 0.1, provisional: true, rank,
+    title: "Settler", excluded: false, governs: [], golden_age: null, ...extra,
+  });
+  const league = {
+    through: "2026-W50",
+    baselines: [
+      { id: "naive", name: "Naive", kind: "baseline", points: 0, n: 3, standing: 0 },
+      { id: "spread", name: "Spread", kind: "baseline", points: 100, n: 3, standing: 3.3 },
+    ],
+    players: [
+      row(ID.bot, "Bot", "agent", 1, { owner: "Ada", points: 60 }),
+      row(ID.ada, "Ada", "human", 2, { points: 25.5, title: "Warlord", golden_age: { since: "2026-W48", turns: 3 } }),
+      row(ID.bea, "Bea", "human", 3, { points: -10, title: "Chieftain" }),
+    ],
+    governors: {},
+  };
+  const changes = {
+    turn: "2026-W50", titles: [{ player: ID.ada, from: "Settler", to: "Warlord" }, { player: ID.bea, from: "Settler", to: "Chieftain" }],
+    governors: [], golden_ages: { started: [{ player: ID.ada, since: "2026-W48" }], ended: [] },
+  };
+  return { packet, dump, scores, league, changes, ...over };
+}
