@@ -25,7 +25,7 @@ test("install registers its hooks and waits for the extensions event to load the
   globalThis.location = { hash: "" };
   const { app, calls } = fakeApp();
   install(app);
-  assert.deepEqual(Object.keys(calls.hash), ["turn"]);
+  assert.deepEqual(Object.keys(calls.hash), ["turn", "scenario"]);
   assert.deepEqual(Object.keys(calls.on).sort(), ["extensions", "mapclick", "mode"]);
   assert.equal(calls.on.mapclick({}), false, "no Turn yet: the click is left to the City view");
   assert.equal(calls.on.mode(), undefined);
@@ -40,4 +40,16 @@ test("a link's turn= survives in the hash until the Turn has loaded", () => {
   assert.equal(calls.hash.turn.get(), "review", "and follows a link followed meanwhile");
   calls.hash.turn.set(null);
   assert.equal(calls.hash.turn.get(), null);
+});
+
+test("a link's scenario= is registered with core's hash state and survives until the Turn module has loaded", () => {
+  globalThis.location = { hash: "#scenario=warmup-2019" };
+  const { app, calls } = fakeApp();
+  install(app);
+  assert.equal(calls.hash.scenario.get(), "warmup-2019", "core keeps only registered keys, so a write before the load keeps this one");
+  assert.equal(calls.hash.turn.get(), null, "a Scenario link is not a Turn link");
+  calls.hash.scenario.set("gas-spike-2022");
+  assert.equal(calls.hash.scenario.get(), "gas-spike-2022");
+  calls.hash.scenario.set(null);
+  assert.equal(calls.hash.scenario.get(), null);
 });
