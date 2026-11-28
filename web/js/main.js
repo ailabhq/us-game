@@ -1193,6 +1193,7 @@ async function main() {
       rebuildMinimap();
       describeCanvas();
       requestDraw();
+      events.emit("lens", lens);
     }
   }
   Object.assign(app, {
@@ -1297,6 +1298,7 @@ async function main() {
   requestAnimationFrame(() => setTimeout(kickEager, 0));
   setTimeout(kickEager, 400);
   // Extensions load after the first frame is on its way; a missing extension folder is fine.
+  app.on("extensions", () => dock.settle());
   installExtensions(app);
 }
 

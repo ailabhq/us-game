@@ -770,3 +770,63 @@ tmux -L <lane> new-session -d -s game -c "$PWD"
 tmux -L <lane> send-keys -t game 'python3 -m game baselines FX-NSA-M --now 2026-12-07T05:00Z --ledger tests/fixtures/game/ledger; echo "exit $?"' Enter
 tmux -L <lane> capture-pane -p -t game > /tmp/swarm-<pr-id>/worker-<n>/<slug>.txt
 ```
+
+## Play the open Turn on the map
+
+The Turn sheet and the Turn chip read `data/game/current.json` and the open Turn's packet. The committed `web/data/game` holds no open Turn, so a site served from `web/` shows neither. A lane gets one by serving a copy of `web/` whose `data/game` is a scratch folder with a Turn opened in it. Nothing in the checkout changes, so no open Turn can reach a commit.
+
+1. Build the scratch site. `$scratch` is a folder of your own. The loop links every file of `web/` except `data`, and every folder of `web/data` except `game`:
+
+	```sh
+	scratch=<a folder of your own>
+	mkdir -p "$scratch/web/data"
+	for f in web/*; do [ "$f" = web/data ] || ln -sfn "$PWD/$f" "$scratch/web/"; done
+	for f in web/data/*; do [ "$f" = web/data/game ] || ln -sfn "$PWD/$f" "$scratch/web/data/"; done
+	cp -R web/data/game "$scratch/game" && ln -sfn "$scratch/game" "$scratch/web/data/game"
+	python3 -m game turn open --now 2026-11-27T21:00Z --offline --data "$scratch/game"
+	```
+
+	At that `--now` the open Turn is 2026-W49 and locks at `2026-11-30T05:00:00.000Z`. Another `--now` opens another Turn, as the Turns section shows. Delete `$scratch` when the lane is done.
+
+2. Serve it. For the site alone, `python3 -m http.server <port> --bind 127.0.0.1 --directory "$scratch/web"`, started in tmux like the other servers. With the Worker, add `--assets "$scratch/web"` to the `wrangler dev` command line, after the `--`, so the Turn sheet and the API share one origin.
+
+3. Set the clock in the page, not the server. The sheet counts down and drops Drafts by `Date.now()` in the browser. Install the Playwright clock before the first load, then move it:
+
+	```python
+	page.clock.install(time="2026-11-27T21:00:00Z")   # before page.goto
+	page.goto("http://127.0.0.1:<port>/")
+	page.wait_for_selector("#pr-chip")                 # the Turn has loaded; the chip is not there before
+	page.clock.set_system_time("2026-11-30T05:00:00Z") # the Lock; the next load or tick sees it
+	page.clock.run_for(3_600_005)                      # fires the chip's hourly tick, so a page left open sees the Lock
+	```
+
+	While more than a day remains the chip repaints on the hour, 5 ms past it, so a shorter `run_for` fires nothing and the page keeps the open Turn. `page.clock.fast_forward(3_600_005)` does the same without running the timers in between. Both leave the page on `Turn 2026-W49 · locked` and the locked sheet.
+
+	The Worker keeps its own clock, `X-Dev-Now`, for saves. Without a Worker, `/api/session` answers 404 and the sheet reads as signed out. That adds one console line, "Failed to load resource", per load, and so does the Scenario index until P23 adds it.
+
+The sheet docks on landing when the hash names no `city`, `state`, `view` or `advisor` key. A hash with `turn=<n>` opens it on Question n, `turn=review` on Review and `turn=rules` on Rules. The sheet writes the same key as you move.
+
+| Handle | Meaning |
+|---|---|
+| `#pr-chip` | The Turn chip in the top bar. It appears once the open Turn's packet has loaded, and not at all when there is no Turn or the packet fails. `.lbl` reads `Turn 2026-W49 · locks in 2d 7h · 0/10`, where the last figure counts Questions with a Draft or a saved Forecast, and `Turn 2026-W49 · locked` after the Lock. On a bar up to 1500px wide `.pr-short` (`2d 7h · 0/10`, or `locked`) shows instead of `.lbl`, so `inner_text` reads whichever shows. The button's `aria-label` is always the whole text. `aria-pressed` is true while the sheet is open. |
+| `[data-pr=sheet]` | The sheet's root, in the right dock. Absent when the sheet is closed. |
+| `[data-pr=lock]`, `[data-pr=account]` | The Lock line and the account line, "Not signed in · drafts kept on this device" when signed out, and "Not signed in" once the Lock has deleted the Drafts. |
+| `[data-pr=dot][data-i]` | Progress dots, 0-based. `data-state` is `draft`, `saved`, `skip` or `none`, `aria-label` says it ("Question 3, Denver: Draft", "Skipped", "Saved" or "Not answered"), and `aria-current` marks the shown one. `[data-pr=dot-review]` opens Review. |
+| `[data-pr=question]` | The heading, "<Series> in <place>, <period>?". A metro reads "Boston metro". |
+| `[data-pr=note-claims]`, `[data-pr=note-fallback]` | The claims note and the fallback Naive note, when the Question carries them. |
+| `[data-pr=chart]` | The SVG. `data-lo` and `data-hi` are the y-domain. `[data-pr=ytick]` are its tick labels. |
+| `[data-pr=slot]` | The next-period column. A click in it sets the median, and a drag opens a symmetric range. Drive it with `page.mouse` at a client y that `data-lo`, `data-hi` and the slot's box give. |
+| `[data-pr=naive]`, `[data-pr=spread]` | The Naive dot and the Spread band, with `data-value` or `data-low` and `data-high`. |
+| `[data-pr=median-handle]`, `[data-pr=low-handle]`, `[data-pr=high-handle]` | The Draft's handles, sliders with `data-value`, `aria-valuemin` and `aria-valuemax`. All three are hidden until the Draft has a median. From then on Low and High sit at the median until the range opens, with class `pr-handle-idle`, and ArrowUp and ArrowDown on one opens that end. |
+| `[data-pr=field-low]`, `[data-pr=field-median]`, `[data-pr=field-high]` | The typed fields. `fill()` sets them, and `aria-invalid` marks a refused value. Low and High are disabled until there is a median. |
+| `[data-pr=back]`, `[data-pr=skip]`, `[data-pr=next]` | The navigation. Skip moves on. Next on Question 10 reads "Review →". |
+| `[data-pr=review]`, `[data-pr=row][data-i]` | Review and its rows. A row's `data-state` is `draft`, `skip`, `saved` or `none`, and skipped or unanswered rows read "→ Naive". |
+| `[data-pr=signin]` | "Sign in with GitHub to save", a link to `/auth/github?return=%2F%23turn%3Dreview`. Absent when signed in. |
+| `[data-pr=rules-open]`, `[data-pr=rules]`, `[data-pr=columbus]` | The "?" button, the Rules screen and its Columbus example. |
+| `[data-pr=strip]`, `[data-pr=coach]` | The first-visit strip and the shown coach mark, whose `data-mark` is `click`, `baselines` or `skip`. |
+| `localStorage["predict:drafts:<turn id>"]` | The Drafts and skips. The key is gone once the Lock has passed. |
+| `localStorage["predict:coach"]` | The strip and coach marks already dismissed on this device. |
+
+Arrow keys: with focus anywhere in the sheet but a field, ← and → move between Questions, and the map does not pan. With focus on the page, they pan the map.
+
+`node --test web/js/ext/predict/` runs the unit tests. On Node 22 and later `package.json` points the directory at `run-tests.js`, which imports every `*.test.js`, because those versions would otherwise load `index.js` as the test file and pass with no test run. A new test file needs nothing added.
