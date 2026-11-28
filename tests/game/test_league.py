@@ -148,6 +148,14 @@ class TitleTest(unittest.TestCase):
         excluded = ladder({"ada": 9.0, "bob": 6.0}, sanctions=Sanctions(excluded={"ada": "x"})).table
         self.assertEqual(self.titles(excluded), {"ada": None, "bob": "Deity"})
 
+    def test_deity_is_the_top_player_whatever_their_standing_against_spread(self):
+        at = self.titles(ladder({"ada": 15.0, "bob": 3.0}, spread=0.5).table)
+        below = self.titles(ladder({"ada": 6.0, "bob": 3.0}, spread=0.5).table)
+        negative = self.titles(ladder({"ada": -3.0, "bob": -6.0}, spread=0.5).table)
+        self.assertEqual(at, {"ada": "Deity", "bob": "Warlord"})
+        self.assertEqual(below, {"ada": "Deity", "bob": "Warlord"})
+        self.assertEqual(negative, {"ada": "Deity", "bob": "Chieftain"})
+
     def test_a_provisional_leader_stays_settler_and_is_no_part_of_the_percentiles(self):
         points = {f"p{i}": 3.0 + i for i in range(8)}
         table = ladder(points, spread=0.0, extra={"prov": skipped(500.0, QIDS30[:29])}).table
@@ -236,10 +244,10 @@ class GovernorTest(unittest.TestCase):
 
     def test_a_tie_in_standing_and_n_goes_to_the_earlier_first_forecast(self):
         first = settled_turn("2026-W49", ["Q1", "Q2", "Q3"],
-                             {"cy": played({"Q1": fc(0.1), "Q2": fc(0.1), "Q3": fc(0.1)}), "dee": skipped(0.0, ["Q1", "Q2", "Q3"])})
+                             {"dee": played({"Q1": fc(0.1), "Q2": fc(0.1), "Q3": fc(0.1)}), "cy": skipped(0.0, ["Q1", "Q2", "Q3"])})
         second = settled_turn("2026-W50", ["Q4", "Q5"],
-                              {"cy": played({"Q4": fc(0.1), "Q5": fc(0.1)}), "dee": played({"Q4": fc(0.3), "Q5": fc(0.2)})})
-        self.assertEqual(self.governors(first, second)[STATE]["player"], "cy")
+                              {"dee": played({"Q4": fc(0.1), "Q5": fc(0.1)}), "cy": played({"Q4": fc(0.3), "Q5": fc(0.2)})})
+        self.assertEqual(self.governors(first, second)[STATE]["player"], "dee")
 
     def test_a_governor_needs_a_standing_above_zero_and_five_questions(self):
         zero = settled_turn("2026-W50", [f"Q{i}" for i in range(1, 6)], {"ada": self.five([0.1, -0.1, 0.2, -0.2, 0.0])})
