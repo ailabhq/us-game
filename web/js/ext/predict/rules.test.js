@@ -1,6 +1,8 @@
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { columbusExample, points, renderRules, score } from "./rules.js";
+import { readFileSync } from "node:fs";
+import { columbusExample, renderRules } from "./rules.js";
+import { points, wis } from "./scoring.js";
 import { createDocument } from "./testkit.js";
 
 const realDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
@@ -18,10 +20,14 @@ test("the Columbus example caught the Print and still lost 24 points", () => {
   assert.ok(Math.abs(ex.myScore - 0.04) < 1e-12);
 });
 
-test("the Score and Points follow game/scoring.py", () => {
-  assert.ok(Math.abs(score({ low: 4.1, median: 4.2, high: 4.4 }, 4.3) - (2 / 3) * (0.05 + 0.03)) < 1e-12);
-  assert.ok(Math.abs(score({ low: 3, median: 3, high: 3 }, 4) - 1) < 1e-12, "equal ends score the plain miss");
-  assert.equal(points(0.2, 0.1, 0.1), 100);
+test("the worked example's Scores and Points come from scoring.js, and rules.js has no scoring arithmetic of its own", () => {
+  const ex = columbusExample();
+  assert.equal(ex.myScore, wis(ex.mine, ex.print));
+  assert.equal(ex.naiveScore, wis(ex.naive, ex.print));
+  assert.equal(ex.points, Math.round(points(wis(ex.naive, ex.print), wis(ex.mine, ex.print), ex.scale)));
+  const source = readFileSync(new URL("./rules.js", import.meta.url), "utf8");
+  assert.match(source, /from "\.\/scoring\.js"/);
+  assert.doesNotMatch(source, /Math\.(abs|max|min)\(|\b2 \/ 3\b|\b0\.1 \*|\b100 \*/, "no copy of the Score or Points formula");
 });
 
 test("the Rules say Naive and Spread never go below 0 for a Series that can't go negative", () => {
