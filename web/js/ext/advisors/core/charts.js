@@ -8,7 +8,7 @@
 //   smallMultiples(host, opts) a grid of small panels
 //   rampLegend / swatchLegend / sizeLegend → HTML strings
 // Every chart calls opts.onHover(item | null) and opts.onClick(item) and returns {setHot(key), el, ...}.
-import { esc, fin, clamp, scale, ticks, logTicks, rampColor } from "./util.js";
+import { esc, fin, clamp, scale, ticks, logTicks } from "./util.js";
 
 /** Delegated hover / focus / click on [data-key] children. */
 function wire(root, find, { onHover, onClick }) {
@@ -290,5 +290,3 @@ export function sizeLegend(values, r, fmt = String, label = "") {
   }).join("");
   return `<div class="adv-legend size">${label ? `<span class="t">${esc(label)}</span>` : ""}<svg width="${x + 20}" height="${H}" aria-hidden="true">${circles}</svg></div>`;
 }
-
-export { rampColor };

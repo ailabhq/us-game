@@ -4,8 +4,6 @@ export { esc } from "../../../format.js";
 export const fin = Number.isFinite;
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export const ratio = (a, b) => (fin(a) && fin(b) && b !== 0 ? a / b : null);
-export const sum = (list, f = (x) => x) => list.reduce((a, x) => { const v = f(x); return fin(v) ? a + v : a; }, 0);
-export const uid = (() => { let n = 0; return (p = "adv") => `${p}-${++n}`; })();
 
 export function quantile(sortedVals, q) {
   if (!sortedVals.length) return null;

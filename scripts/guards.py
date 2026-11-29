@@ -13,7 +13,8 @@ copies            jscpd over web/js, worker/src and game; key is a file pair, va
 swallowed-errors  `.catch(() => null)` and friends, and `catch {}` with nothing inside, in web/js and worker/src
 file-size         line budget per file; a few named files have their own, every other file has the default
 dead-code         knip (web/js, worker/src) and vulture (game); knip runs in production mode, so an export only a
-                  test imports counts as dead
+                  test imports counts as dead. A file knip cannot reach from its entries fails too: its exports
+                  would go unchecked
 
 Needs node (npx), and uvx or pip for vulture. Tool versions are pinned below.
 """
@@ -177,20 +178,29 @@ def knip_config(entry: list[str], project: list[str]) -> dict:
     }
 
 
+# web/js/ext/index.js loads each extension with import(spec), a computed path knip cannot follow, so every
+# extension's index.js is an entry. Anything else loaded that way shows up as an unreachable file and fails.
 KNIP_WEB = knip_config(
-    ["web/js/main.js", "web/dev/gallery.js", "web/dev/trailer/main.js"],
+    ["web/js/main.js", "web/js/ext/*/index.js", "web/dev/gallery.js", "web/dev/trailer/main.js"],
     ["web/js/**/*.js", *(f"!**/{g}" for g in NON_PRODUCTION)],
 )
 KNIP_WORKER = knip_config(["worker/src/index.js"], ["worker/src/**/*.js"])
 
 
-def scan_knip(config: dict) -> Scan:
+UNREACHABLE = "unreachable file"
+UNREACHABLE_FIX = (
+    "knip finds no import path to this file, so it checks none of its exports. If it is loaded by import(spec), "
+    "add its entry to KNIP_WEB in scripts/guards.py. Otherwise delete it."
+)
+
+
+def scan_knip(config: dict, directory: Path = ROOT) -> Scan:
     with tempfile.TemporaryDirectory() as tmp:
         cfg = Path(tmp) / "knip.json"
         cfg.write_text(json.dumps(config))
         proc = run(
-            ["npx", "--yes", KNIP, "--directory", str(ROOT), "--config", str(cfg), "--include",
-             "exports,types,nsExports,nsTypes", "--reporter", "json", "--no-progress", "--no-config-hints"]
+            ["npx", "--yes", KNIP, "--directory", str(directory), "--config", str(cfg), "--include",
+             "exports,types,nsExports,nsTypes,files", "--reporter", "json", "--no-progress", "--no-config-hints"]
         )
     try:
         issues = json.loads(proc.stdout)["issues"]
@@ -198,6 +208,8 @@ def scan_knip(config: dict) -> Scan:
         raise ToolError(f"knip gave no JSON (exit {proc.returncode}): {(proc.stderr or proc.stdout).strip()[-400:]}") from None
     scan = Scan()
     for issue in issues:
+        if issue.get("files"):
+            scan.add(f"{issue['file']} | {UNREACHABLE}", f"{issue['file']}:1", UNREACHABLE_FIX)
         for kind in ("exports", "types", "nsExports", "nsTypes"):
             for e in issue.get(kind, []):
                 scan.add(f"{issue['file']}#{e['name']}", f"{issue['file']}:{e['line']}", f"unused export `{e['name']}`")
@@ -295,7 +307,7 @@ def fresh(rule: str, scan: Scan, baseline: dict) -> dict:
     if rule == "file-size":
         return {"default": baseline.get("file-size", {}).get("default", DEFAULT_CEILING),
                 "files": {p: scan.found[p] for p in NAMED_BUDGETS}}
-    return dict(sorted(scan.found.items()))
+    return {k: n for k, n in sorted(scan.found.items()) if not k.endswith(f" | {UNREACHABLE}")}
 
 
 def write_baseline(baseline: dict) -> None:
