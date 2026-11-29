@@ -134,6 +134,11 @@ describe("the app's page for a path link", () => {
     const { html: page } = await get(`/r/${P.ada}/2026-W50`, { files: long });
     expect(og(page, "og:title")).toBe(`${"A".repeat(199)}\u2026`);
     expect(og(page, "twitter:title", "name")).toBe(`${"A".repeat(199)}\u2026`);
+    const owner = weekFiles();
+    owner.league.players.find((p) => p.id === P.bot).owner = "A".repeat(10000);
+    const { html: agent } = await get(`/r/${P.bot}/2026-W50`, { files: owner });
+    expect(og(agent, "og:description")).toBe(`Agent of ${"A".repeat(190)}\u2026`);
+    expect(og(agent, "twitter:description", "name")).toBe(og(agent, "og:description"));
   });
 
   it("escapes a Player's name in the attribute it lands in", async () => {

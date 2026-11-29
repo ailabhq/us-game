@@ -278,6 +278,9 @@ test("the card a link asked for opens once: the visitor's own closing of it is n
   assert.equal(cardOf(m, OHIO).querySelector('[data-pr="everyone"]').hidden, true);
   m.sheet.setWeek(m.build(P.ada), { weekPlace: m.weekPlace });
   assert.equal(cardOf(m, OHIO).querySelector('[data-pr="everyone"]').hidden, true, "a newer week does not open it again");
+  m.sheet.go({ kind: "week" });
+  assert.equal(m.all('[aria-current="true"]').length, 0, "a week drawn afresh marks no card: the request was spent");
+  assert.equal(cardOf(m, OHIO).querySelector('[data-pr="everyone"]').hidden, true);
 });
 
 test("a card asked for and not yet shown is dropped when the visitor leaves the week", () => {
