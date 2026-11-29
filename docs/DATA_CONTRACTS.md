@@ -747,11 +747,16 @@ Extensions live in `web/js/ext/<name>/index.js` and export `install(app)`; `ext/
 
 **Data.**
 * `app.data.<name>`: the core files (`world`, `cities`, `states`, `nation`, `lenses`, `resources`, `sources`) are loaded
-  before anything runs. Optional files: `undefined` until loaded, `null` when missing (404) or invalid.
-* `app.loadData(name) → Promise<data | null>`: loads `data/<name>.json` once (cached promise; later calls return the same
-  promise) and sets `app.data[name]`. Emits `"data"` `{name, data}` when it arrives. `infrastructure`, `military`,
-  `wonders`, `trade` are requested automatically right after the first frame; `citizens`, `districts`, `disasters` (and
-  `counties`) only when something calls `loadData`. `app.loadCounties()` = `app.loadData("counties")`.
+  before anything runs. A core file that is absent (`lenses`, `resources`, `sources` and `states` may be) loads as `null`;
+  one whose request fails stops the page with the load error, as `world` and `cities` do. Optional files: `undefined` until
+  loaded, `null` when missing (404, or a host's own page instead of JSON).
+* `app.loadData(name) → Promise<data | null>`: loads `data/<name>.json` and sets `app.data[name]`. Once it has answered, later
+  calls return the same answer without a request. It resolves `null` when the file is missing and rejects when the request
+  failed (network, a 5xx, no answer in 20 seconds); a failure is not kept, so the next call asks again, and a caller that
+  asks on every camera move must wait between asks. Emits `"data"` `{name, data}` once, when the answer arrives.
+  `infrastructure`, `military`, `wonders`, `trade` are requested automatically right after the first frame; `citizens`,
+  `districts`, `disasters` (and `counties`) only when something calls `loadData`. `app.loadCounties()` =
+  `app.loadData("counties")`.
 
 **Static map layers** (art that belongs in the cached map, drawn once per cache render):
 

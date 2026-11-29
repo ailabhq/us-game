@@ -289,7 +289,11 @@ export function createLenses(app, { data = createWeekData(), documentRef = globa
           if (at) out.set(q.id, { place: { kind: at.kind, id: String(at.id), name: at.name, state: at.state }, at: Date.parse(q.release?.at) });
         }
         return out;
-      }).catch(() => new Map()));
+      }, (err) => {
+        packets.delete(turn);
+        console.warn(`predict: the packet of ${turn} did not load for My record`, err);
+        return new Map();
+      }));
     }
     return packets.get(turn);
   }
@@ -297,7 +301,13 @@ export function createLenses(app, { data = createWeekData(), documentRef = globa
   async function showRecord(week) {
     const id = week.meId;
     if (!id) return;
-    if (!records.has(id)) records.set(id, data.record(id).catch(() => null));
+    if (!records.has(id)) {
+      records.set(id, data.record(id).catch((err) => {
+        records.delete(id);
+        console.warn("predict: My record did not load", err);
+        return null;
+      }));
+    }
     const record = await records.get(id);
     if (!record && !week.questions.some((c) => c.status === "landed" && c.mine)) return;
     const turns = [...new Set((record?.questions ?? []).map((r) => r.turn))];

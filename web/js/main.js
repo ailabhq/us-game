@@ -19,27 +19,27 @@ import { resourceFilterSig, layerActive, layerError, Z as LAYER_Z } from "./rend
 import { installExtensions } from "./ext/index.js";
 import { initShare } from "./app/share.js";
 import { initHelp } from "./app/help.js";
+import { createLoader } from "./app/loader.js";
 
 const { drawStatic, drawOverlay, OCEAN_BG } = mapRender;
 
-async function loadJSON(name, optional = false) {
-  try {
-    const r = await fetch(`data/${name}.json`);
-    if (!r.ok) throw new Error(`data/${name}.json: HTTP ${r.status}`);
-    return await r.json();
-  } catch (err) {
-    if (optional) return null;
-    throw err;
-  }
-}
+const loader = createLoader();
+
+// A file that may be absent loads as null when it is missing (404). A failed request throws, optional or not.
+const loadJSON = (name, optional = false) => loader.read(`data/${name}.json`, { optional });
 
 // Optional data files (docs/DATA_CONTRACTS.md). Small map-layer files are fetched right after the first frame; the
 // others only when something asks for them (app.loadData(name)). A missing file (404) loads as null.
 const EAGER_DATA = ["infrastructure", "military", "wonders", "trade"];
 const DATA_NAME = /^[a-z0-9_-]+$/;
+// How long a sign-in return keeps the splash for the Turn sheet before the map shows alone.
+const SPLASH_CEILING_MS = 6000;
 
 // render/snapshot.js draws a whole view into any canvas; optional, with a local fallback.
-const snapshotModule = import("./render/snapshot.js").catch(() => null);
+const snapshotModule = import("./render/snapshot.js").catch((err) => {
+  console.warn("render/snapshot.js did not load; using the local fallback", err);
+  return null;
+});
 
 const PANEL_W = 394; // city panel width + margins (css #city-panel)
 const TOPBAR_H = 40;
@@ -1138,17 +1138,18 @@ async function main() {
   // --- extension API ---------------------------------------------------------------------------------------------
   // The `app` object handed to ext/*/install(app) and exposed as window.__app. See the README of this API in
   // app/api.js and the summary below; names here are a stable contract with the extensions in ext/.
-  const dataLoads = new Map(); // name → Promise<data | null>
-  function loadData(name) {
-    if (!DATA_NAME.test(String(name))) return Promise.reject(new Error(`loadData: bad name "${name}"`));
-    if (!dataLoads.has(name)) {
-      dataLoads.set(name, loadJSON(name, true).then((d) => {
-        app.data[name] = d ?? null;
-        events.emit("data", { name, data: app.data[name] });
-        return app.data[name];
-      }));
+  const loaded = new Set(); // names whose answer is in app.data
+  /** Loads data/<name>.json once it has answered. Resolves null when the file is missing; rejects when the request failed, and the next call asks again. */
+  async function loadData(name) {
+    if (!DATA_NAME.test(String(name))) throw new Error(`loadData: bad name "${name}"`);
+    const answer = await loader.load(`data/${name}.json`, { optional: true, keep: true });
+    if (answer.status === "failed") throw new Error(`data/${name}.json: ${answer.error}`);
+    if (!loaded.has(name)) {
+      loaded.add(name);
+      app.data[name] = answer.status === "ok" ? answer.value ?? null : null;
+      events.emit("data", { name, data: app.data[name] });
     }
-    return dataLoads.get(name);
+    return app.data[name];
   }
   function registerStaticLayer(l) {
     if (!l || !l.id || typeof l.draw !== "function") throw new Error("registerStaticLayer({id, z, draw(ctx, vp, w, o)})");
@@ -1291,15 +1292,22 @@ async function main() {
   dock.render(null, null);
   url.applyCurrent(true); // after the home fit, so "at" zoom is relative to it
   // A return from GitHub sign-in keeps the splash until the Turn sheet it opens is up (predict/index.js lifts it), so the
-  // map is never shown alone while the Turn's module and packet load. Any other load shows the map at once.
+  // map is never shown alone while the Turn's module and packet load. Any other load shows the map at once. If the Turn
+  // has not lifted it by the ceiling (a request that hangs), the map shows alone, as it did before the splash was held.
   const splash = document.getElementById("loading");
-  if (/[?&](?:signin_error|signup_name)=/.test(location.search)) splash.textContent = "Finishing sign-in…";
-  else splash.remove();
   app.endSplash = () => splash.remove();
+  if (/[?&](?:signin_error|signup_name)=/.test(location.search)) {
+    splash.textContent = "Finishing sign-in…";
+    setTimeout(app.endSplash, SPLASH_CEILING_MS);
+  } else splash.remove();
   // Small optional map-layer files load once the first frame is on screen (extensions can await app.loadData).
   // (A timer backs up the frame callback, which never fires while the page is in a background tab.)
   let eagerKicked = false;
-  const kickEager = () => { if (!eagerKicked) { eagerKicked = true; EAGER_DATA.forEach((n) => loadData(n)); } };
+  const kickEager = () => {
+    if (eagerKicked) return;
+    eagerKicked = true;
+    for (const n of EAGER_DATA) loadData(n).catch((err) => console.warn(`data/${n}.json did not load`, err));
+  };
   requestAnimationFrame(() => setTimeout(kickEager, 0));
   setTimeout(kickEager, 400);
   // Extensions load after the first frame is on its way; a missing extension folder is fine.

@@ -21,7 +21,7 @@ export function loadPainter() {
         if (typeof f === "function") external = f;
         cache.clear();
       },
-      () => { /* unavailable: the fallback draws */ },
+      (err) => console.warn("render/art/people.js did not load; the City View's own figures draw", err),
     );
   }
   return tried;

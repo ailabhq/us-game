@@ -453,6 +453,7 @@ export async function install(app) {
   // render/banners.js draws a badge on banners that show their yield row (zoomed in) when app.state.cityBadges
   // (Map id → {label, color}) has one. districts.json is big, so it loads only once the map is zoomed in that far.
   const BADGE_RPX = 24; // banners.js shows yield rows above this hex radius
+  const BADGE_RETRY_MS = 30_000; // after districts.json fails to load
   function setBadges(dd) {
     if (!dd?.cities) return;
     const map = new Map();
@@ -463,8 +464,14 @@ export async function install(app) {
     app.state.cityBadges = map;
     app.requestDraw();
   }
+  // A failed load leaves app.data.districts undefined, so the camera would ask on every move: it waits before asking again.
+  let badgesFailedAt = -Infinity;
   const wantBadges = (Rpx) => {
-    if (Rpx > BADGE_RPX && app.data.districts === undefined) app.loadData("districts").catch(() => {});
+    if (Rpx <= BADGE_RPX || app.data.districts !== undefined || performance.now() - badgesFailedAt < BADGE_RETRY_MS) return;
+    app.loadData("districts").catch((err) => {
+      badgesFailedAt = performance.now();
+      console.warn("city view: district badges did not load", err);
+    });
   };
   app.on("data", (e) => { if (e?.name === "districts") setBadges(e.data); });
   app.on("camera", (e) => wantBadges(e?.Rpx ?? 0));

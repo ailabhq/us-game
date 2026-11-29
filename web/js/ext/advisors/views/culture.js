@@ -18,7 +18,10 @@ const DIS_COLOR = { hurricane: "#4f9ad6", flood: "#2fa4b8", fire: "#e8774a", sev
 
 export async function mount(ctx) {
   const { app, data, el, link } = ctx;
-  const disastersP = app.loadData("disasters").catch(() => null); // lazy: only this advisor needs it
+  const disastersP = app.loadData("disasters").catch((err) => { // lazy: only this advisor needs it
+    console.warn("advisors: disasters.json did not load, so the disaster figures are left out", err);
+    return null;
+  });
   const won = await app.loadData("wonders");
   const { states: stLevel, counties } = data.levels;
   const lensFaith = app.lensById?.get("faith"), lensTrad = app.lensById?.get("faith_tradition");

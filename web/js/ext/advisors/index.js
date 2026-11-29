@@ -65,7 +65,14 @@ export function install(app) {
   const tip = createMapTip();
   const canvas = document.getElementById("map");
 
-  const ensureData = () => (dataP ??= app.loadCounties().catch(() => null).then(() => (data = buildData(app))));
+  // A failed load is not kept: the next open asks again. The caller below shows the error.
+  const ensureData = () => (dataP ??= app.loadCounties().then(
+    () => (data = buildData(app)),
+    (err) => {
+      dataP = null;
+      throw err;
+    },
+  ));
 
   // --- top-bar button ---------------------------------------------------------------------------------------------
   const btn = app.ui.addTopButton({

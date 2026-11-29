@@ -1,4 +1,4 @@
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { AFTER_PRINT, createDocument, WEEK_PLAYER as P, weekFiles } from "./testkit.js";
 import { buildWeek } from "./week.js";
@@ -188,20 +188,22 @@ function lensesRig({ week, record = null, packets = {}, recordFails = false, leg
   const doc = createDocument();
   const legendEl = doc.createElement("div");
   const fetches = { record: 0, packet: [] };
+  const fails = { record: recordFails, packet: false };
   const data = {
     record: async () => {
       fetches.record++;
-      if (recordFails) throw new Error("offline");
+      if (fails.record) throw new Error("offline");
       return record;
     },
     packet: async (turn) => {
       fetches.packet.push(turn);
+      if (fails.packet) throw new Error("offline");
       return packets[turn] ?? null;
     },
   };
   const lenses = createLenses(app, { data, now: () => AFTER_PRINT, documentRef: legend ? { getElementById: (id) => (id === "legend" ? legendEl : null) } : null });
   const settle = () => new Promise((r) => setTimeout(r, 0));
-  return { app, calls, lenses, legendEl, fetches, settle, doc };
+  return { app, calls, lenses, legendEl, fetches, fails, settle, doc };
 }
 
 const richWeek = (meId = P.ada) => {
@@ -255,6 +257,27 @@ test("a record that will not load or a packet that is missing leaves the other l
   both.lenses.set(richWeek());
   await both.settle();
   assert.deepEqual(both.calls.lens.at(-1).lens.values.slice(0, 4), [52, -14.5, -14.5, 52], "an earlier Turn's 12 and this week's 40 are Ohio's 52");
+});
+
+test("a record or a packet that failed to load is asked for again with the next week, not kept as empty for the page's life", async () => {
+  mock.method(console, "warn", () => {});
+  const packet = { questions: [{ id: "EIA-OH/2026-11-30", release: { at: "2026-12-01T15:00:00.000Z" }, series: { place: { kind: "state", id: 39, name: "Ohio", state: "OH" } } }] };
+  const r = lensesRig({ record: { questions: [{ turn: "2026-W49", question: "EIA-OH/2026-11-30", result: "settled", points: 12 }] }, packets: { "2026-W49": packet }, recordFails: true });
+  r.lenses.set(richWeek());
+  await r.settle();
+  assert.deepEqual(r.calls.lens.at(-1).lens.values.slice(0, 4), [40, -14.5, -14.5, 40], "the record is down: this week's Points alone");
+
+  r.fails.record = false;
+  r.fails.packet = true;
+  r.lenses.set(richWeek());
+  await r.settle();
+  assert.deepEqual(r.calls.lens.at(-1).lens.values.slice(0, 4), [40, -14.5, -14.5, 40], "the record is back but its packet is down: still this week's Points alone");
+
+  r.fails.packet = false;
+  r.lenses.set(richWeek());
+  await r.settle();
+  assert.deepEqual(r.calls.lens.at(-1).lens.values.slice(0, 4), [52, -14.5, -14.5, 52], "both answer: the earlier Turn's 12 joins Ohio's 40 without a reload");
+  mock.restoreAll();
 });
 
 test("the Human and Agent buttons go under the Governors legend once, and a click registers the filtered lens", async () => {

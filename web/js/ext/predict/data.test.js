@@ -1,4 +1,4 @@
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { CLAIMS_NOTE, SCENARIO_CLAIMS_NOTE, createData, etLabel, formatValue, normalizeScenario, normalizeTurn, periodLabel, shortPeriod, yearsBefore } from "./data.js";
@@ -105,7 +105,22 @@ test("the Turn files are fetched with revalidation, and a missing file is not an
   assert.ok(calls.every(([, cache]) => cache === "no-cache"));
   assert.ok(!calls.some(([u]) => u.includes("series.json")), "series.json is never read");
   await assert.rejects(data.turn("2026-W50"), /no packet/);
-  assert.equal(await createData({ fetchFn: async () => ({ ok: true, status: 200, json: async () => { throw new Error("html"); } }) }).current(), null);
+  const page = { ok: true, status: 200, json: async () => JSON.parse("<!doctype html>") };
+  assert.equal(await createData({ fetchFn: async () => page }).current(), null, "a host's own page for a missing file reads as missing");
+  const down = createData({ fetchFn: async () => ({ ok: false, status: 503, json: async () => null }) });
+  await assert.rejects(down.current(), /http_503/, "a server that failed is not a missing file");
+});
+
+test("a Scenario list that failed to load is asked for again, and one that loaded is kept", async () => {
+  mock.method(console, "warn", () => {});
+  const answers = [{ ok: false, status: 503, json: async () => null }, { ok: true, status: 200, json: async () => ({ scenarios: [{ id: "warmup-2019", title: "Warm-up", brief: "b", questions: 4 }] }) }];
+  let calls = 0;
+  const data = createData({ fetchFn: async () => answers[calls++] });
+  assert.equal(await data.scenarioIndex(), null, "an outage reads as no list for now");
+  assert.deepEqual((await data.scenarioIndex()).map((s) => s.id), ["warmup-2019"], "and the next ask goes to the server again");
+  await data.scenarioIndex();
+  assert.equal(calls, 2, "a list that loaded is not asked for again");
+  mock.restoreAll();
 });
 
 const ROOT = new URL("../../../data/game/scenarios/", import.meta.url);

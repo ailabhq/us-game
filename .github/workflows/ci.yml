@@ -60,6 +60,9 @@ jobs:
       - name: Predict extension tests
         if: hashFiles('web/js/ext/predict/**') != ''
         run: node --test web/js/ext/predict/
+      - name: Loader tests
+        if: hashFiles('web/js/app/*.test.js') != ''
+        run: node --test web/js/app/*.test.js
       # ~/.npm persists between jobs, so the install comes from its cache.
       - name: Worker tests
         if: hashFiles('worker/package.json') != ''

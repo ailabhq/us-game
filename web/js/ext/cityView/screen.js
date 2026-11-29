@@ -417,19 +417,32 @@ export function render(el, m, h) {
     if (!czHost.isConnected) return;
     czHost.innerHTML = citizensHtml(m, data ?? null);
     mountCitizens(czHost, m, data);
-  }, () => { if (czHost.isConnected) czHost.innerHTML = citizensHtml(m, null); });
+  }, (err) => {
+    console.warn("city view: citizens.json did not load", err);
+    if (czHost.isConnected) czHost.innerHTML = citizensHtml(m, null);
+  });
   const dHost = el.querySelector("[data-districts]");
   const typeSlot = el.querySelector("[data-ctype]");
-  Promise.all([h.loadData?.("districts"), Promise.resolve(h.loadData?.("military")).catch(() => null)]).then(([dd, mil]) => {
+  const military = Promise.resolve(h.loadData?.("military")).catch((err) => {
+    console.warn("city view: military.json did not load, so bases are left out", err);
+    return null;
+  });
+  Promise.all([h.loadData?.("districts"), military]).then(([dd, mil]) => {
     if (!dHost.isConnected) return;
     dHost.innerHTML = districtsHtml(m, dd ?? null, mil ?? null);
     typeSlot.innerHTML = badgeHtml(m, dd ?? null);
     h.onDistricts?.(dd ? cityDistricts(dd, mil, m.city.id) : []);
-  }, () => { if (dHost.isConnected) dHost.innerHTML = districtsHtml(m, null, null); });
+  }, (err) => {
+    console.warn("city view: districts.json did not load", err);
+    if (dHost.isConnected) dHost.innerHTML = districtsHtml(m, null, null);
+  });
 
   // Member counties arrive with counties.json (loaded once, on demand).
   const host = el.querySelector("[data-counties]");
   Promise.resolve(h.loadCounties()).then((data) => {
     if (host.isConnected) host.innerHTML = countiesTable(m, data);
-  }, () => { if (host.isConnected) host.innerHTML = `<p class="muted cv-note">County table not available.</p>`; });
+  }, (err) => {
+    console.warn("city view: counties.json did not load", err);
+    if (host.isConnected) host.innerHTML = `<p class="muted cv-note">County table not available.</p>`;
+  });
 }

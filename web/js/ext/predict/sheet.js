@@ -1,7 +1,7 @@
 // The Turn sheet: a guided pass through the open Turn in the right dock, one Question per screen, then Review.
 // Hooks for tests and lanes are the data-pr attributes: sheet, dot, question, chart, slot, naive, spread, field-low,
 // field-median, field-high, back, skip, withdraw, withdraw-error, next, review, row, signin, save, signup, refusal,
-// account, account-signin, account-name, bar, save-error,
+// account, account-signin, account-name, account-retry, bar, save-error, retry,
 // agents, delete, rules, strip, coach, views, view-turn, view-week, player-title. Release week (timeline.js) adds week.
 // A Scenario adds scenarios-toggle, scenario-panel, scenario-open, brief, reveal, results, result, points, spread-points,
 // happened, replay, turn-open, share-scenario. The Share popover (share.js) and the reminder offer (remind.js) add
@@ -65,11 +65,15 @@ const ACCOUNT_STAGES = {
   lockedOut: () => ({ text: "Not signed in", action: null }),
   lockedNameless: () => ({ text: "Signed in with GitHub", action: null }),
   scenario: () => ({ text: SCENARIO_LABEL, action: null }),
+  unreachable: (session) => (session.retrying
+    ? { text: "Checking your account\u2026", action: null }
+    : { text: "Could not check your account", action: { kind: "button", hook: "account-retry", label: "Try again" } }),
 };
 
-/** The stage of the account line. After the Lock the Drafts are gone, so no stage asks the visitor to sign in to save. */
+/** The stage of the account line. After the Lock the Drafts are gone, so no stage asks the visitor to sign in to save. A session that could not be read is its own stage: it is not signed out. */
 export function accountStage(session, { locked = false, scenario = false, naming = false } = {}) {
   if (scenario) return "scenario";
+  if (session.error) return "unreachable";
   if (session.player) return "player";
   if (session.signedIn) return locked ? "lockedNameless" : naming ? "naming" : "nameless";
   return locked ? "lockedOut" : "out";
@@ -124,11 +128,16 @@ const bold = (text) => ({ bold: text });
 /**
  * The save bar at the bottom of the sheet is a function of the account stage and what the visitor holds: one message,
  * and at most one action, whose label names the next step. `message` is plain strings and {bold} spans. `state` is
- * "todo", "error" (a save came back refused) or "done" (everything answered is saved). No stage but the three of a
- * visitor who can still save has a bar, so the name form, a locked Turn and a Scenario show none.
+ * "todo", "error" (a save came back refused, or the account could not be read) or "done" (everything answered is saved).
+ * No stage but the three of a visitor who can still save, and the one that could not be read, has a bar, so the name
+ * form, a locked Turn and a Scenario show none.
  */
-export function saveBar(stage, { nDraft, nSaved, saving = false, failed = 0 }) {
+export function saveBar(stage, { nDraft, nSaved, saving = false, failed = 0, error = null, retrying = false }) {
   const unsaved = [bold(draftsText(nDraft)), " on this device \u00b7 not saved yet"];
+  if (stage === "unreachable") {
+    const kept = nDraft ? [bold(draftsText(nDraft)), " kept on this device \u00b7 "] : [];
+    return { state: "error", message: [...kept, errorText(error)], action: { kind: "button", hook: "retry", label: retrying ? "Checking\u2026" : "Try again", disabled: retrying } };
+  }
   if (stage === "out") return { state: "todo", message: unsaved, action: { kind: "link", hook: "signin", label: "Sign in with GitHub to save" } };
   if (stage === "nameless") return { state: "todo", message: unsaved, action: { kind: "button", hook: "finish-signup", label: "Choose your name" } };
   if (stage !== "player") return null;
@@ -200,7 +209,7 @@ export function screenFromHash(v, total) {
  */
 export function createSheet({
   app, model, drafts, place, coach: liveCoach, api, scenario = null, scenarios, onScenario, onTurn, signupName = "",
-  now = Date.now, onScreen, onSession, returnFocus, share = null, remind = null, onUnpin,
+  now = Date.now, onScreen, onSession, onRetrySession, returnFocus, share = null, remind = null, onUnpin,
 }) {
   const total = model.questions.length;
   const label = scenario ? `Scenario ${scenario.title}` : `Turn ${model.turn}`;
@@ -289,7 +298,9 @@ export function createSheet({
     const onScreen = st.screen.kind === "q" || st.screen.kind === "review";
     const stage = accountStage(st.session, { locked: locked(), scenario: !!scenario });
     const { drafts: nDraft, saved: nSaved } = counts();
-    const spec = onScreen ? saveBar(stage, { nDraft, nSaved, saving: st.saving, failed: st.saveErrors.size }) : null;
+    const spec = onScreen
+      ? saveBar(stage, { nDraft, nSaved, saving: st.saving, failed: st.saveErrors.size, error: st.session.error ?? null, retrying: !!st.session.retrying })
+      : null;
     const html = spec ? saveBarHtml(spec, signInHref(api)) : "";
     root.classList.toggle("pr-barred", !!spec);
     bar.hidden = !spec;
@@ -580,8 +591,9 @@ export function createSheet({
 
   /** A new Player: their session replaces the signed-in-only one, and the visitor lands on Review to save. */
   async function finishSignup(session) {
-    const forecasts = session.hasSavedForecast ? await api.forecasts(model.turn) : [];
-    setSession(session, forecasts);
+    const read = session.hasSavedForecast ? await api.forecasts(model.turn) : { ok: true, forecasts: [] };
+    if (read.ok) setSession(session, read.forecasts);
+    else setSessionError(read.error);
     if (st.open) go({ kind: "review" }, { focus: true });
   }
 
@@ -785,6 +797,8 @@ export function createSheet({
       case "menu-delete": return go({ kind: menuChoice(t.dataset.pr) }, { focus: true });
       case "finish-signup":
       case "account-name": return go({ kind: "signup" }, { focus: true });
+      case "account-retry":
+      case "retry": return retrySession();
       case "save": return void save();
       case "edit-saved": {
         const x = q(s.i);
@@ -891,9 +905,24 @@ export function createSheet({
     onScreen?.();
   }
 
+  /**
+   * The session or the saved Forecasts could not be read. That is not signed out: the account line and the bar say so, the
+   * Drafts stay, and the visitor can ask again. A session the Worker says has ended is signed out, as a refused save treats it.
+   */
+  function setSessionError(error) {
+    setSession(error === "no_session" ? NO_SESSION : { ...NO_SESSION, error }, []);
+  }
+
+  function retrySession() {
+    if (!onRetrySession || !st.session.error || st.session.retrying) return;
+    st.session = { ...st.session, retrying: true };
+    updateHeader();
+    onRetrySession();
+  }
+
   /** The session and the visitor's saved Forecasts have arrived, or changed. */
   function setSession(session, forecasts) {
-    const first = !st.sessionKnown;
+    const first = !st.sessionKnown || !!st.session.error; // the first answer that is not an error
     st.session = session;
     st.saved = new Map(forecasts.map((f) => [f.question, f]));
     onSession?.(); // may pin the week again for this visitor: while the session is unknown that redraws the loading screen
@@ -933,6 +962,7 @@ export function createSheet({
     lostDock,
     go,
     setSession,
+    setSessionError,
     setWeek,
     /**
      * Scroll the Release-week card of a Question into view and mark it, as a click on its place on the map does. While the week
@@ -962,7 +992,7 @@ export function createSheet({
       } else go({ kind: "week" });
     },
     get week() { return st.week; },
-    /** The session the sheet holds: {player, signedIn, hasSavedForecast}. */
+    /** The session the sheet holds: {player, signedIn, hasSavedForecast}, plus `error` when it could not be read. */
     get session() { return st.session; },
     get isOpen() { return st.open; },
     get screen() { return st.screen; },

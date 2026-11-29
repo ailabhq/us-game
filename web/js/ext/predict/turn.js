@@ -273,6 +273,7 @@ export function createTurnRuntime(app, pending) {
     const sheet = createSheet({
       app, model, drafts, place, coach, api, scenarios, share, remind, onScenario: (id) => openScenario(id, { focus: true }), now: () => Date.now(),
       signupName: signin?.signupName ?? "",
+      onRetrySession: () => loadAccount(turn),
       onSession() {
         chip.setCounts(counts());
         release.refreshSession();
@@ -303,12 +304,17 @@ export function createTurnRuntime(app, pending) {
     loadAccount(turn);
   }
 
-  /** The session and saved Forecasts arrive after the sheet is up. A host with no Worker reads as signed out. */
+  /**
+   * The session and saved Forecasts arrive after the sheet is up. A host with no Worker reads as signed out. A request
+   * that failed does not: the sheet says it could not check, keeps the Drafts and offers to ask again.
+   */
   async function loadAccount(t) {
     const session = await api.session();
-    const forecasts = session.player ? await api.forecasts(t.model.turn) : [];
+    const forecasts = session.ok && session.session.player ? await api.forecasts(t.model.turn) : { ok: true, forecasts: [] };
     if (turn !== t) return;
-    t.sheet.setSession(session, forecasts);
+    const failed = [session, forecasts].find((r) => !r.ok);
+    if (failed) t.sheet.setSessionError(failed.error);
+    else t.sheet.setSession(session.session, forecasts.forecasts);
   }
 
   /** After a Lock, look for the next Turn's packet now and every few minutes, while the page is open. */
