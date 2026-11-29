@@ -414,7 +414,7 @@ with sync_playwright() as pw:
 	browser.close()
 ```
 
-The page is ready when `#loading` is gone and `window.__app.extensions` is set. Core sets `window.__app` before the extensions install. To act on the `extensions` event, add an init script with `page.add_init_script` that waits for `window.__app` and then calls `__app.on("extensions", fn)`.
+The page is ready when `#loading` is gone and `window.__app.extensions` is set. Core sets `window.__app` before the extensions install. To act on the `extensions` event, add an init script with `page.add_init_script` that waits for `window.__app` and then calls `__app.on("extensions", fn)`. After a GitHub sign-in return (`?signup_name=` or `?signin_error=`) `#loading` reads "Finishing sign-in…" and stays until the Turn sheet is open or the Turn has failed to load.
 
 ## Page handles
 

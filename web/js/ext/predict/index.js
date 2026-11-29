@@ -66,6 +66,7 @@ export function install(app) {
         pending.scenario = null;
         pending.signin = null;
         console.warn("predict: the Turn did not load", err);
-      });
+      })
+      .finally(() => app.endSplash?.());
   });
 }

@@ -1290,7 +1290,12 @@ async function main() {
   setLens(null);
   dock.render(null, null);
   url.applyCurrent(true); // after the home fit, so "at" zoom is relative to it
-  document.getElementById("loading").remove();
+  // A return from GitHub sign-in keeps the splash until the Turn sheet it opens is up (predict/index.js lifts it), so the
+  // map is never shown alone while the Turn's module and packet load. Any other load shows the map at once.
+  const splash = document.getElementById("loading");
+  if (/[?&](?:signin_error|signup_name)=/.test(location.search)) splash.textContent = "Finishing sign-in…";
+  else splash.remove();
+  app.endSplash = () => splash.remove();
   // Small optional map-layer files load once the first frame is on screen (extensions can await app.loadData).
   // (A timer backs up the frame callback, which never fires while the page is in a background tab.)
   let eagerKicked = false;
@@ -1298,7 +1303,10 @@ async function main() {
   requestAnimationFrame(() => setTimeout(kickEager, 0));
   setTimeout(kickEager, 400);
   // Extensions load after the first frame is on its way; a missing extension folder is fine.
-  app.on("extensions", () => dock.settle());
+  app.on("extensions", (installed) => {
+    dock.settle();
+    if (!installed.includes("./predict/index.js")) app.endSplash();
+  });
   installExtensions(app);
 }
 
