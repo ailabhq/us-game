@@ -811,6 +811,15 @@ The rules it applies:
 
 `sanctions.json` sits directly under `--data`, and one at `turns/sanctions.json` or `turns/<turn>/sanctions.json` exits 1 and names the path it reads. It is `[{"player", "action", "reason"}]`, where `player` is the text id of a Player in `players.json`, `action` is `relabel` or `exclude`, and `reason` is public. `relabel` applies to an Agent and changes its `kind` to `human`, with its record intact. `exclude` removes rank, Title and Governor and sets `excluded`, and the Player's Points stay as `scores.json` has them, so no one else's Points change. A Player can hold one entry of each action. A missing file reads as empty.
 
+### Reminder feeds
+
+`python3 -m game feeds build --site <origin> [--now <ISO>] [--data <dir>]` writes `locks.ics`, `turn.ics` and `feed.xml` directly under `--data`. `--site` is required: it is the origin every link is built on, such as `https://game.example.com` or `http://127.0.0.1:9901`. `http` is accepted for a loopback host only, and a path, query or login in it exits 1. No host is written into the code, so a lane passes its own Worker's origin. The command prints `locks.ics written, turn.ics written, feed.xml written`, or `unchanged` for a file whose bytes did not change, so a second run at the same `--now` writes nothing.
+
+- **The open Turn** is the one after the Turn whose week holds `--now`, as for `turn open`. `locks.ics` holds one event for it and one for each of the next 4 Turns. An event is "Last call. Turn <id> locks 00:00 ET", from Sunday 18:00 ET to the Lock, Monday 00:00 ET, written as UTC instants (`20261206T230000Z` to `20261207T050000Z` for 2026-W50, and `20260308T220000Z` to `20260309T040000Z` in the week the clocks go forward). It is free time (`TRANSP:TRANSPARENT`), links to `<site>/t/<turn>` and carries a `VALARM` with `TRIGGER:PT0S`, at its start.
+- **`turn.ics`** holds those events and, once the open Turn's packet exists, one event per Release in it at the Release's own time, 30 minutes long, with the same link and alarm. A Question that `moved_to` a later Turn does not count.
+- **`feed.xml`** is Atom, newest first, over the last 8 Turns that have a packet. A Turn that has opened has a "Turn 2026-W50 opened" entry. A Release whose Questions have all landed has a "<name> landed" entry with each Print, Naive's miss, whether Spread's range caught the Print, the median Player Forecast and the best Player. A Turn with no Question pending has a "Turn 2026-W50 settled" entry with the top 3 by Turn Points, the best Agent and the best human, and the Governors in its `changes.json`. An Excluded Player is in none of these lists, and a deleted account reads "anonymous Player". A Print appears only once `--now` has reached its Release time and its snapshot's `fetched_at`, so a feed built early never shows a Print early.
+- **`xmllint --noout feed.xml`** checks that it is well formed. `icalendar` is not installed on the Mac. Make a throwaway venv with `python3 -m venv <dir> && <dir>/bin/pip install icalendar` to parse the calendars.
+
 ### Run a command in tmux
 
 Run each command in its own tmux window, then save the pane:
