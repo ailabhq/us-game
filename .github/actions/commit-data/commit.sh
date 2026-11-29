@@ -3,7 +3,7 @@
 # starts a deploy of it. A job that wrote nothing commits nothing and deploys nothing.
 #
 # Env: MODE (data | lock-commit | lock-upgrade), MESSAGE, GITHUB_TOKEN. GITHUB_OUTPUT, GITHUB_API_URL,
-# GITHUB_REPOSITORY, GITHUB_RUN_ID and GITHUB_SERVER_URL come from the runner.
+# GITHUB_REPOSITORY, GITHUB_RUN_ID and GITHUB_SERVER_URL come from the runner. The job needs actions: write.
 #
 # The rules (#22):
 #   - Only web/data/game is staged. A change anywhere else fails the job, because no game command writes there.
@@ -13,6 +13,8 @@
 #     Any other change to a dump path, a modified dump included, fails the job and stages nothing.
 #   - If main moved during the job, one `git pull --rebase` and one more push. A second failure fails the job. Never a
 #     force push.
+#   - A deploy started means HTTP 204 from the dispatch call. Any other status fails the job with the `gh workflow run`
+#     command to run by hand.
 set -euo pipefail
 
 mode=${MODE:?MODE is not set}
@@ -31,6 +33,42 @@ esac
 export GIT_AUTHOR_NAME='github-actions[bot]' GIT_COMMITTER_NAME='github-actions[bot]'
 export GIT_AUTHOR_EMAIL='41898282+github-actions[bot]@users.noreply.github.com'
 export GIT_COMMITTER_EMAIL='41898282+github-actions[bot]@users.noreply.github.com'
+
+api_url=${GITHUB_API_URL:-https://api.github.com}
+repo=${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is not set}
+reply=$(mktemp)
+trap 'rm -f "$reply"' EXIT
+status=000
+
+# api METHOD PATH [JSON]: one call to the GitHub API. Leaves the HTTP status in $status, "000" when none came, and the
+# reply in $reply. The token goes to curl as a config line on its stdin, so it is in no argv that `ps` shows (printf is a
+# builtin, so it is not in printf's either), and nothing here prints it.
+api() {
+	local token=${GITHUB_TOKEN:?GITHUB_TOKEN is not set}
+	local args=(--silent --show-error --max-time 60 --config - --request "$1"
+		--header "Accept: application/vnd.github+json" --header "X-GitHub-Api-Version: 2022-11-28"
+		--output "$reply" --write-out '%{http_code}')
+	if (($# > 2)); then
+		args+=(--data "$3")
+	fi
+	status=$(printf 'header = "Authorization: Bearer %s"\n' "$token" | curl "${args[@]}" "$api_url$2") || status=000
+}
+
+# dispatch SHA: starts deploy.yml on main. curl treats only a status of 400 or more as a failure, so a 3xx would pass
+# without a deploy. Only 204, the status GitHub documents for a dispatch, is a deploy that started.
+dispatch() {
+	echo "Starting deploy.yml on main."
+	api POST "/repos/$repo/actions/workflows/deploy.yml/dispatches" '{"ref":"main"}'
+	if [[ $status != 204 ]]; then
+		echo "::error::$1 is on main but the deploy was not started (HTTP $status). Run: gh workflow run deploy.yml -R $repo --ref main"
+		if [[ -s $reply ]]; then
+			head -c 500 "$reply"
+			echo
+		fi
+		exit 1
+	fi
+	echo "deploy.yml dispatched."
+}
 
 stray=() refused=() allowed=()
 dump_new='^web/data/game/turns/[^/]+/dump-[^/]+\.json(\.ots)?$'
@@ -107,15 +145,4 @@ echo "committed=true" >>"$output"
 
 # A push made with GITHUB_TOKEN starts no workflow, so deploy.yml's push trigger never sees this commit. A
 # workflow_dispatch made with GITHUB_TOKEN does start one (needs actions: write).
-echo "Starting deploy.yml on main."
-curl --fail-with-body --silent --show-error --max-time 60 -X POST \
-	-H "Authorization: Bearer ${GITHUB_TOKEN:?GITHUB_TOKEN is not set}" \
-	-H "Accept: application/vnd.github+json" \
-	-H "X-GitHub-Api-Version: 2022-11-28" \
-	-d '{"ref":"main"}' \
-	"${GITHUB_API_URL:-https://api.github.com}/repos/${GITHUB_REPOSITORY:?}/actions/workflows/deploy.yml/dispatches" ||
-	{
-		echo "::error::$sha is on main but the deploy was not started. Run: gh workflow run deploy.yml -R ${GITHUB_REPOSITORY} --ref main"
-		exit 1
-	}
-echo "deploy.yml dispatched."
+dispatch "$sha"
