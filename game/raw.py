@@ -27,8 +27,8 @@ from pathlib import Path
 from .ledger import instant_text
 from .model import Evidence
 
-REPO_URL = "https://github.com/fnefh/us-game"
-DEFAULT_CONTACT = "131272511+fnefh@users.noreply.github.com"
+REPO_URL = "https://github.com/ailabhq/us-game"
+DEFAULT_CONTACT = "contact@ailab.to"
 PAUSE_SECONDS = 1.0
 TIMEOUT_SECONDS = 60
 RETRY_WAITS = (5.0, 15.0, 45.0)
