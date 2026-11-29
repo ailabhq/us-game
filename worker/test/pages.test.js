@@ -90,6 +90,18 @@ describe("the app's page for a path link", () => {
     expect(html).not.toMatch(/Deleted player/i);
   });
 
+  it("writes the same text to twitter:description as to og:description", async () => {
+    const { html } = await get(`/r/${P.ada}/2026-W50`);
+    expect(og(html, "twitter:description", "name")).toBe("2 of 3 settled \u00b7 ranges caught 1 of 2. Forecast the next Turn before it locks.");
+    expect(og(html, "twitter:description", "name")).toBe(og(html, "og:description"));
+  });
+
+  it("is never cached: a preview read before a Release must not outlive it", async () => {
+    for (const path of ["/t/2026-W50", `/r/${P.ada}/2026-W50`]) {
+      expect((await get(path)).response.headers.get("Cache-Control")).toBe("no-cache");
+    }
+  });
+
   it("says a Void Question is void on both Question links, as the app and the cards do, whatever its Release time", async () => {
     const files = weekFiles();
     const row = files.scores.questions.find((r) => r.id === "DOL-AR/2026-12-05");
