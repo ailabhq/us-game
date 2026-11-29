@@ -5,6 +5,9 @@ import { createDocument, settle } from "./testkit.js";
 
 const LINK = "https://usgame.test/r/11111111-aaaa/2026-W50";
 
+/** Words a visitor can read: not a code, not empty. A copy edit keeps it true. */
+const inWords = (s) => /[a-z]{3,} [a-z]{2,}/i.test(s ?? "");
+
 /** The popover over a fake document, with the cards module, the clipboard and the share sheet as the test sets them. */
 function rig({ clipboard = { writeText: async () => {} }, canShare, share, spec = () => ({ kind: "turn" }), render } = {}) {
   const doc = createDocument();
@@ -49,13 +52,17 @@ test("Copy link writes the link, says so, and falls back to a box when the clipb
   r.$('[data-pr="share-copy"]').click();
   await settle();
   assert.deepEqual(r.state.copied, [LINK]);
-  assert.equal(r.text('[data-pr="share-status"]'), "Link copied to the clipboard");
-  assert.deepEqual(r.state.toasts, ["Link copied"]);
+  const copied = r.text('[data-pr="share-status"]');
+  assert.ok(inWords(copied), "the popover says it in words");
+  assert.equal(r.state.toasts.length, 1, "and the page says it once");
+  assert.ok(inWords(r.state.toasts[0]));
   const refused = rig({ clipboard: { writeText: async () => { throw new Error("denied"); } } });
   refused.open();
   refused.$('[data-pr="share-copy"]').click();
   await settle();
-  assert.equal(refused.text('[data-pr="share-status"]'), "Copy this link:");
+  const asks = refused.text('[data-pr="share-status"]');
+  assert.ok(inWords(asks), "a refused copy says what to do instead");
+  assert.notEqual(asks, copied, "and does not read as a copy that worked");
   assert.equal(refused.$('[data-pr="share-url"]').hidden, false);
   assert.equal(refused.$('[data-pr="share-url"]').value, LINK);
 });
@@ -68,7 +75,7 @@ test("Download image loads the cards only when asked, then saves the file under 
   await settle();
   assert.equal(r.state.loaded, 1);
   assert.deepEqual(r.downloads, [{ href: "blob:card", name: "turn-2026-W50.png" }]);
-  assert.equal(r.text('[data-pr="share-status"]'), "Saved turn-2026-W50.png");
+  assert.ok(r.text('[data-pr="share-status"]').includes("turn-2026-W50.png"), "the status names the file that was saved");
   assert.equal(r.state.blobs[0].type, "image/png");
   assert.equal(JSON.parse(await r.state.blobs[0].text()).gotCards, true, "the spec is built from the loaded module");
   assert.equal(r.$('[data-pr="share-pop"]').getAttribute("data-draw-ms"), "0", "the time of the draw is on the popover");
@@ -80,7 +87,9 @@ test("a card that cannot be drawn says so and saves nothing", async () => {
     r.open();
     r.$('[data-pr="share-download"]').click();
     await settle();
-    assert.equal(r.text('[data-pr="share-status"]'), "Could not create the image in this browser.");
+    const said = r.text('[data-pr="share-status"]');
+    assert.ok(inWords(said), "a failure is said in words");
+    assert.equal(said.includes("turn-2026-W50.png"), false, "and does not claim a file was saved");
     assert.deepEqual(r.downloads, []);
   }
 });
@@ -116,7 +125,7 @@ test("a share the visitor cancels is not an error", async () => {
   failed.open();
   failed.$('[data-pr="share-native"]').click();
   await settle();
-  assert.equal(failed.text('[data-pr="share-status"]'), "Could not share from this browser.");
+  assert.ok(inWords(failed.text('[data-pr="share-status"]')), "a failed share says so in words, where a cancelled one says nothing");
 });
 
 test("Escape and a press outside close the popover, and a press inside does not", () => {

@@ -37,6 +37,8 @@ test("install needs no module but index.js, and the Turn module loads only after
     const { app, calls } = fakeApp();
     app.endSplash = () => { lifted++; };
     boot.install(app);
+    // A dynamic import settles over several turns of the event loop, not within the synchronous call, so an eager one needs time to show.
+    for (let k = 0; k < 20; k++) await new Promise((r) => setTimeout(r, 5));
     assert.equal(seen.loaded, false, "an import of index.js or install() that reached the Turn would join the boot path");
     calls.on.extensions();
     for (let k = 0; k < 200 && !lifted; k++) await new Promise((r) => setTimeout(r, 5));

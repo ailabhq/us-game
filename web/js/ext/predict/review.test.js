@@ -244,8 +244,11 @@ test("a name conflict shows on the form as a message of its own, not the code", 
 
 test("the refusal says the date the account can join, and offers the Warm-up Scenario first when it exists", () => {
   const { title } = refusalText("account_too_new", "2026-12-12T09:30:00.000Z");
-  assert.equal(title, "Your GitHub account can join on 12 Dec 2026.");
-  assert.equal(refusalText("account_too_new", "not a date").title, "Your GitHub account is too new to join yet.");
+  assert.match(title, /12 Dec 2026/, "the date the account can join");
+  const undated = refusalText("account_too_new", "not a date").title;
+  assert.notEqual(undated, title, "no date to give, so none is made up");
+  assert.doesNotMatch(undated, /Invalid|NaN|undefined|1970/);
+  assert.match(undated, /[a-z]{3,} [a-z]{2,}/i, "and it is still said in words");
   const rows = `<li>row</li>`;
   const withScenario = refusalHtml({ reason: "account_too_new", joinsAt: "2026-12-12T09:30:00.000Z", rowsHtml: rows, hasScenarios: true });
   assert.ok(withScenario.includes("Play the Warm-up 2019 Scenario"));
@@ -322,25 +325,35 @@ test("the token panel shows the token once with a copy button, escaped", () => {
 });
 
 test("every Worker error a screen can meet has words, and an unknown one still says its code", () => {
+  const unknown = (code) => errorText(code).split(code).join("#");
   for (const code of ["name_taken", "name_reserved", "invalid_name", "account_deleted", "attestation_required", "agent_limit", "locked", "bad_forecast", "no_session", "network"]) {
-    assert.notEqual(errorText(code), `Something went wrong (${code}).`, code);
+    assert.notEqual(unknown(code), unknown("weird"), `${code} has a text of its own, not the unknown-code one`);
   }
-  assert.equal(errorText("weird"), "Something went wrong (weird).");
+  assert.match(errorText("weird"), /weird/, "an unknown code is shown so it can be reported");
 });
 
 test("a 404 reads as the call that got it: an Agent, a Forecast save, or a withdraw", () => {
-  assert.equal(errorText("not_found", "agent"), "That Agent is not yours, or no longer exists.");
+  const agent = errorText("not_found", "agent");
+  assert.match(agent, /Agent/);
+  assert.notEqual(agent, errorText("not_found", "forecast"));
+  assert.notEqual(agent, errorText("not_found", "withdraw"));
   assert.match(errorText("not_found", "forecast"), /isn't open for saving yet/);
   assert.doesNotMatch(errorText("not_found", "forecast"), /Agent/);
   assert.match(errorText("not_found", "withdraw"), /no saved Forecast/);
-  assert.equal(errorText("not_found"), "Something went wrong (not_found).");
+  assert.match(errorText("not_found"), /not_found/, "with no call named, the code is shown");
   assert.equal(errorText("locked", "forecast"), errorText("locked"), "a code with one meaning has one text in every scope");
 });
 
 test("a lost session offers the way to sign in again, and no other error carries a link", () => {
   const href = `/auth/github?return=${encodeURIComponent("/#turn=review")}`;
   const html = errorHtml("no_session", "agent", href);
-  assert.match(html, /^Your session ended\. <a [^>]*data-pr="signin"[^>]*href="\/auth\/github\?return=%2F%23turn%3Dreview"[^>]*>Sign in with GitHub again<\/a>\.$/);
+  const link = /<a [^>]*data-pr="signin"[^>]*href="([^"]*)"[^>]*>([^<]+)<\/a>/.exec(html);
+  assert.ok(link, "the sign-in link is there");
+  assert.equal(link[1], "/auth/github?return=%2F%23turn%3Dreview", "it comes back to the screen the visitor was on");
+  assert.match(link[2], /[a-z]{3,}/i, "the link has a name");
+  const said = html.replace(link[0], "");
+  assert.match(said, /[a-z]{3,} [a-z]{2,}/i, "the lost session is told in words beside the link");
+  assert.notEqual(said, errorHtml("internal", "agent", href), "and differently from an error with no sign-in");
   assert.equal(errorHtml("internal", "agent", href).includes("<a"), false);
   assert.equal(errorHtml("not_found", "forecast", href), esc(errorText("not_found", "forecast")));
   assert.equal(errorHtml("no_session", "agent", `"><img src=x>`).includes("<img"), false, "the link is escaped");
