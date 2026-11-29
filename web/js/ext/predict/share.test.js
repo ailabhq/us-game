@@ -1,0 +1,151 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createShare, resultLink, scenarioLink } from "./share.js";
+import { createDocument, settle } from "./testkit.js";
+
+const LINK = "https://usgame.test/r/11111111-aaaa/2026-W50";
+
+/** The popover over a fake document, with the cards module, the clipboard and the share sheet as the test sets them. */
+function rig({ clipboard = { writeText: async () => {} }, canShare, share, spec = () => ({ kind: "turn" }), render } = {}) {
+  const doc = createDocument();
+  const anchor = doc.createElement("button");
+  doc.body.appendChild(anchor);
+  const downloads = [];
+  doc.body.addEventListener("click", (e) => {
+    if (e.target.tagName === "A") downloads.push({ href: e.target.href, name: e.target.download });
+  });
+  const state = { loaded: 0, copied: [], toasts: [], blobs: [], shared: [], revoked: [] };
+  const nav = { clipboard: { writeText: async (t) => (state.copied.push(t), clipboard.writeText(t)) }, canShare, share: share && (async (d) => (state.shared.push(d), share(d))) };
+  const win = {
+    File: globalThis.File, innerWidth: 1200, performance: { now: () => 5 }, setTimeout: () => 0,
+    URL: { createObjectURL: (b) => (state.blobs.push(b), "blob:card"), revokeObjectURL: (u) => state.revoked.push(u) },
+  };
+  const loadCards = async () => {
+    state.loaded += 1;
+    return { renderCard: render ?? ((s) => ({ toBlob: (cb) => cb(new Blob([JSON.stringify(s)], { type: "image/png" })) })) };
+  };
+  const share_ = createShare({ doc, nav, win, loadCards, onToast: (t) => state.toasts.push(t) });
+  const target = { title: "Turn card \u00b7 2026-W50", link: LINK, fileName: "turn-2026-W50.png", spec };
+  const $ = (s) => doc.body.querySelector(s);
+  return { doc, anchor, share: share_, target, state, downloads, $, text: (s) => $(s)?.textContent ?? null, open: (t = target) => share_.open(t, anchor) };
+}
+
+test("nothing is built until the first Share, and the popover offers Copy link and Download image", () => {
+  const r = rig();
+  assert.equal(r.$('[data-pr="share-pop"]'), null);
+  assert.equal(r.share.isOpen, false);
+  r.open();
+  assert.equal(r.share.isOpen, true);
+  assert.equal(r.$('[data-pr="share-pop"]').hidden, false);
+  assert.equal(r.text('[data-pr="share-copy"]'), "Copy link");
+  assert.match(r.text('[data-pr="share-download"]'), /^Download image/);
+  assert.equal(r.$('[data-pr="share-native"]'), null, "a browser with no canShare has no Share\u2026");
+  assert.equal(r.anchor.getAttribute("aria-expanded"), "true");
+});
+
+test("Copy link writes the link, says so, and falls back to a box when the clipboard refuses", async () => {
+  const r = rig();
+  r.open();
+  r.$('[data-pr="share-copy"]').click();
+  await settle();
+  assert.deepEqual(r.state.copied, [LINK]);
+  assert.equal(r.text('[data-pr="share-status"]'), "Link copied to the clipboard");
+  assert.deepEqual(r.state.toasts, ["Link copied"]);
+  const refused = rig({ clipboard: { writeText: async () => { throw new Error("denied"); } } });
+  refused.open();
+  refused.$('[data-pr="share-copy"]').click();
+  await settle();
+  assert.equal(refused.text('[data-pr="share-status"]'), "Copy this link:");
+  assert.equal(refused.$('[data-pr="share-url"]').hidden, false);
+  assert.equal(refused.$('[data-pr="share-url"]').value, LINK);
+});
+
+test("Download image loads the cards only when asked, then saves the file under the card's name", async () => {
+  const r = rig({ spec: (cards) => ({ kind: "turn", gotCards: !!cards.renderCard }) });
+  r.open();
+  assert.equal(r.state.loaded, 0, "opening the popover loads no card code");
+  r.$('[data-pr="share-download"]').click();
+  await settle();
+  assert.equal(r.state.loaded, 1);
+  assert.deepEqual(r.downloads, [{ href: "blob:card", name: "turn-2026-W50.png" }]);
+  assert.equal(r.text('[data-pr="share-status"]'), "Saved turn-2026-W50.png");
+  assert.equal(r.state.blobs[0].type, "image/png");
+  assert.equal(JSON.parse(await r.state.blobs[0].text()).gotCards, true, "the spec is built from the loaded module");
+  assert.equal(r.$('[data-pr="share-pop"]').getAttribute("data-draw-ms"), "0", "the time of the draw is on the popover");
+  assert.equal(r.$("a"), null, "the temporary anchor is removed");
+});
+
+test("a card that cannot be drawn says so and saves nothing", async () => {
+  for (const r of [rig({ spec: () => null }), rig({ render: () => ({ toBlob: (cb) => cb(null) }) }), rig({ render: () => { throw new Error("no canvas"); } })]) {
+    r.open();
+    r.$('[data-pr="share-download"]').click();
+    await settle();
+    assert.equal(r.text('[data-pr="share-status"]'), "Could not create the image in this browser.");
+    assert.deepEqual(r.downloads, []);
+  }
+});
+
+test("Share\u2026 shows only where canShare takes a file, and sends the card as a PNG with the link", async () => {
+  const can = rig({ canShare: () => true, share: async () => {} });
+  can.open();
+  assert.ok(can.$('[data-pr="share-native"]'));
+  can.$('[data-pr="share-native"]').click();
+  await settle();
+  const [data] = can.state.shared;
+  assert.equal(data.files.length, 1);
+  assert.deepEqual([data.files[0].name, data.files[0].type], ["turn-2026-W50.png", "image/png"]);
+  assert.equal(data.url, LINK);
+  assert.equal(data.title, can.target.title);
+  const probe = [];
+  const no = rig({ canShare: (d) => (probe.push(d), false) });
+  no.open();
+  assert.equal(no.$('[data-pr="share-native"]'), null);
+  assert.equal(probe[0].files.length, 1, "canShare is asked about a file, not about a link");
+  const throws = rig({ canShare: () => { throw new Error("x"); } });
+  throws.open();
+  assert.equal(throws.$('[data-pr="share-native"]'), null);
+});
+
+test("a share the visitor cancels is not an error", async () => {
+  const cancelled = rig({ canShare: () => true, share: async () => { const e = new Error("cancelled"); e.name = "AbortError"; throw e; } });
+  cancelled.open();
+  cancelled.$('[data-pr="share-native"]').click();
+  await settle();
+  assert.equal(cancelled.text('[data-pr="share-status"]'), "");
+  const failed = rig({ canShare: () => true, share: async () => { throw new Error("nope"); } });
+  failed.open();
+  failed.$('[data-pr="share-native"]').click();
+  await settle();
+  assert.equal(failed.text('[data-pr="share-status"]'), "Could not share from this browser.");
+});
+
+test("Escape and a press outside close the popover, and a press inside does not", () => {
+  const r = rig();
+  r.open();
+  r.$('[data-pr="share-copy"]').pointer("pointerdown");
+  assert.equal(r.share.isOpen, true);
+  r.$('[data-pr="share-pop"]').press("Escape");
+  assert.equal(r.share.isOpen, false);
+  assert.equal(r.anchor.getAttribute("aria-expanded"), "false");
+  r.open();
+  r.anchor.pointer("pointerdown");
+  assert.equal(r.share.isOpen, true, "a press on the button that opened it is the button's own toggle");
+  r.doc.body.pointer("pointerdown");
+  assert.equal(r.share.isOpen, false);
+});
+
+test("the card's title is text in the popover, never markup", () => {
+  const r = rig();
+  r.open({ ...r.target, title: '<img src=x onerror="window.__xss=1"> & "q"' });
+  assert.equal(r.$("img"), null);
+  assert.equal(r.text('[data-pr="share-what"]'), '<img src=x onerror="window.__xss=1"> & "q"');
+});
+
+test("a result's link is a path on the page's origin, a Scenario's is the Scenario and never an /r/ path", () => {
+  assert.equal(resultLink("https://usgame.test", { turn: "2026-W50", player: "p1", question: null }), "https://usgame.test/r/p1/2026-W50");
+  assert.equal(resultLink("https://usgame.test", { turn: "2026-W50", player: null, question: "EIA-OH/2026-12-07" }), "https://usgame.test/t/2026-W50/EIA-OH/2026-12-07");
+  const s = scenarioLink("https://usgame.test", "warmup-2019");
+  assert.equal(s, "https://usgame.test/#scenario=warmup-2019");
+  assert.ok(!s.includes("/r/") && !s.includes("/t/"));
+  assert.equal(scenarioLink("http://127.0.0.1:9901", "a b/c"), "http://127.0.0.1:9901/#scenario=a%20b%2Fc");
+});
