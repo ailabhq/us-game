@@ -1,0 +1,358 @@
+#!/usr/bin/env python3
+"""Four ratchets that stop known bad shapes from growing: copied blocks, swallowed errors, god files, dead exports.
+
+    python3 scripts/guards.py            # all four rules, what CI runs
+    python3 scripts/guards.py --only file-size,copies
+    python3 scripts/guards.py --prune    # lower or delete baseline entries the code has outgrown
+
+Each rule counts findings per stable key and compares them with scripts/guards.baseline.json, the debt present when
+the guards landed. More findings than the baseline allows fails. Fewer only warns, naming the entry to lower or delete,
+so a PR that removes baselined debt never breaks another open PR, whichever lands first. The baseline only shrinks.
+
+copies            jscpd over web/js, worker/src and game; key is a file pair, value its duplicated lines
+swallowed-errors  `.catch(() => null)` and friends, and `catch {}` with nothing inside, in web/js and worker/src
+file-size         line budget per file; a few named files have their own, every other file has the default
+dead-code         knip (web/js, worker/src) and vulture (game); knip runs in production mode, so an export only a
+                  test imports counts as dead
+
+Needs node (npx), and uvx or pip for vulture. Tool versions are pinned below.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+BASELINE_PATH = Path(__file__).with_name("guards.baseline.json")
+BASELINE_REL = BASELINE_PATH.relative_to(ROOT).as_posix()
+
+JSCPD = "jscpd@5.4.3"
+KNIP = "knip@6.49.0"
+VULTURE = "2.16"
+
+JS_ROOTS = ("web/js", "worker/src")
+PY_ROOTS = ("game",)
+NON_PRODUCTION = ("*.test.js", "testkit.js", "run-tests.js")
+TOOL_TIMEOUT = 120
+RULES = ("copies", "swallowed-errors", "file-size", "dead-code")
+DEFAULT_CEILING = 2400
+NAMED_BUDGETS = ("web/js/main.js", "web/js/ext/predict/sheet.js", "game/__main__.py")
+
+FIXES = {
+    "copies": "extract the shared block into one helper both places call. A copy is not a baseline entry; the baseline only holds copies that already existed.",
+    "swallowed-errors": "log the error (console.warn with what failed) or let it reach the loader in web/js/app/loader.js. A catch that must stay silent needs a comment saying why.",
+    "file-size": f"put the new code in its own module instead of growing this file. Budgets only go down: edit {BASELINE_REL} to lower one, or run `python3 scripts/guards.py --prune`.",
+    "dead-code": "delete the export (the function too, if nothing calls it, and any test that only pinned it). If a framework calls it by name, say so in the PR and add it to the baseline.",
+}
+
+
+class ToolError(Exception):
+    pass
+
+
+@dataclass
+class Scan:
+    """Findings of one rule: count per key, and where to point the developer for each key."""
+
+    found: dict[str, int] = field(default_factory=dict)
+    sites: dict[str, list[tuple[str, str]]] = field(default_factory=dict)
+
+    def add(self, key: str, where: str, detail: str, count: int = 1) -> None:
+        self.found[key] = self.found.get(key, 0) + count
+        self.sites.setdefault(key, []).append((where, detail))
+
+
+def run(cmd: list[str], env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    try:
+        return subprocess.run(
+            cmd, cwd=ROOT, capture_output=True, text=True, timeout=TOOL_TIMEOUT, env={**os.environ, **(env or {})}
+        )
+    except FileNotFoundError:
+        raise ToolError(f"`{cmd[0]}` is not on PATH") from None
+    except subprocess.TimeoutExpired:
+        raise ToolError(f"`{' '.join(cmd)}` ran over {TOOL_TIMEOUT}s") from None
+
+
+def source_files(roots: tuple[str, ...], suffixes: tuple[str, ...]) -> list[str]:
+    out = []
+    for root in roots:
+        for dirpath, dirs, names in os.walk(ROOT / root):
+            dirs[:] = sorted(d for d in dirs if d not in ("node_modules", "__pycache__"))
+            out += [(Path(dirpath) / n).relative_to(ROOT).as_posix() for n in sorted(names) if n.endswith(suffixes)]
+    return out
+
+
+def is_test_support(path: str) -> bool:
+    name = path.rsplit("/", 1)[-1]
+    return name.endswith(".test.js") or name in ("testkit.js", "run-tests.js")
+
+
+def read(path: str) -> str:
+    return (ROOT / path).read_text(encoding="utf-8")
+
+
+def line_of(text: str, offset: int) -> int:
+    return text.count("\n", 0, offset) + 1
+
+
+# -- copies --------------------------------------------------------------------------------------------------------
+
+
+def scan_copies() -> Scan:
+    with tempfile.TemporaryDirectory() as out:
+        ignore = ",".join(f"**/{g}" for g in (*NON_PRODUCTION, "node_modules/**", "__pycache__/**"))
+        proc = run(
+            ["npx", "--yes", JSCPD, *JS_ROOTS, *PY_ROOTS, "--format", "javascript,python", "--min-lines", "5",
+             "--min-tokens", "50", "--ignore", ignore, "--absolute", "--silent", "--reporters", "json", "--output", out]
+        )
+        report = Path(out) / "jscpd-report.json"
+        if not report.exists():
+            raise ToolError(f"jscpd wrote no report (exit {proc.returncode}): {proc.stderr.strip()[-400:]}")
+        clones = json.loads(report.read_text())["duplicates"]
+    scan = Scan()
+    for c in clones:
+        a, b = c["firstFile"], c["secondFile"]
+        pa, pb = (Path(f["name"]).resolve().relative_to(ROOT).as_posix() for f in (a, b))
+        first, second = sorted([(pa, a["start"], a["end"]), (pb, b["start"], b["end"])])
+        key = f"{first[0]} <> {second[0]}"
+        where = f"{first[0]}:{first[1]}-{first[2]}"
+        scan.add(key, where, f"copied at {second[0]}:{second[1]}-{second[2]} ({c['lines']} lines)", c["lines"])
+    return scan
+
+
+# -- swallowed errors ----------------------------------------------------------------------------------------------
+
+SWALLOW = re.compile(
+    r"\.catch\(\s*(?:\([^()]*\)|\w+)\s*=>\s*(?:null|undefined|void 0|\[\]|\{\s*\}|\(\{\s*\}\)|\(\[\]\))\s*\)"
+    r"|\bcatch\s*(?:\([^)]*\))?\s*\{\s*\}"
+)
+
+
+def swallowed_in(text: str) -> list[tuple[int, str]]:
+    return [(line_of(text, m.start()), re.sub(r"\s+", " ", m.group())) for m in SWALLOW.finditer(text)]
+
+
+def scan_swallowed() -> Scan:
+    scan = Scan()
+    for path in source_files(JS_ROOTS, (".js",)):
+        if is_test_support(path):
+            continue
+        for line, shape in swallowed_in(read(path)):
+            scan.add(f"{path} | {shape}", f"{path}:{line}", shape)
+    return scan
+
+
+# -- file size -----------------------------------------------------------------------------------------------------
+
+
+def scan_sizes() -> Scan:
+    scan = Scan()
+    for path in source_files((*JS_ROOTS, *PY_ROOTS), (".js", ".py")):
+        scan.add(path, f"{path}:1", "", len(read(path).splitlines()))
+    return scan
+
+
+# -- dead code -----------------------------------------------------------------------------------------------------
+
+
+def knip_config(entry: list[str], project: list[str]) -> dict:
+    return {
+        "entry": entry,
+        "project": project,
+        "ignoreExportsUsedInFile": True,
+        "ignoreDependencies": [".*"],
+        "ignoreUnresolved": [".*"],
+        "vitest": False,
+    }
+
+
+KNIP_WEB = knip_config(
+    ["web/js/main.js", "web/dev/gallery.js", "web/dev/trailer/main.js"],
+    ["web/js/**/*.js", *(f"!**/{g}" for g in NON_PRODUCTION)],
+)
+KNIP_WORKER = knip_config(["worker/src/index.js"], ["worker/src/**/*.js"])
+
+
+def scan_knip(config: dict) -> Scan:
+    with tempfile.TemporaryDirectory() as tmp:
+        cfg = Path(tmp) / "knip.json"
+        cfg.write_text(json.dumps(config))
+        proc = run(
+            ["npx", "--yes", KNIP, "--directory", str(ROOT), "--config", str(cfg), "--include",
+             "exports,types,nsExports,nsTypes", "--reporter", "json", "--no-progress", "--no-config-hints"]
+        )
+    try:
+        issues = json.loads(proc.stdout)["issues"]
+    except (ValueError, KeyError):
+        raise ToolError(f"knip gave no JSON (exit {proc.returncode}): {(proc.stderr or proc.stdout).strip()[-400:]}") from None
+    scan = Scan()
+    for issue in issues:
+        for kind in ("exports", "types", "nsExports", "nsTypes"):
+            for e in issue.get(kind, []):
+                scan.add(f"{issue['file']}#{e['name']}", f"{issue['file']}:{e['line']}", f"unused export `{e['name']}`")
+    return scan
+
+
+VULTURE_LINE = re.compile(r"^(?P<file>[^:]+):(?P<line>\d+): (?P<what>.+) \(\d+% confidence\)$")
+
+
+def vulture_cmd() -> tuple[list[str], dict[str, str]]:
+    if shutil.which("uvx"):
+        return ["uvx", f"vulture@{VULTURE}"], {}
+    target = Path.home() / ".cache" / "us-game-guards" / f"vulture-{VULTURE}"
+    if not target.exists():
+        install = run([sys.executable, "-m", "pip", "install", "--quiet", "--disable-pip-version-check",
+                       "--target", str(target), f"vulture=={VULTURE}"])
+        if install.returncode:
+            shutil.rmtree(target, ignore_errors=True)
+            raise ToolError(f"could not install vulture=={VULTURE}: {install.stderr.strip()[-400:]}")
+    return [sys.executable, "-m", "vulture"], {"PYTHONPATH": str(target)}
+
+
+def scan_vulture() -> Scan:
+    cmd, env = vulture_cmd()
+    proc = run([*cmd, *PY_ROOTS, "--min-confidence", "60"], env)
+    if proc.returncode not in (0, 3):
+        raise ToolError(f"vulture exit {proc.returncode}: {(proc.stderr or proc.stdout).strip()[-400:]}")
+    scan = Scan()
+    for raw in proc.stdout.splitlines():
+        m = VULTURE_LINE.match(raw)
+        if m:
+            scan.add(f"{m['file']} | {m['what']}", f"{m['file']}:{m['line']}", m["what"])
+    return scan
+
+
+def scan_dead() -> Scan:
+    with ThreadPoolExecutor(3) as pool:
+        parts = [pool.submit(scan_knip, KNIP_WEB), pool.submit(scan_knip, KNIP_WORKER), pool.submit(scan_vulture)]
+        merged = Scan()
+        for part in parts:
+            scan = part.result()
+            merged.found |= scan.found
+            merged.sites |= scan.sites
+    return merged
+
+
+SCANS = {"copies": scan_copies, "swallowed-errors": scan_swallowed, "file-size": scan_sizes, "dead-code": scan_dead}
+
+# -- baseline and verdict ------------------------------------------------------------------------------------------
+
+
+def load_baseline() -> dict:
+    return json.loads(BASELINE_PATH.read_text()) if BASELINE_PATH.exists() else {}
+
+
+def budgets(baseline: dict, rule: str) -> tuple[dict[str, int], int]:
+    """The per-key allowance and the allowance for a key the baseline does not name."""
+    if rule == "file-size":
+        entry = baseline.get("file-size", {})
+        return entry.get("files", {}), entry.get("default", DEFAULT_CEILING)
+    return baseline.get(rule, {}), 0
+
+
+def judge(rule: str, scan: Scan, baseline: dict) -> tuple[list[str], list[str]]:
+    allowed, default = budgets(baseline, rule)
+    fails, warns = [], []
+    for key in sorted(scan.found):
+        limit = allowed.get(key, default)
+        if scan.found[key] <= limit:
+            continue
+        for i, (where, detail) in enumerate(scan.sites[key]):
+            if rule == "file-size":
+                detail = f"{scan.found[key]} lines, budget {limit}"
+            elif i == 0 and limit:
+                detail += f" [found {scan.found[key]}, baseline allows {limit}]"
+            fails.append(f"FAIL {rule}  {where}  {detail}")
+    if fails:
+        fails.append(f"     fix: {FIXES[rule]}")
+    for key in sorted(allowed):
+        have = scan.found.get(key, 0)
+        if have >= allowed[key]:
+            continue
+        what = f"delete the entry `{key}`" if not have else f"lower `{key}` from {allowed[key]} to {have}"
+        warns.append(f"WARN {rule}  {BASELINE_REL}  baseline no longer matches: {what} (or run `python3 scripts/guards.py --prune`)")
+    return fails, warns
+
+
+def pruned(rule: str, scan: Scan, baseline: dict) -> dict:
+    allowed, default = budgets(baseline, rule)
+    kept = {k: min(limit, scan.found[k]) for k, limit in allowed.items() if scan.found.get(k)}
+    return {"default": default, "files": kept} if rule == "file-size" else kept
+
+
+def fresh(rule: str, scan: Scan, baseline: dict) -> dict:
+    if rule == "file-size":
+        return {"default": baseline.get("file-size", {}).get("default", DEFAULT_CEILING),
+                "files": {p: scan.found[p] for p in NAMED_BUDGETS}}
+    return dict(sorted(scan.found.items()))
+
+
+def write_baseline(baseline: dict) -> None:
+    BASELINE_PATH.write_text(json.dumps({r: baseline[r] for r in RULES if r in baseline}, indent=2) + "\n")
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--only", help=f"comma-separated rules to run, from: {', '.join(RULES)}")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--prune", action="store_true", help="lower or delete baseline entries the code has outgrown")
+    mode.add_argument("--rebaseline", action="store_true", help="write the baseline from the code as it is now (first setup only)")
+    args = ap.parse_args()
+
+    rules = tuple(args.only.split(",")) if args.only else RULES
+    unknown = set(rules) - set(RULES)
+    if unknown:
+        ap.error(f"unknown rule {', '.join(sorted(unknown))}")
+
+    started = time.monotonic()
+    timings: dict[str, float] = {}
+
+    def timed(rule: str) -> Scan:
+        t0 = time.monotonic()
+        try:
+            return SCANS[rule]()
+        finally:
+            timings[rule] = time.monotonic() - t0
+
+    try:
+        with ThreadPoolExecutor(len(rules)) as pool:
+            futures = {r: pool.submit(timed, r) for r in rules}
+            scans = {r: f.result() for r, f in futures.items()}
+    except ToolError as e:
+        print(f"ERROR guards could not run: {e}")
+        return 2
+
+    baseline = load_baseline()
+    if args.rebaseline or args.prune:
+        build = fresh if args.rebaseline else pruned
+        for rule in rules:
+            baseline[rule] = build(rule, scans[rule], baseline)
+        write_baseline(baseline)
+        print(f"wrote {BASELINE_REL}")
+        return 0
+
+    failed = False
+    for rule in rules:
+        fails, warns = judge(rule, scans[rule], baseline)
+        for line in (*fails, *warns):
+            print(line)
+        failed |= bool(fails)
+        allowed, _ = budgets(baseline, rule)
+        print(f"{'FAIL' if fails else 'ok  '} {rule:<17} {len(allowed)} baseline entries, {len(warns)} stale, {timings[rule]:.1f}s")
+    print(f"guards {'failed' if failed else 'passed'} in {time.monotonic() - started:.1f}s")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

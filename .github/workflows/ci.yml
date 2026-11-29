@@ -34,6 +34,13 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      # Four ratchets (copied blocks, swallowed errors, file size, dead exports) against scripts/guards.baseline.json.
+      # Locally: python3 scripts/guards.py. jscpd and knip run through npx, vulture through uvx or pip, all pinned in the
+      # script, so the step needs the npm cache and network like the worker install below. It takes seconds; the
+      # timeout is for a hung download.
+      - name: Guards
+        timeout-minutes: 3
+        run: python3 scripts/guards.py
       # Python and Node come with the runner image. The unit tests take most of the time, so each test file runs as its
       # own `unittest discover`, biggest file first, in 4 processes at once. A file's tests run as they do in a plain
       # discover. The count is 4, not `nproc`, because the container's quota is 4 CPUs and `nproc` reports the host's 8,
