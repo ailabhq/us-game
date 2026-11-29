@@ -1,9 +1,8 @@
-"""Build the deploy package: one file, usaciv.zip in the project root. It unzips to a usaciv/ folder holding the static
-site, ready to upload as /usaciv/. (dist/usaciv/ is the same folder unzipped, kept for local testing.)
+"""Build the deploy package: one file, us-game.zip in the project root. It unzips to a us-game/ folder holding the static
+site, ready to upload as /us-game/. (dist/us-game/ is the same folder unzipped, kept for local testing.)
 
-The site gets a copy of the source code as usaciv-source.zip, linked from the in-app help, so anyone can download,
-run and remix it. Both zips are deterministic (sorted entries, fixed timestamps), so rebuilding from unchanged files
-gives byte-identical archives.
+The site gets a copy of the source code as us-game-source.zip, so anyone can download, run and remix it. Both zips are
+deterministic (sorted entries, fixed timestamps), so rebuilding from unchanged files gives byte-identical archives.
 """
 
 from __future__ import annotations
@@ -14,7 +13,7 @@ from pathlib import Path
 
 from .core.paths import ROOT, WEB
 
-NAME = "usaciv"
+NAME = "us-game"
 DIST = ROOT / "dist"
 SITE = DIST / NAME
 SOURCE_ZIP = f"{NAME}-source.zip"

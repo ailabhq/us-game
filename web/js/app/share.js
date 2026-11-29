@@ -2,10 +2,10 @@
 import { drawIcon, hasIcon } from "../icons.js";
 import { icon } from "../ui/icon.js";
 
-// The address printed on shared images. Set it to the published site (e.g. "example.com/us-atlas"); when left
-// empty, the page's own host and path are used, except on a local dev server, where SITE_FALLBACK is printed.
-export const SITE_URL = "karpathy.ai/usaciv";
-const SITE_FALLBACK = "usaciv";
+// The address printed on shared images. Left empty, the page's own host and path are used, so a share image names the
+// site that served it, except on a local dev server, where SITE_FALLBACK is printed.
+export const SITE_URL = "";
+const SITE_FALLBACK = "us-game";
 
 export function siteLabel() {
   if (SITE_URL) return SITE_URL;
