@@ -45,7 +45,23 @@ Steps 1 to 3 are done. Keep them as the steps for a fresh setup, such as a secon
 1. **Done.** The Cloudflare zone `ailab.to`, the D1 database, the API token and the custom domain `game.ailab.to`.
 2. **Done.** The GitHub OAuth app in the ailabhq org.
 3. **Done.** The four Worker secrets, and every Actions secret and variable except `GAME_LIVE`.
-4. **Bring the BLS ledgers current.** The committed ledgers for `bls_laus` and `bls_ces` end at state 2026-09 (CES metros at 2026-08), and BLS has published later months. `fetch` reaches back only 3 archived releases, so state 2026-10 drops out after the state release of 15 March 2027, and metro 2026-09 after the metro release for December 2026 is archived. From a host BLS accepts, such as the runner (`api.bls.gov` answers 200, and with a contact-only User-Agent so do `www.bls.gov` and `download.bls.gov`), run `python3 -m game fetch bls_laus` and `python3 -m game fetch bls_ces`, and commit what changed under `web/data/game/series/`. The `bls_ces` fetch reads a 326 MB flat file and is slow.
+4. **Bring the BLS ledgers current, before Monday 7 December 2026 05:05Z.** The committed ledgers for `bls_laus` and `bls_ces` end at state 2026-09 (CES metros at 2026-08), and BLS has published later months. The nearer deadline is the 2026-W51 Turn, which opens on Monday 7 December 2026 at 05:05Z. Its 3 BLS Questions get a Naive from state 2026-09 (metro 2026-08) unless the ledgers are committed before then. The later deadline is March 2027. `fetch` reaches back only 3 archived releases, so state 2026-10 drops out after the state release of 15 March 2027, and metro 2026-09 after the metro release for December 2026 is archived. Do this from a host BLS accepts, such as the runner (`api.bls.gov` answers 200, and with a contact-only User-Agent so do `www.bls.gov` and `download.bls.gov`). The `bls_ces` fetch reads a 326 MB flat file and is slow. Work on the launch PR's branch `p18-launch`, because the unit tests that stop pinning the ledgers' last month are in that PR, and on `main` before it merges a refreshed ledger turns CI red. If the PR is already merged, use `main` in place of `p18-launch`.
+
+	```sh
+	git switch p18-launch && git pull --rebase
+	python3 -m game fetch bls_laus
+	python3 -m game fetch bls_ces
+	git status --short web/data/game/series | head
+	python3 -m unittest discover -s tests
+	git add web/data/game/series
+	git commit -m "game: refresh the BLS ledgers"
+	git push
+	sha=$(git rev-parse HEAD); id=
+	while [ -z "$id" ]; do id=$(gh run list -R ailabhq/us-game -w ci -c "$sha" -L 1 --json databaseId -q '.[0].databaseId'); sleep 3; done
+	gh run watch "$id" -R ailabhq/us-game --exit-status
+	```
+
+	Each `fetch` prints `<source>: <n> Series, <k> new Prints`. `git status` lists the changed ledger files, and a `k` of 0 means nothing was new, so stop and read the output. The tests read the committed ledgers and hold when a refresh adds later months. Step 4 is done when `gh run watch` exits 0, which is CI green on that commit. The files are under `web/`, so once they reach `main` they start a deploy.
 5. **Make the repo public, no later than the first Lock.** The proof in ADR 0001 is a Lock dump committed to the public repo and stamped, so anyone can check its commit and its `.ots`. A private repo cannot show that.
 
 	```sh
