@@ -546,6 +546,7 @@ test("a signed-in visitor with no Player gets a button to the name form, and the
   const m = mount();
   holdDrafts(m, [3.5, null, null]);
   m.sheet.open({ kind: "q", i: 1 });
+  m.sheet.setSession(OUT, []); // a first nameless answer may open the name form by itself; a later one never leaves a Question
   m.sheet.setSession(NO_PLAYER, []);
   assert.equal(m.text('[data-pr="account"]'), "Signed in with GitHub · Choose your name");
   const button = m.$('[data-pr="account-name"]');
@@ -571,6 +572,7 @@ test("once the Turn has locked the account line offers no action to a signed-out
   for (const [session, want] of [[OUT, "Not signed in"], [NO_PLAYER, "Signed in with GitHub"]]) {
     const m = mount();
     m.sheet.open({ kind: "q", i: 0 });
+    m.sheet.setSession(OUT, []);
     m.sheet.setSession(session, []);
     assert.ok(m.$('[data-pr="account-signin"]') || m.$('[data-pr="account-name"]'), "open Turn: an action");
     m.clock.now = LOCK + 1000;
