@@ -1,4 +1,7 @@
-import { readFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { install } from "./index.js";
@@ -15,10 +18,34 @@ function fakeApp() {
   return { app, calls };
 }
 
-test("index.js imports nothing, so the loader's wait for install covers no more than the app's own extensions", () => {
-  const source = readFileSync(new URL("./index.js", import.meta.url), "utf8");
-  assert.deepEqual(source.match(/^\s*import\s[^(]/gm), null, "a static import would join the boot path");
-  assert.ok(source.includes('import("./turn.js")'), "the Turn loads on demand, after the extensions event");
+test("install needs no module but index.js, and the Turn module loads only after the extensions event", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "predict-boot-"));
+  const seen = { loaded: false, app: null };
+  globalThis.__predictBoot = seen;
+  try {
+    writeFileSync(join(dir, "package.json"), '{"type":"module"}');
+    copyFileSync(new URL("./index.js", import.meta.url), join(dir, "index.js"));
+    writeFileSync(join(dir, "turn.js"), `
+      globalThis.__predictBoot.loaded = true;
+      export function createTurnRuntime(app) {
+        globalThis.__predictBoot.app = app;
+        return { run: async () => {} };
+      }`);
+    const boot = await import(pathToFileURL(join(dir, "index.js")).href);
+    globalThis.location = { hash: "", search: "", pathname: "/" };
+    let lifted = 0;
+    const { app, calls } = fakeApp();
+    app.endSplash = () => { lifted++; };
+    boot.install(app);
+    assert.equal(seen.loaded, false, "an import of index.js or install() that reached the Turn would join the boot path");
+    calls.on.extensions();
+    for (let k = 0; k < 200 && !lifted; k++) await new Promise((r) => setTimeout(r, 5));
+    assert.equal(seen.loaded, true, "the extensions event loads the Turn");
+    assert.equal(seen.app, app, "and starts it on the app");
+  } finally {
+    delete globalThis.__predictBoot;
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("install registers its hooks and waits for the extensions event to load the Turn", () => {
