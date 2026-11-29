@@ -13,6 +13,8 @@
 #       lock-commit   a NEW turns/<turn>/dump-<lock>.json or .json.ots, which `lock commit` writes once and never replaces
 #       lock-upgrade  a MODIFIED turns/<turn>/dump-<lock>.json.ots, which `lock upgrade` rewrites with its Bitcoin proof
 #     Any other change to a dump path, a modified dump included, fails the job and stages nothing.
+#   - A *.tmp file is never staged. Every game command writes to a .tmp and renames it, so one that is left holds a write
+#     that a crash or a full disk cut short, and a job commits what it has recorded even when a later step failed.
 #   - If main moved during the job, one `git pull --rebase` and one more push. A second failure fails the job. Never a
 #     force push.
 #   - A deploy started means HTTP 204 from the dispatch call. Any other status fails the job with the `gh workflow run`
@@ -140,7 +142,7 @@ if ((${#refused[@]})); then
 	exit 1
 fi
 
-git add -A -- "$data" ":(exclude,glob)$data/turns/*/dump-*"
+git add -A -- "$data" ":(exclude,glob)$data/turns/*/dump-*" ":(exclude,glob)$data/**/*.tmp"
 if ((${#allowed[@]})); then
 	git add -- "${allowed[@]}"
 fi

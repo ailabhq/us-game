@@ -8,7 +8,8 @@ name: game-prints
 # :07 in the other hours, for that one, a late Print, a delayed Release and a new Player's account. At :07 inside the
 # window there is one run, not two, because the second cron leaves those hours out.
 # `prints poll` fetches only a source that has a Question waiting for its Print and whose Release time has come, then
-# refreshes the open Turn. A run with nothing due changes nothing, so it commits nothing and deploys nothing.
+# refreshes the open Turn. A run with nothing due changes nothing, so it commits nothing and deploys nothing. A step
+# that fails after `prints poll` ran fails the job, and the commit still happens, so what was recorded is kept.
 #
 # Nothing here runs until the repo variable GAME_LIVE is 1. The job runs only on main of ailabhq/us-game, from the
 # schedule or by hand, and no pull request starts it. It shares the concurrency group game-writer with the other two
@@ -43,6 +44,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Record the Prints that are due
+        id: poll
         run: python3 -m game prints poll
       # settle reads players.json for retirements and deletions, and exits 1 without it once a Turn has locked.
       - name: Export the Players
@@ -55,7 +57,12 @@ jobs:
         run: python3 -m game league build
       - name: Build the reminder feeds
         run: python3 -m game feeds build --site "$WORKER_ORIGIN"
+      # What `prints poll` recorded is committed even when a later step failed. A Print is stamped with the time it was
+      # first seen, so a recording thrown away and fetched again would carry a later first_seen_at, and a BLS run would
+      # download its flat files again. Every later step writes each file whole or not at all (tests/game/test_atomic_writes.py),
+      # and commit-data never stages a .tmp. The job still fails when a step failed, because that step fails the job.
       - name: Commit and deploy
+        if: ${{ !cancelled() && (steps.poll.outcome == 'success' || steps.poll.outcome == 'failure') }}
         uses: ./.github/actions/commit-data
         with:
           mode: data

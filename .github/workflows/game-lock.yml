@@ -7,7 +7,8 @@ name: game-lock
 #          05:00 UTC in winter (EST) and 04:00 UTC in summer (EDT). The Worker stamps it from 04:00 to 06:55 UTC, so
 #          the runs at 05:00, 05:20 and 05:40 UTC in winter and at 04:00, 04:20 and 04:40 UTC in summer
 #          fall in the first hour after it. A Lock the Worker has not stamped yet is reported as waiting, and the next
-#          run takes it.
+#          run takes it. `turn baselines` runs after `lock commit`, and when it fails the job fails after it commits
+#          what `lock commit` wrote.
 # upgrade  Every hour at :35: `lock upgrade` replaces a pending .ots with its Bitcoin attestation. With no pending
 #          .ots, it changes nothing.
 #
@@ -55,10 +56,15 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Copy each passed Lock's dump and .ots
+        id: lock
         run: python3 -m game lock commit
       - name: Write the Turn's Baselines
         run: python3 -m game turn baselines
+      # The dump and its .ots are committed even when `turn baselines` failed, so a Lock's proof does not wait on its
+      # Baselines. `turn baselines` writes its file whole or not at all (tests/game/test_atomic_writes.py), and
+      # commit-data never stages a .tmp. The job still fails when a step failed, because that step fails the job.
       - name: Commit and deploy
+        if: ${{ !cancelled() && (steps.lock.outcome == 'success' || steps.lock.outcome == 'failure') }}
         uses: ./.github/actions/commit-data
         with:
           mode: lock-commit

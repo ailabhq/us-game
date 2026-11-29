@@ -1,4 +1,5 @@
-"""The weekly schedule's crons, read from the workflow files, against Monday 00:00 ET in winter and in summer."""
+"""The weekly schedule's workflows, read as text: their crons against Monday 00:00 ET in winter and in summer, and which
+steps a job commits after."""
 
 import re
 import unittest
@@ -34,6 +35,13 @@ def field(spec: str, size: int) -> list[int]:
     return out
 
 
+def steps(workflow: str, job: str) -> list[str]:
+    """The text of each step of a job. A step starts at a line with `- ` at six spaces."""
+    text = (WORKFLOWS / workflow).read_text(encoding="utf-8")
+    body = text.split(f"\n  {job}:\n", 1)[1].split("\n  upgrade:\n", 1)[0]
+    return re.split(r"\n(?=      - )", body.split("    steps:\n", 1)[1])
+
+
 class GameTurnScheduleTest(unittest.TestCase):
     def after_the_lock(self, day: date) -> list[datetime]:
         lock = datetime.combine(day, time(0), tzinfo=ET).astimezone(UTC)
@@ -52,6 +60,31 @@ class GameTurnScheduleTest(unittest.TestCase):
         ticks = self.after_the_lock(JULY_MONDAY)
         self.assertEqual(ticks[0].astimezone(ET).strftime("%H:%M"), "00:05")
         self.assertGreaterEqual(len(ticks), 9)
+
+
+class CommitAfterAFailureTest(unittest.TestCase):
+    """A job commits what its recording step wrote even when a later step failed, and that later step still fails the job."""
+
+    def check(self, workflow: str, job: str, recorder: str, later: list[str]):
+        parts = steps(workflow, job)
+        record = next(s for s in parts if f"id: {recorder}" in s)
+        commit = parts[-1]
+        self.assertIn("./.github/actions/commit-data", commit)
+        condition = re.search(r"if: \$\{\{ (.*) \}\}", commit)
+        self.assertIsNotNone(condition, "the commit step needs an `if` that outlives a failed step")
+        self.assertIn("!cancelled()", condition[1])
+        self.assertIn(f"steps.{recorder}.outcome == 'success'", condition[1])
+        self.assertNotIn("continue-on-error", "".join(parts), "a step that fails must fail the job")
+        for name in later:
+            step = next(s for s in parts if name in s)
+            self.assertGreater(parts.index(step), parts.index(record))
+            self.assertNotIn("if:", step, f"{name} runs only when the steps before it succeeded")
+
+    def test_prints_commits_what_poll_recorded_when_a_later_step_failed(self):
+        self.check("game-prints.yml", "prints", "poll", ["players export", "game settle", "league build", "feeds build"])
+
+    def test_lock_commit_commits_the_dump_when_baselines_failed(self):
+        self.check("game-lock.yml", "commit", "lock", ["turn baselines"])
 
 
 if __name__ == "__main__":

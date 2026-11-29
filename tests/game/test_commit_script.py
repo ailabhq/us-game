@@ -213,6 +213,23 @@ class StagingTest(CommitScriptCase):
         self.assertEqual(git(self.origin, "log", "--format=%s", "main").split("\n"), ["game: m", "other", "seed"])
         self.assertEqual(len(self.posts()), 1)
 
+    def test_a_tmp_file_left_by_a_cut_short_write_is_never_committed(self):
+        write(self.work, {f"{DATA}/series/B.json": "{}\n", f"{DATA}/league.json.tmp": "{", f"{DATA}/series/A.json.tmp": "{",
+                          f"{DATA}/turns/2026-W50/scores.json.tmp": "{"})
+        done = self.run_script()
+        self.assertEqual(done.returncode, 0, done.log)
+        pushed = git(self.origin, "ls-tree", "-r", "--name-only", "main").split("\n")
+        self.assertIn(f"{DATA}/series/B.json", pushed)
+        self.assertEqual([name for name in pushed if name.endswith(".tmp")], [])
+
+    def test_a_tmp_file_alone_is_nothing_to_commit(self):
+        write(self.work, {f"{DATA}/league.json.tmp": "{"})
+        before = self.origin_head()
+        self.runs_say(None)
+        done = self.run_script()
+        self.assertEqual((done.returncode, self.origin_head()), (0, before), done.log)
+        self.assertIn("committed=false", done.output)
+
 
 class MissedDeployTest(CommitScriptCase):
     """A clean tree, with a commit that was pushed and never deployed: the previous job died between push and dispatch."""
