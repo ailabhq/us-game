@@ -922,3 +922,25 @@ The Worker boot above serves the scratch site on the Worker's port, and the Work
 6. Stub one save with `page.route("**/api/forecasts/EIA-CHICAGO/**", lambda r: r.fulfill(status=422, content_type="application/json", body='{"error":"bad_forecast"}'))`. The other saves go through, and the row of the stubbed one stays a Draft with its reason.
 
 `node --test web/js/ext/predict/` runs the unit tests. On Node 22 and later `package.json` points the directory at `run-tests.js`, which imports every `*.test.js`, because those versions would otherwise load `index.js` as the test file and pass with no test run. A new test file needs nothing added.
+
+## Read a CI run
+
+`.github/workflows/ci.yml` is the one workflow, with one job, `ci`. It runs on `john-usgame-1`, a docker container on john-linux with the labels `self-hosted, Linux, X64, usgame`, 4 CPUs and 4 GB. The runner takes one job at a time, and no GitHub-hosted runner is used. The container's `nproc` reports the host's 8 CPUs, but its quota is 4.
+
+The draft and ready rule:
+
+- A draft PR runs nothing. Its `ci` job reads skipped. `gh pr ready <number>` starts the run, and the run at the PR's head SHA is the proof that the checks pass.
+- A PR whose head repo is not `ailabhq/us-game` is skipped the same way, so a fork never runs code on the runner.
+- A push to a ready PR cancels that PR's run in progress. A run for `main` is never cancelled.
+- A PR or a push that changes only `docs/**`, or Markdown outside `web/`, starts no run. Its checks list shows no `ci`.
+
+The job's steps run `python3 -m unittest discover -s tests`, `python3 -m pipeline check`, `node --test web/js/ext/predict/` and `npm ci --prefix worker && npm test --prefix worker`, and are named `Unit tests`, `Pipeline check`, `Predict extension tests` and `Worker tests`. The last two read skipped when their folder does not exist. `Unit tests` runs each test file as its own `python3 -m unittest discover -s tests -p <file>`, four at a time. It prints one `ok <file> Ran <n> tests` line per file, or `FAIL <file>` followed by that file's output.
+
+```sh
+gh run list --branch <branch>
+gh run view <run-id> --log
+gh run view <run-id> --json jobs --jq '.jobs[0] | [.startedAt, .completedAt], (.steps[] | [.name, .conclusion] | @tsv)'
+gh api repos/ailabhq/us-game/actions/runners --jq '.runners[] | [.name, .status, (.labels | map(.name) | join(","))] | @tsv'
+```
+
+`Runner name: 'john-usgame-1'` and the `GITHUB_TOKEN Permissions` block, `Contents: read` first, are in the `Set up job` part of the log. `gh run rerun <run-id>` reruns a run for its timing. The job's budget is a median of 5 minutes.
