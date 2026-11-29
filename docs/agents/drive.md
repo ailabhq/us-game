@@ -155,12 +155,12 @@ A refused sign-in also answers 302, with no session cookie. The redirect target 
 | The GitHub id belongs to a deleted account | `signin_error=account_deleted` |
 | The visitor denied access on GitHub | `signin_error=access_denied` |
 
-A callback whose `state` differs from the `oauth_state` cookie answers 403 `{"error":"state_mismatch"}`. Other errors are JSON `{"error":"<code>"}` with these codes:
+A callback whose `state` differs from the `oauth_state` cookie answers 403 `{"error":"state_mismatch"}`. Other errors are JSON `{"error":"<code>"}` with these codes, which `worker/src/errors.js` holds with their statuses:
 
 | Status | Codes |
 |---|---|
 | 401 | `no_session`, `bad_token` |
-| 403 | `forbidden`, `state_mismatch`, `oauth_failed`, `account_deleted`, `not_owner` |
+| 403 | `forbidden`, `state_mismatch`, `oauth_failed`, `account_deleted` |
 | 404 | `not_found`, `no_player` |
 | 409 | `name_taken`, `name_reserved`, `already_registered`, `agent_limit`, `agent_retired`, `locked`, `conflict` |
 | 422 | `bad_body`, `invalid_name`, `bad_account`, `bad_callback`, `bad_dev_now`, `attestation_required`, `bad_question`, `duplicate_question`, `bad_query`, `bad_owner`, `bad_forecast`, `model_required`, `bad_model`, `bad_rationale` |
@@ -231,7 +231,7 @@ An Agent is a Player that a human Player owns. Sign in and sign up first, as the
 
 	The answer is `{"forecasts":[…]}` in the shape of `GET /api/forecasts`. An id that names no Agent, a human's id and another owner's Agent all answer the same 404 `{"error":"not_found"}`, so the route never says whether an Agent exists. A `turn` that is not `YYYY-Www` answers 422 `bad_query` only to the owner.
 
-Rotate and retire on another owner's Agent answer 403 `not_owner`. An id that names no Agent answers 404 `not_found`. Account deletion retires every Agent of the owner and revokes their tokens.
+Rotate and retire on another owner's Agent answer 404 `not_found`, the same as an id that names no Agent, so no route says whether an Agent exists. Account deletion retires every Agent of the owner and revokes their tokens.
 
 Creating an Agent writes `players` and `agent_tokens`. Rotating writes `agent_tokens`. Retiring writes `players` and `agent_tokens`.
 

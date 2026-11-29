@@ -1,5 +1,5 @@
 import { publishedForecast, receiptOf } from "./canonical.js";
-import { HttpError, iso, now, readJson } from "./http.js";
+import { fail, iso, now, readJson } from "./http.js";
 import { requirePlayer } from "./session.js";
 import { turnPattern } from "./util.js";
 
@@ -14,16 +14,16 @@ function isText(value, maxLength) {
 }
 
 function parseForecast(body, player) {
-  if (typeof body !== "object" || body === null || Array.isArray(body)) throw new HttpError(422, "bad_body");
+  if (typeof body !== "object" || body === null || Array.isArray(body)) throw fail("bad_body");
   const { low, median, high } = body;
   if (![low, median, high].every(Number.isFinite) || !(low <= median && median <= high)) {
-    throw new HttpError(422, "bad_forecast");
+    throw fail("bad_forecast");
   }
   const model = body.model ?? null;
-  if (model !== null && !(isText(model, maxModelLength) && model.trim())) throw new HttpError(422, "bad_model");
-  if (model === null && player.kind === "agent") throw new HttpError(422, "model_required");
+  if (model !== null && !(isText(model, maxModelLength) && model.trim())) throw fail("bad_model");
+  if (model === null && player.kind === "agent") throw fail("model_required");
   const rationale = body.rationale ?? null;
-  if (rationale !== null && !isText(rationale, maxRationaleLength)) throw new HttpError(422, "bad_rationale");
+  if (rationale !== null && !isText(rationale, maxRationaleLength)) throw fail("bad_rationale");
   return { low, median, high, model, rationale };
 }
 
@@ -35,10 +35,10 @@ async function appendVersion(request, env, player, question, fields) {
   )
     .bind(player.id, question)
     .first();
-  if (!last) throw new HttpError(404, "not_found");
+  if (!last) throw fail("not_found");
   const serverTime = iso(now(request, env));
-  if (last.lock_at <= serverTime) throw new HttpError(409, "locked");
-  if (!fields && (last.version === null || last.tombstone === 1)) throw new HttpError(404, "not_found");
+  if (last.lock_at <= serverTime) throw fail("locked");
+  if (!fields && (last.version === null || last.tombstone === 1)) throw fail("not_found");
   const version = (last.version ?? 0) + 1;
   const forecast = fields && { ...fields, player: player.id, question, version };
   const receipt = forecast && (await receiptOf(forecast, serverTime));
@@ -63,7 +63,7 @@ async function appendVersion(request, env, player, question, fields) {
       forecast ? 0 : 1,
     )
     .run();
-  if (written.meta.changes === 0) throw new HttpError(409, "conflict");
+  if (written.meta.changes === 0) throw fail("conflict");
   return forecast ? { version, receipt, server_time: serverTime } : { version, server_time: serverTime };
 }
 
@@ -92,13 +92,13 @@ const lastVersions = `
 async function getForecast(request, env, params) {
   const player = await requirePlayer(request, env, now(request, env));
   const row = await env.DB.prepare(`${lastVersions} AND f.question_id = ?2`).bind(player.id, questionId(params)).first();
-  if (!row) throw new HttpError(404, "not_found");
+  if (!row) throw fail("not_found");
   return Response.json({ forecast: publishedForecast(row) });
 }
 
 export function turnOf(request) {
   const turn = new URL(request.url).searchParams.get("turn");
-  if (!turnPattern.test(turn ?? "")) throw new HttpError(422, "bad_query");
+  if (!turnPattern.test(turn ?? "")) throw fail("bad_query");
   return turn;
 }
 

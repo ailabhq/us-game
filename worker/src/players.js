@@ -1,5 +1,5 @@
 import { githubIdHash } from "./auth.js";
-import { HttpError, iso, now, readJson } from "./http.js";
+import { fail, iso, now, readJson } from "./http.js";
 import { bearerToken, readAgent, readSession, requireSession } from "./session.js";
 import { uniqueViolation } from "./util.js";
 
@@ -29,10 +29,10 @@ export function parseName(raw, { operator = false } = {}) {
   const name = typeof raw === "string" ? collapseSpaces(raw) : "";
   const key = displayKey(name);
   if (!key || [...name].length > maxNameLength || hiddenCharacters.test(name.replace(emojiJoiners, ""))) {
-    throw new HttpError(422, "invalid_name");
+    throw fail("invalid_name");
   }
   if (baselineKeys.has(key) || key.startsWith(deletedKeyPrefix) || (operatorKeys.has(key) && !operator)) {
-    throw new HttpError(409, "name_reserved");
+    throw fail("name_reserved");
   }
   return { name, key };
 }
@@ -52,7 +52,7 @@ async function getSession(request, env) {
 async function register(request, env) {
   const nowMs = now(request, env);
   const session = await requireSession(request, env, nowMs);
-  if (session.player) throw new HttpError(409, "already_registered");
+  if (session.player) throw fail("already_registered");
   const { name, key } = parseName((await readJson(request))?.display_name);
   const player = { id: crypto.randomUUID(), kind: "human", display_name: name };
   let inserted;
@@ -64,11 +64,11 @@ async function register(request, env) {
       .bind(player.id, player.kind, name, key, session.githubId, iso(nowMs), await githubIdHash(env, session.githubId))
       .run();
   } catch (error) {
-    if (uniqueViolation(error, "players.display_key")) throw new HttpError(409, "name_taken");
-    if (uniqueViolation(error, "players.github_id")) throw new HttpError(409, "already_registered");
+    if (uniqueViolation(error, "players.display_key")) throw fail("name_taken");
+    if (uniqueViolation(error, "players.github_id")) throw fail("already_registered");
     throw error;
   }
-  if (inserted.meta.changes === 0) throw new HttpError(403, "account_deleted");
+  if (inserted.meta.changes === 0) throw fail("account_deleted");
   return Response.json({ player, has_saved_forecast: false }, { status: 201 });
 }
 

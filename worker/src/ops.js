@@ -1,5 +1,5 @@
 import { insertAgent } from "./agents.js";
-import { HttpError, iso, now, readJson } from "./http.js";
+import { fail, iso, now, readJson } from "./http.js";
 import { parseName } from "./players.js";
 import { bearerToken } from "./session.js";
 import { sha256, turnPattern } from "./util.js";
@@ -9,9 +9,9 @@ const instantPattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?Z$/;
 
 async function requireOperator(request, env) {
   const token = bearerToken(request);
-  if (!token || !env.OPS_TOKEN) throw new HttpError(401, "bad_token");
+  if (!token || !env.OPS_TOKEN) throw fail("bad_token");
   const [sent, expected] = await Promise.all([sha256(token), sha256(env.OPS_TOKEN)]);
-  if (!crypto.subtle.timingSafeEqual(sent, expected)) throw new HttpError(401, "bad_token");
+  if (!crypto.subtle.timingSafeEqual(sent, expected)) throw fail("bad_token");
 }
 
 function matches(pattern, value) {
@@ -28,15 +28,15 @@ function parseLockAt(raw) {
 function parseQuestion(raw) {
   const lockAt = parseLockAt(raw?.lock_at);
   if (!matches(questionIdPattern, raw?.id) || !matches(turnPattern, raw?.turn) || !lockAt) {
-    throw new HttpError(422, "bad_question", { question: typeof raw?.id === "string" ? raw.id : null });
+    throw fail("bad_question", { question: typeof raw?.id === "string" ? raw.id : null });
   }
   return { id: raw.id, turn: raw.turn, lock_at: lockAt };
 }
 
 function parseQuestions(body) {
-  if (!Array.isArray(body?.questions)) throw new HttpError(422, "bad_body");
+  if (!Array.isArray(body?.questions)) throw fail("bad_body");
   const questions = body.questions.map(parseQuestion);
-  if (new Set(questions.map((q) => q.id)).size !== questions.length) throw new HttpError(422, "duplicate_question");
+  if (new Set(questions.map((q) => q.id)).size !== questions.length) throw fail("duplicate_question");
   return questions;
 }
 
@@ -55,7 +55,7 @@ async function syncQuestions(request, env) {
     return !old || old.turn !== q.turn || old.lock_at !== q.lock_at;
   });
   const locked = changed.find((q) => q.lock_at <= at || stored.get(q.id)?.lock_at <= at);
-  if (locked) throw new HttpError(409, "locked", { question: locked.id });
+  if (locked) throw fail("locked", { question: locked.id });
   if (changed.length > 0) {
     const upsert = env.DB.prepare(
       `INSERT INTO questions (id, turn, lock_at) VALUES (?1, ?2, ?3)
@@ -79,7 +79,7 @@ async function exportPlayers(request, env) {
 async function listVersions(request, env) {
   await requireOperator(request, env);
   const player = new URL(request.url).searchParams.get("player");
-  if (!player) throw new HttpError(422, "bad_query");
+  if (!player) throw fail("bad_query");
   const { results } = await env.DB.prepare(
     `SELECT question_id AS question, version, low, median, high, model, rationale, server_time, receipt, tombstone
      FROM forecast_versions WHERE player_id = ? ORDER BY question_id, version`,
@@ -97,7 +97,7 @@ async function createOperatorAgent(request, env) {
   const owner = await env.DB.prepare("SELECT 1 FROM players WHERE id = ? AND kind = 'human'")
     .bind(typeof body?.owner === "string" ? body.owner : "")
     .first();
-  if (!owner) throw new HttpError(422, "bad_owner");
+  if (!owner) throw fail("bad_owner");
   const created = await insertAgent(env, { ownerId: body.owner, name, key, at, operatorRun: true });
   return Response.json(created, { status: 201 });
 }

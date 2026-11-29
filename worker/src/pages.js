@@ -9,7 +9,7 @@
 // the app shows it, so a preview never reads a Print early.
 import { etLabel, normalizeTurn, periodLabel } from "../../web/js/ext/predict/data.js";
 import { pointsText, resultLine, shownName, valueText } from "../../web/js/ext/predict/results.js";
-import { HttpError, now } from "./http.js";
+import { HttpError, fail, now } from "./http.js";
 import { turnPattern } from "./util.js";
 
 const PLAYER = /^[0-9A-Za-z_-]{1,64}$/;
@@ -155,13 +155,13 @@ export function preview(link, files, at) {
   const model = normalizeTurn(files.packet);
   const slate = model.questions.filter((q) => !files.packet.questions.find((r) => r.id === q.id)?.moved_to);
   const question = link.question ? slate.find((q) => q.id === link.question) : null;
-  if (link.question && !question) throw new HttpError(404, "not_found");
+  if (link.question && !question) throw fail("not_found");
   const locked = at >= model.lockAt;
   const league = leagueOf(files.league);
   const scored = locked && files.scores;
   const shared = { model: { ...model, questions: slate }, scores: scored ? files.scores : null, league, turn: link.turn, question, at };
   if (link.kind === "r") {
-    if (!locked || !scored || !Object.hasOwn(files.scores.players ?? {}, link.player)) throw new HttpError(404, "not_found");
+    if (!locked || !scored || !Object.hasOwn(files.scores.players ?? {}, link.player)) throw fail("not_found");
     return link.question ? playerQuestion({ ...shared, player: link.player }) : playerTurn({ ...shared, player: link.player });
   }
   if (!locked) return beforeLock(shared);
@@ -186,15 +186,15 @@ function rewrite(shell, request, text) {
 
 /** The app's page for a path link. A path that is not a link, an unknown Turn or Question, and `/r/` before the Lock answer 404. */
 export async function servePage(request, env) {
-  if (request.method !== "GET" && request.method !== "HEAD") throw new HttpError(404, "not_found");
+  if (request.method !== "GET" && request.method !== "HEAD") throw fail("not_found");
   const link = parseLink(new URL(request.url).pathname);
-  if (!link) throw new HttpError(404, "not_found");
+  if (!link) throw fail("not_found");
   const at = now(request, env);
   const [packet, shell] = await Promise.all([
     readJson(env, request, `turns/${link.turn}/packet.json`),
     env.ASSETS.fetch(new Request(new URL("/", request.url))),
   ]);
-  if (!packet || !shell.ok) throw new HttpError(404, "not_found");
+  if (!packet || !shell.ok) throw fail("not_found");
   const files = { packet, scores: null, league: null };
   if (at >= Date.parse(packet.lock_at)) {
     const names = link.kind === "r" || link.question === null;

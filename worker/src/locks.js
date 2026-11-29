@@ -1,5 +1,5 @@
 import { canonicalDump } from "./canonical.js";
-import { HttpError, iso, now } from "./http.js";
+import { fail, iso, now } from "./http.js";
 import { defaultCalendars, stampDigest } from "./ots.js";
 import { hex, sha256 } from "./util.js";
 
@@ -40,13 +40,13 @@ async function buildDump(env, lockAt) {
 
 function passedLockAt(request, env, { lock }) {
   const lockAt = lockAtOf(lock);
-  if (!lockAt || iso(now(request, env)) < lockAt) throw new HttpError(404, "not_found");
+  if (!lockAt || iso(now(request, env)) < lockAt) throw fail("not_found");
   return lockAt;
 }
 
 async function getDump(request, env, params) {
   const dump = await buildDump(env, passedLockAt(request, env, params));
-  if (dump === null) throw new HttpError(404, "not_found");
+  if (dump === null) throw fail("not_found");
   return new Response(dump, { headers: { "Content-Type": "application/json; charset=utf-8" } });
 }
 
@@ -54,7 +54,7 @@ async function getOts(request, env, params) {
   const stamp = await env.DB.prepare("SELECT pending_ots FROM lock_stamps WHERE lock_at = ?")
     .bind(passedLockAt(request, env, params))
     .first();
-  if (!stamp) throw new HttpError(404, "not_found");
+  if (!stamp) throw fail("not_found");
   return new Response(new Uint8Array(stamp.pending_ots), { headers: { "Content-Type": "application/octet-stream" } });
 }
 

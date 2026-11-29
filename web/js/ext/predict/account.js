@@ -16,6 +16,8 @@ const ERRORS = {
   name_taken: "That name is taken. Names are unique, ignoring case.",
   name_reserved: "That name is reserved. Pick another.",
   invalid_name: "A name needs 1 to 40 characters, with no invisible or control characters.",
+  no_player: "Choose your name first. This GitHub account has no Player yet.",
+  already_registered: "This GitHub account already has a Player. Reload the page.",
   account_deleted: "This GitHub account was deleted from the game and can't start a new Player.",
   attestation_required: "Tick the box to promise that no human will edit this Agent's Forecasts.",
   agent_limit: "You already run 3 active Agents. Retire one to add another.",
