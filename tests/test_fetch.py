@@ -12,6 +12,7 @@ import urllib.error
 from pathlib import Path
 from unittest import mock
 
+from game import raw
 from pipeline.core import fetch
 
 BODY = b"col_a,col_b\n1,2\n" * 100
@@ -269,6 +270,14 @@ class FetchTest(unittest.TestCase):
         self.assertTrue(fetch._retryable(ConnectionError("short read")))
         self.assertFalse(fetch._retryable(fetch.UnexpectedContentError("html")))
         self.assertFalse(fetch._retryable(KeyboardInterrupt()))
+
+    def test_user_agent_names_the_fork_and_a_contact_and_carries_no_url(self):
+        self.assertRegex(fetch.USER_AGENT, r"^us-game/0 \([^()]+\)$")
+        self.assertNotIn("http", fetch.USER_AGENT)
+        self.assertNotIn("+", fetch.USER_AGENT, "BLS answers 403 to a User-Agent that carries (+https://...")
+        self.assertEqual(fetch.USER_AGENT, raw.user_agent(), "the pipeline and the game send the same shape")
+        self._dl("/ok")
+        self.assertEqual(Handler.seen_headers["/ok"]["User-Agent"], fetch.USER_AGENT)
 
 
 if __name__ == "__main__":
