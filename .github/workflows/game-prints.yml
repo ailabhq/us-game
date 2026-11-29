@@ -8,8 +8,9 @@ name: game-prints
 # :07 in the other hours, for that one, a late Print, a delayed Release and a new Player's account. At :07 inside the
 # window there is one run, not two, because the second cron leaves those hours out.
 # `prints poll` fetches only a source that has a Question waiting for its Print and whose Release time has come, then
-# refreshes the open Turn. A run with nothing due changes nothing, so it commits nothing and deploys nothing. A step
-# that fails after `prints poll` ran fails the job, and the commit still happens, so what was recorded is kept.
+# refreshes the open Turn. A run with nothing due changes nothing, so it commits nothing, and it starts a deploy only for
+# a data commit an earlier job pushed and never deployed. A step that fails after `prints poll` ran fails the job, and
+# the commit still happens, so what was recorded is kept.
 #
 # Nothing here runs until the repo variable GAME_LIVE is 1. The job runs only on main of ailabhq/us-game, from the
 # schedule or by hand, and no pull request starts it. It shares the concurrency group game-writer with the other two

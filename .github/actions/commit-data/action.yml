@@ -1,7 +1,8 @@
 name: Commit the game data and deploy it
 description: >-
   Commits what a weekly-cycle job wrote under web/data/game to main as github-actions[bot], then starts deploy.yml on
-  main. A job that wrote nothing commits nothing and deploys nothing. The rules are in commit.sh.
+  main. A job that wrote nothing commits nothing, and starts a deploy only for a commit an earlier job pushed and never
+  deployed. The rules are in commit.sh.
 
 inputs:
   mode:
