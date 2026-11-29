@@ -1,5 +1,5 @@
 import { Camera } from "./camera.js";
-import { prepareWorld, applyLens, stateIndex } from "./world.js";
+import { prepareWorld, applyLens, stateIndex, attachResources } from "./world.js";
 import * as mapRender from "./render/map.js";
 import { drawBanners } from "./render/banners.js";
 import { renderTopbar } from "./ui/topbar.js";
@@ -20,13 +20,20 @@ import { installExtensions } from "./ext/index.js";
 import { initShare } from "./app/share.js";
 import { initHelp } from "./app/help.js";
 import { createLoader } from "./app/loader.js";
+import { esc } from "./format.js";
+import { BuildMissing, createOptionalFiles, loadRequired, RETRY_MS } from "./app/coreFiles.js";
 
 const { drawStatic, drawOverlay, OCEAN_BG } = mapRender;
 
 const loader = createLoader();
 
-// A file that may be absent loads as null when it is missing (404). A failed request throws, optional or not.
-const loadJSON = (name, optional = false) => loader.read(`data/${name}.json`, { optional });
+// A 404 on a core file means the build lacks it, not that the request failed: the loader says so as "missing" for a
+// call marked `optional`, and `loadRequired` turns that into BuildMissing. A failed request is its own answer.
+const loadCore = (name) => loader.load(`data/${name}.json`, { optional: true, keep: true });
+const REQUIRED_CORE = ["world", "cities", "nation"];
+// The map starts without these. docs/DATA_CONTRACTS.md, "Core files".
+const OPTIONAL_CORE = ["lenses", "sources", "resources", "states"];
+const OPTIONAL_LABEL = { lenses: "Lenses", sources: "Sources", resources: "Resources", states: "State details" };
 
 // Optional data files (docs/DATA_CONTRACTS.md). Small map-layer files are fetched right after the first frame; the
 // others only when something asks for them (app.loadData(name)). A missing file (404) loads as null.
@@ -49,11 +56,47 @@ const DOUBLE_MS = 260;
 const SELECT_ANIM_MS = 33; // ~30 fps while a state's border highlight animates
 const isMobile = () => matchMedia("(max-width: 700px)").matches;
 
+const SPLASH_TEXT = "Surveying the land…";
+
+/** The splash says the server could not be reached, and asks again after a back-off or when the visitor presses the button. */
+function waitToRetry(failures, attempt) {
+  const el = document.getElementById("loading");
+  const { name, error } = failures[0];
+  el.classList.add("error");
+  el.innerHTML = `<div><p>Could not reach the server, retrying… (${esc(`data/${name}.json: ${error}`)})</p>
+    <button type="button" class="btn" data-pr="boot-retry">Try now</button></div>`;
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      el.classList.remove("error");
+      el.textContent = SPLASH_TEXT;
+      resolve();
+    };
+    const timer = setTimeout(done, RETRY_MS[Math.min(attempt, RETRY_MS.length - 1)]);
+    el.querySelector("button").onclick = done;
+  });
+}
+
 async function main() {
-  const [world, cities, nation, lenses, sources, resources, statesData] = await Promise.all([
-    loadJSON("world"), loadJSON("cities"), loadJSON("nation"),
-    loadJSON("lenses", true), loadJSON("sources", true), loadJSON("resources", true), loadJSON("states", true),
-  ]);
+  // The optional files load beside the required ones, so a slow one costs the page nothing it was not already waiting for.
+  // What arrives late waits for `ready` (the end of main) before it is applied.
+  let markReady;
+  const ready = new Promise((resolve) => (markReady = resolve));
+  const optional = createOptionalFiles({
+    load: loadCore,
+    onFailed: (name, error, attempts) => console.warn(`data/${name}.json did not load (try ${attempts})`, error),
+    onLoaded: (name, value) => ready.then(() => adopt(name, value)),
+  });
+  const [[world, cities, nation], optionalValues] = await Promise.all([
+    loadRequired(loadCore, REQUIRED_CORE, waitToRetry),
+    optional.start(OPTIONAL_CORE),
+  ]).catch((err) => {
+    optional.stop();
+    throw err;
+  });
+  const { lenses } = optionalValues;
+  let { resources } = optionalValues;
+  const sources = Array.isArray(optionalValues.sources) ? optionalValues.sources : []; // filled in place if it arrives late
   const lensFile = lenses && Array.isArray(lenses.lenses) ? lenses : { vintage: "", groups: [], lenses: [] };
   const w = prepareWorld(world, cities, { resources });
   const state = {
@@ -61,7 +104,7 @@ async function main() {
     highlight: null, // {cells?, cities?, states?, resources?, dimOthers?, color?} (render/overlays.js)
     resourceFilter: null, // {types?: Set<typeId>, minValue?: number}
   };
-  const states = Array.isArray(statesData) ? statesData : null;
+  let states = Array.isArray(optionalValues.states) ? optionalValues.states : null;
   const lensById = new Map(lensFile.lenses.map((l) => [l.id, l]));
   const cityById = new Map(cities.map((c) => [c.id, c]));
   const overlays = []; // app.registerOverlay(), sorted by z
@@ -96,7 +139,8 @@ async function main() {
     requestDraw();
     url.schedule();
   });
-  const pedia = initPedia({ world, nation, lenses: lensFile, sources: sources || [], w, resources, states });
+  const pediaData = { world, nation, lenses: lensFile, sources, w, resources, states, failed: (name) => optional.failed(name) };
+  const pedia = initPedia(pediaData);
   const help = initHelp();
 
   // --- static layer cache ----------------------------------------------------------------------------------------
@@ -491,7 +535,7 @@ async function main() {
 
   // --- lens ------------------------------------------------------------------------------------------------------
   const dock = initLensDock({
-    lenses: lensFile, sources: sources || [], w,
+    lenses: lensFile, sources, w,
     onPick: (lens) => setLens(lens),
     onBand: (band) => setBand(band),
   });
@@ -542,7 +586,7 @@ async function main() {
   }
 
   const panelCtx = () => ({
-    w, nation, states, cities,
+    w, nation, states, cities, statesFailed: optional.failed("states"),
     onClose: () => clearSelection(),
     onPedia: () => pedia.open("Yields"),
     onState: (idx) => selectState(idx, { fly: true }),
@@ -564,6 +608,7 @@ async function main() {
     state.selectedCity = null;
     state.selectedState = idx;
     app.panels.state(idx, panelCtx());
+    needs("states");
     if (fly) focusState(idx);
     announce(`${stateName(idx)} selected.`);
     afterSelect();
@@ -820,20 +865,21 @@ async function main() {
 
   // --- resources toggle + minimap toggle -------------------------------------------------------------------------
   const resBtn = document.getElementById("btn-res");
-  if (resBtn) {
+  const syncResBtn = () => {
+    if (!resBtn) return;
     resBtn.hidden = !w.resources;
+    resBtn.classList.toggle("active", state.showResources);
+    resBtn.setAttribute("aria-pressed", String(state.showResources));
+  };
+  if (resBtn) {
     resBtn.innerHTML = `${icon("resources", "⛏️", { size: 15 })}<span>Resources</span>`;
-    const sync = () => {
-      resBtn.classList.toggle("active", state.showResources);
-      resBtn.setAttribute("aria-pressed", String(state.showResources));
-    };
     resBtn.onclick = () => {
       state.showResources = !state.showResources;
-      sync();
+      syncResBtn();
       requestDraw();
     };
-    sync();
   }
+  syncResBtn();
   const mmBtn = document.getElementById("btn-minimap");
   if (mmBtn) {
     mmBtn.innerHTML = icon("terrain", "🗺️", { size: 18 });
@@ -1122,10 +1168,14 @@ async function main() {
     } else if (k === "+" || k === "=") { cam.zoomBy(cam.w / 2, cam.h / 2, 1.5); moved(); requestDraw(); }
     else if (k === "-" || k === "_") { cam.zoomBy(cam.w / 2, cam.h / 2, 1 / 1.5); moved(); requestDraw(); }
     else if (k === "l") {
+      if (!lensFile.lenses.length) needs("lenses");
       const all = [null, ...lensFile.lenses];
       const step = e.shiftKey ? -1 : 1;
       setLens(all[(all.indexOf(state.lens) + step + all.length) % all.length]);
-    } else if (k === "r" && w.resources) resBtn?.click();
+    } else if (k === "r") {
+      if (w.resources) resBtn?.click();
+      else needs("resources");
+    }
   });
   window.addEventListener("keyup", (e) => {
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
@@ -1197,9 +1247,66 @@ async function main() {
       events.emit("lens", lens);
     }
   }
+
+  // A core file the page started without, now arrived (createOptionalFiles). Each puts it where the page would have had it.
+  const adopters = {
+    lenses(file) {
+      if (!Array.isArray(file?.lenses)) return;
+      lensFile.vintage = file.vintage ?? "";
+      for (const g of file.groups ?? []) if (!lensFile.groups.some((x) => x.id === g.id)) lensFile.groups.push(g);
+      // A lens an extension registered under the same id stays.
+      for (const lens of file.lenses) {
+        if (lensById.has(lens.id)) continue;
+        try {
+          registerLens(lens);
+        } catch (err) {
+          console.warn(`lens "${lens.id}" from data/lenses.json was not added`, err);
+        }
+      }
+      reports.update({ lensVintage: lensFile.vintage });
+    },
+    sources(list) {
+      if (Array.isArray(list)) sources.push(...list);
+    },
+    resources(file) {
+      if (!attachResources(w, file)) return;
+      resources = file;
+      app.data.resources = file;
+      pediaData.resources = file;
+      state.showResources = true;
+      syncResBtn();
+      cache.key = null;
+      requestDraw();
+    },
+    states(list) {
+      if (!Array.isArray(list)) return;
+      states = list;
+      app.data.states = list;
+      pediaData.states = list;
+      search.setStates(w.raw.states.map((s, i) => ({ name: list[i]?.name || s.name, abbr: s.abbr, population: list[i]?.population })));
+      reports.update({ states: list });
+      if (state.selectedState != null) app.panels.state(state.selectedState, panelCtx());
+    },
+  };
+  function adopt(name, value) {
+    if (value == null) return;
+    try {
+      adopters[name](value);
+      toast(`${OPTIONAL_LABEL[name]} loaded.`);
+    } catch (err) {
+      console.warn(`data/${name}.json arrived but could not be used`, err);
+    }
+  }
+  /** A feature that needs a core file the page started without says so and asks for it again now. True while it is failing. */
+  function needs(name) {
+    if (!optional.failed(name)) return false;
+    toast(`${OPTIONAL_LABEL[name]} did not load. Trying again…`);
+    optional.retry(name);
+    return true;
+  }
   Object.assign(app, {
     // data. Optional files arrive via loadData(name) (and the "data" event); see docs/DATA_CONTRACTS.md.
-    data: { world, cities, states, nation, lenses: lensFile, resources, sources: sources || [], counties: null },
+    data: { world, cities, states, nation, lenses: lensFile, resources, sources, counties: null },
     loadData,
     loadCounties: () => loadData("counties"),
     w, cam, state, cityById, lensById,
@@ -1291,6 +1398,9 @@ async function main() {
   setLens(null);
   dock.render(null, null);
   url.applyCurrent(true); // after the home fit, so "at" zoom is relative to it
+  const failedAtBoot = OPTIONAL_CORE.filter((name) => optional.failed(name));
+  if (failedAtBoot.length) toast(`${failedAtBoot.map((name) => OPTIONAL_LABEL[name]).join(", ")} did not load. Trying again…`);
+  markReady();
   // A return from GitHub sign-in keeps the splash until the Turn sheet it opens is up (predict/index.js lifts it), so the
   // map is never shown alone while the Turn's module and packet load. Any other load shows the map at once. If the Turn
   // has not lifted it by the ceiling (a request that hangs), the map shows alone, as it did before the splash was held.
@@ -1323,5 +1433,7 @@ main().catch((err) => {
   const el = document.getElementById("loading");
   if (!el) return;
   el.classList.add("error");
-  el.textContent = `Could not load the map data (${err.message}). Run "uv run python -m pipeline all" and serve web/ over HTTP.`;
+  el.textContent = err instanceof BuildMissing
+    ? `Could not load the map data (${err.message}). Run "uv run python -m pipeline all" and serve web/ over HTTP.`
+    : `The map could not start (${err.message}).`;
 });

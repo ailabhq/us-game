@@ -54,7 +54,9 @@ export function initPedia(data) {
       Hawaii and the territories are not mapped yet, so they are not ranked.</p>
       <p>Metro areas that cross state lines (New York–Newark, Kansas City, Philadelphia…) are listed under every state they
       touch, with their whole-metro numbers.</p>
-      ${data.states ? "" : `<p class="muted">This data build has no states.json, so state panels show names and cities only.</p>`}`,
+      ${data.states ? "" : data.failed?.("states")
+        ? `<p class="muted">State details did not load, so state panels show names and cities only. The page is trying again.</p>`
+        : `<p class="muted">This data build has no states.json, so state panels show names and cities only.</p>`}`,
     Terrain: () => {
       const t = data.w?.tables || resolveTables(data.world.tables);
       const hasCover = Array.isArray(data.world.cover);
@@ -99,7 +101,10 @@ export function initPedia(data) {
       }).join("")}`,
     Resources: () => {
       const r = data.resources;
-      if (!r?.types?.length) return `${h2("resources", "⛏️", "Resources")}<p class="muted">This data build has no resources layer.</p>`;
+      if (!r?.types?.length) {
+        const why = data.failed?.("resources") ? "The resources layer did not load. The page is trying again." : "This data build has no resources layer.";
+        return `${h2("resources", "⛏️", "Resources")}<p class="muted">${why}</p>`;
+      }
       const count = new Map();
       for (const it of r.items || []) count.set(it.type, (count.get(it.type) || 0) + 1);
       const cats = [...new Set(r.types.map((t) => t.category || "other"))];

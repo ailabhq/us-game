@@ -421,6 +421,8 @@ with sync_playwright() as pw:
 
 The page is ready when `#loading` is gone and `window.__app.extensions` is set. Core sets `window.__app` before the extensions install. To act on the `extensions` event, add an init script with `page.add_init_script` that waits for `window.__app` and then calls `__app.on("extensions", fn)`. After a GitHub sign-in return (`?signup_name=` or `?signin_error=`) `#loading` reads "Finishing sign-in…" and stays until the Turn sheet is open or the Turn has failed to load, or for 6 seconds at most. A request that hangs lifts it at 6 seconds, and the map shows alone.
 
+To inject a core data file failure, fulfil `**/data/<name>.json` from `page.route`. A failed required file (`world`, `cities`, `nation`: a 5xx or an aborted request) leaves `#loading` up reading "Could not reach the server, retrying… (data/world.json: http_503)" with `[data-pr=boot-retry]` ("Try now"); the page asks again by itself after 5 seconds, then 15, then every 30. A 404 on one reads "Could not load the map data (data/world.json is missing). Run "uv run python -m pipeline all"…". An optional core file (`lenses`, `sources`, `resources`, `states`) never stops the page: a 404 is silent, and a failed one boots the map without it, toasts in `#toast` "Lenses did not load. Trying again…" and later "Lenses loaded." when it answers (`__app.data.lenses`, `#btn-lenses`, `__app.w.resources`, `#btn-res` and `__app.data.states` show it arrived). A request that never answers holds `#loading` for the loader's 20 seconds, then counts as failed. Opening a state, `L` or `R` asks again at once.
+
 ## Page handles
 
 | Handle | Meaning |

@@ -11,7 +11,7 @@ const MAX = 8;
 export function initSearch(opts) {
   const input = document.getElementById("search-input");
   const box = document.getElementById("search-results");
-  if (!input || !box) return { focus() {}, close() {}, get isOpen() { return false; } };
+  if (!input || !box) return { focus() {}, close() {}, setStates() {}, get isOpen() { return false; } };
   // The full placeholder only fits the wide search box; narrower ones say just "Search".
   const narrow = matchMedia("(max-width: 1120px)");
   const setPlaceholder = () => (input.placeholder = narrow.matches ? "Search" : "Search cities & states");
@@ -23,11 +23,12 @@ export function initSearch(opts) {
     entries.push({ kind: "city", city: c, name: c.name, n: norm(c.name), full: norm(c.full), pop: c.population || 0,
       sub: c.full || "", label: c.name });
   }
-  (opts.states || []).forEach((s, index) => {
+  const addStates = (list) => list.forEach((s, index) => {
     if (!s) return;
     entries.push({ kind: "state", index, name: s.name, n: norm(s.name), full: norm(s.abbr), abbr: (s.abbr || "").toLowerCase(),
       pop: s.population || 0, sub: "State", label: s.name });
   });
+  addStates(opts.states || []);
 
   let results = [];
   let sel = -1;
@@ -160,6 +161,11 @@ export function initSearch(opts) {
       input.blur();
     },
     query,
+    /** states.json arrived after the page started: the state entries are made again with its names and populations. */
+    setStates(list) {
+      entries.splice(0, entries.length, ...entries.filter((e) => e.kind !== "state"));
+      addStates(list);
+    },
     get isOpen() { return document.activeElement === input || !box.hidden; },
   };
 }
