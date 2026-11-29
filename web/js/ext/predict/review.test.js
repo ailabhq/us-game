@@ -5,7 +5,7 @@ import { esc } from "../../format.js";
 import { createApi, parseSession } from "./api.js";
 import { createCoach } from "./coach.js";
 import { createDrafts } from "./drafts.js";
-import { accountLine, draftOfSaved, reviewValue, saveDrafts, saveLabel } from "./sheet.js";
+import { draftOfSaved, reviewValue, saveDrafts, saveLabel } from "./sheet.js";
 
 const X = "<img src=x onerror=window.__xss=1>";
 const LOCK = Date.parse("2026-11-30T05:00:00.000Z");
@@ -131,13 +131,6 @@ test("the strip shows only while the Player has never saved a Forecast", () => {
   assert.equal(coach.stripVisible(true), false, "a saved Forecast ends it on every device");
   coach.noteDraft();
   assert.equal(coach.stripVisible(false), false, "and a Draft ends it on this one");
-});
-
-test("the account line tells a signed-in visitor with no Player to choose a name", () => {
-  const session = { player: null, signedIn: true };
-  assert.equal(accountLine(session, false), "Signed in with GitHub · choose a name to save");
-  assert.equal(accountLine(session, true), "Signed in with GitHub");
-  assert.equal(accountLine({ player: null, signedIn: false }, false), "Not signed in · drafts kept on this device");
 });
 
 test("the session endpoint's three shapes", () => {

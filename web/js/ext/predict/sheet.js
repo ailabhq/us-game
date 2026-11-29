@@ -1,6 +1,7 @@
 // The Turn sheet: a guided pass through the open Turn in the right dock, one Question per screen, then Review.
 // Hooks for tests and lanes are the data-pr attributes: sheet, dot, question, chart, slot, naive, spread, field-low,
 // field-median, field-high, back, skip, withdraw, withdraw-error, next, review, row, signin, save, signup, refusal,
+// account, account-signin, account-name,
 // agents, delete, rules, strip, coach, views, view-turn, view-week, player-title. Release week (timeline.js) adds week.
 // A Scenario adds scenarios-toggle, scenario-panel, scenario-open, brief, reveal, results, result, points, spread-points,
 // happened, replay, turn-open, share-scenario. The Share popover (share.js) and the reminder offer (remind.js) add
@@ -41,11 +42,39 @@ export function answeredIds(model, drafts, saved) {
   return new Set(model.questions.filter((q) => held.has(q.id)).map((q) => q.id));
 }
 
-/** The account line under the Lock line. After the Lock the Drafts are gone, so it stops saying they are kept. */
-export function accountLine(session, isLocked) {
-  if (session.player) return `Signed in as ${session.player.name}`;
-  if (session.signedIn) return isLocked ? "Signed in with GitHub" : "Signed in with GitHub · choose a name to save";
-  return isLocked ? "Not signed in" : "Not signed in · drafts kept on this device";
+/**
+ * The account line is a function of one stage. Each stage has its text and, when the visitor can do something about it,
+ * the action that follows the text: a link out to GitHub, or a button to the name form.
+ */
+const ACCOUNT_STAGES = {
+  out: () => ({ text: "Not signed in", action: { kind: "link", hook: "account-signin", label: "Sign in with GitHub to save" } }),
+  nameless: () => ({ text: "Signed in with GitHub", action: { kind: "button", hook: "account-name", label: "Choose your name" } }),
+  naming: () => ({ text: "Signed in with GitHub", action: null }),
+  player: (session) => ({ text: `Signed in as ${session.player.name}`, action: null }),
+  lockedOut: () => ({ text: "Not signed in", action: null }),
+  lockedNameless: () => ({ text: "Signed in with GitHub", action: null }),
+  scenario: () => ({ text: SCENARIO_LABEL, action: null }),
+};
+
+/** The stage of the account line. After the Lock the Drafts are gone, so no stage asks the visitor to sign in to save. */
+export function accountStage(session, { locked = false, scenario = false, naming = false } = {}) {
+  if (scenario) return "scenario";
+  if (session.player) return "player";
+  if (session.signedIn) return locked ? "lockedNameless" : naming ? "naming" : "nameless";
+  return locked ? "lockedOut" : "out";
+}
+
+/** The account line under the Lock line: {text, action}, where `action` is null or {kind: "link" | "button", hook, label}. */
+export const accountLine = (session, view) => ACCOUNT_STAGES[accountStage(session, view)](session);
+
+/** The account line as markup: its text, then its action after a separator. Every value goes through esc. */
+export function accountHtml({ text, action }, href) {
+  if (!action) return esc(text);
+  const label = esc(action.label);
+  const control = action.kind === "link"
+    ? `<a class="pr-act" data-pr="${action.hook}" href="${esc(href)}">${label}</a>`
+    : `<button type="button" class="pr-act" data-pr="${action.hook}">${label}</button>`;
+  return `${esc(text)} \u00b7 ${control}`;
 }
 
 const STATE_WORDS = { draft: "Draft", skip: "Skipped", saved: "Saved", none: "Not answered" };
@@ -138,6 +167,7 @@ export function createSheet({
     result: null, record: null, index: null, listOpen: false, busy: null,
   };
   let root = null;
+  let accountMarkup = null;
   let body = null;
   let chart = null;
   let fields = null;
@@ -163,6 +193,7 @@ export function createSheet({
 
   function buildRoot() {
     root = document.createElement("div");
+    accountMarkup = null;
     root.className = "pr-sheet";
     root.dataset.pr = "sheet";
     root.tabIndex = -1;
@@ -214,7 +245,13 @@ export function createSheet({
           ? `Locked ${etLabel(model.lockAt)}`
           : `Locks ${etLabel(model.lockAt)} \u00b7 in ${countdown(model.lockAt - t)}`;
     const { session } = st;
-    root.querySelector('[data-pr="account"]').textContent = scenario ? SCENARIO_LABEL : accountLine(session, locked());
+    const line = accountLine(session, { locked: locked(), scenario: !!scenario, naming: st.screen.kind === "signup" });
+    const acct = root.querySelector('[data-pr="account"]');
+    const html = accountHtml(line, line.action?.kind === "link" ? signInHref(api) : "");
+    if (accountMarkup !== html) {
+      accountMarkup = html;
+      acct.innerHTML = html;
+    }
     const accountOpen = root.querySelector('[data-pr="account-open"]');
     if (accountOpen) accountOpen.hidden = !session.player;
     if (!session.player) setMenu(false);
@@ -692,7 +729,8 @@ export function createSheet({
       case "account-open": return setMenu(root.querySelector('[data-pr="account-menu"]').hidden);
       case "menu-agents":
       case "menu-delete": return go({ kind: menuChoice(t.dataset.pr) }, { focus: true });
-      case "finish-signup": return go({ kind: "signup" }, { focus: true });
+      case "finish-signup":
+      case "account-name": return go({ kind: "signup" }, { focus: true });
       case "save": return void save();
       case "edit-saved": {
         const x = q(s.i);
