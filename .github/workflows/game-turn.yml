@@ -1,9 +1,11 @@
 name: game-turn
 
 # Opens the next Turn once the Monday 00:00 ET Lock has passed, sends its Questions to the Worker and rebuilds the
-# reminder feeds. Mondays 04:05, 05:05 and 06:05 UTC cover 00:05 and 01:05 ET in winter (EST, UTC-5) and 00:05, 01:05
-# and 02:05 ET in summer (EDT, UTC-4), so one of them lands just after the Lock in either. A run before the Lock, or
-# after the Turn opened, finds the Turn open and changes nothing.
+# reminder feeds. Mondays at :05 from 04:05 to 12:05 UTC, nine ticks. In winter (EST, UTC-5) the first at 04:05 UTC is
+# Sunday 23:05 ET, before the Lock, and the first after it is 05:05 UTC, 00:05 ET. In summer (EDT, UTC-4) 04:05 UTC is
+# 00:05 ET. The ticks after the first useful one are retries, so a dropped or failed run delays the Turn by an hour and
+# not until someone dispatches it. `turn open` is idempotent: a run before the Lock, or after the Turn opened, finds
+# the Turn open and changes nothing.
 #
 # Nothing here runs until the repo variable GAME_LIVE is 1. The job runs only on main of ailabhq/us-game, from the
 # schedule or by hand, and no pull request starts it. It shares the concurrency group game-writer with the other two
@@ -11,7 +13,7 @@ name: game-turn
 # per group, so a run that waits while another waits is dropped, and the next cron run does its work.
 on:
   schedule:
-    - cron: "5 4-6 * * 1"
+    - cron: "5 4-12 * * 1"
   workflow_dispatch:
 
 permissions:
