@@ -8,7 +8,7 @@
 // the Turn and its Lock. `/r/` does not exist before the Lock. A Print counts only once the Release time has passed, as
 // the app shows it, so a preview never reads a Print early.
 import { etLabel, normalizeTurn, periodLabel } from "../../web/js/ext/predict/data.js";
-import { pointsText, shownName, valueText } from "../../web/js/ext/predict/results.js";
+import { pointsText, resultLine, shownName, valueText } from "../../web/js/ext/predict/results.js";
 import { HttpError, now } from "./http.js";
 
 const TURN = /^\d{4}-W\d{2}$/;
@@ -60,6 +60,14 @@ function landedOf(model, scores, at) {
   return model.questions.map((q) => ({ q, row: rows.get(q.id) ?? null })).filter(({ q, row }) => row?.status === "settled" && at >= q.release.at);
 }
 
+/** A Void Question reads as the app reads it, at once and whatever its Release time; null for any other Question. */
+function voidLine(scores, question) {
+  const row = (scores?.questions ?? []).find((r) => r.id === question.id);
+  if (row?.status !== "void") return null;
+  const line = resultLine({ status: "void", reason: row.void });
+  return line.endsWith(".") ? line : `${line}.`;
+}
+
 function questionLine(c) {
   const { q, row } = c;
   return `Print ${valueText(q.series, row.print)} \u00b7 Naive ${valueText(q.series, row.naive.value)} \u00b7 Spread ${valueText(q.series, row.spread.low)} to ${valueText(q.series, row.spread.high)}`;
@@ -92,7 +100,7 @@ function afterLockQuestion({ model, scores, turn, question, at }) {
   const hit = landedOf(model, scores, at).find((c) => c.q.id === question.id);
   return {
     title: `${question.title}, ${periodLabel(question.period)} \u00b7 Turn ${turn}`,
-    description: hit ? `${questionLine(hit)}.` : `The Print is due ${etLabel(question.release.at)}.`,
+    description: voidLine(scores, question) ?? (hit ? `${questionLine(hit)}.` : `The Print is due ${etLabel(question.release.at)}.`),
   };
 }
 
@@ -119,7 +127,7 @@ function playerQuestion({ model, scores, league, turn, player, question, at }) {
   const hit = landedOf(model, scores, at).find((c) => c.q.id === question.id);
   const name = row ? nameOf(row) : "A Player";
   const what = `${question.title}, ${periodLabel(question.period)}`;
-  if (!hit) return { title: `${name} on ${what} \u00b7 Turn ${turn}`, description: `The Print is due ${etLabel(question.release.at)}.` };
+  if (!hit) return { title: `${name} on ${what} \u00b7 Turn ${turn}`, description: voidLine(scores, question) ?? `The Print is due ${etLabel(question.release.at)}.` };
   const caught = entry && entry.low <= hit.row.print && hit.row.print <= entry.high;
   const result = entry ? `${pointsText(entry.points)}, ${caught ? "range caught the Print" : "range missed the Print"}` : "skipped, counted as Naive";
   return { title: `${name} ${entry ? pointsText(entry.points) : "0 pts"} on ${what}`, description: `${result}. ${questionLine(hit)}.` };

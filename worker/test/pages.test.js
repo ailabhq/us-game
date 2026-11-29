@@ -90,6 +90,24 @@ describe("the app's page for a path link", () => {
     expect(html).not.toMatch(/Deleted player/i);
   });
 
+  it("says a Void Question is void on both Question links, as the app and the cards do, whatever its Release time", async () => {
+    const files = weekFiles();
+    const row = files.scores.questions.find((r) => r.id === "DOL-AR/2026-12-05");
+    row.status = "void";
+    row.void = "BLS did not publish";
+    for (const now of [at(AFTER_PRINT), "2026-12-20T05:00:00.000Z"]) {
+      const turn = await get("/t/2026-W50/DOL-AR/2026-12-05", { now, files });
+      expect(og(turn.html, "og:description")).toBe("Void \u00b7 nobody scores on it. BLS did not publish.");
+      expect(og(turn.html, "twitter:description", "name")).toBe("Void \u00b7 nobody scores on it. BLS did not publish.");
+      const mine = await get(`/r/${P.bea}/2026-W50/DOL-AR/2026-12-05`, { now, files });
+      expect(og(mine.html, "og:description")).toBe("Void \u00b7 nobody scores on it. BLS did not publish.");
+      expect(mine.html).not.toContain("is due");
+    }
+    delete row.void;
+    const bare = await get("/t/2026-W50/DOL-AR/2026-12-05", { files });
+    expect(og(bare.html, "og:description")).toBe("Void \u00b7 nobody scores on it.");
+  });
+
   it("escapes a Player's name in the attribute it lands in", async () => {
     const hostile = 'Eve <b>"x"</b> & co';
     const files = weekFiles();
