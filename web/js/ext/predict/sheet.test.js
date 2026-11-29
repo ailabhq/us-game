@@ -5,12 +5,24 @@ import { accountLine, dotLabel, questionCounts, reviewRowHtml, reviewValue, scre
 const X = "<img src=x onerror=window.__xss=1>";
 const question = { id: "EIA-BOSTON/2026-11-30", label: "Gasoline", placeName: "Boston", period: "2026-11-30" };
 
-test("the account line stops saying Drafts are kept once the Lock has passed", () => {
-  const out = { player: null };
-  assert.equal(accountLine(out, false), "Not signed in · drafts kept on this device");
-  assert.equal(accountLine(out, true), "Not signed in");
-  assert.equal(accountLine({ player: { name: "Ada" } }, false), "Signed in as Ada");
-  assert.equal(accountLine({ player: { name: "Ada" } }, true), "Signed in as Ada");
+test("the account line reads and offers what a visitor can do about it, and nothing once the Lock has passed", () => {
+  const out = { player: null, signedIn: false };
+  const nameless = { player: null, signedIn: true };
+  const ada = { player: { name: "Ada" }, signedIn: true };
+  const link = { kind: "link", hook: "account-signin", label: "Sign in with GitHub to save" };
+  const button = { kind: "button", hook: "account-name", label: "Choose your name" };
+  const table = [
+    [out, {}, { text: "Not signed in", action: link }],
+    [out, { locked: true }, { text: "Not signed in", action: null }],
+    [nameless, {}, { text: "Signed in with GitHub", action: button }],
+    [nameless, { naming: true }, { text: "Signed in with GitHub", action: null }],
+    [nameless, { locked: true }, { text: "Signed in with GitHub", action: null }],
+    [ada, {}, { text: "Signed in as Ada", action: null }],
+    [ada, { locked: true }, { text: "Signed in as Ada", action: null }],
+    [out, { scenario: true }, { text: "Scenario: practice, not counted", action: null }],
+    [ada, { scenario: true }, { text: "Scenario: practice, not counted", action: null }],
+  ];
+  for (const [session, view, want] of table) assert.deepEqual(accountLine(session, view), want, JSON.stringify([session, view]));
 });
 
 test("a progress dot's name carries what the visitor holds on the Question", () => {

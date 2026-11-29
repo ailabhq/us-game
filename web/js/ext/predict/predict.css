@@ -35,6 +35,9 @@
 .pr-icon:hover { color: var(--gold-bright); border-color: var(--gold); }
 .pr-lock { margin-top: 2px; font-variant-numeric: tabular-nums; }
 .pr-acct { color: var(--ink-dim); font-size: 12px; }
+.pr-act { color: var(--gold-bright); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.pr-act:hover { color: #fff3cf; }
+button.pr-act { padding: 0; border: none; background: none; font: inherit; font-weight: 600; }
 .pr-busy { color: var(--gold-bright); font-size: 12px; animation: pr-busy-in .2s .3s backwards; }
 .pr-busy[hidden] { display: none; }
 .pr-body[inert] { opacity: .55; transition: opacity .2s .3s; }

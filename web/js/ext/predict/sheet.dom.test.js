@@ -552,3 +552,60 @@ test("a click on the chart below 0, where the axis goes to show Naive, is held a
   chart.pointer("pointerup", { clientX: x, clientY: 224 });
   assert.equal(m.drafts.get(m.model.questions[0].id).median, 0);
 });
+
+const OUT = { player: null, signedIn: false, hasSavedForecast: false };
+const X = "<img src=x onerror=window.__xss=1>";
+
+test("a signed-out visitor reads \"Not signed in\" and gets a link that signs in and returns to Review", () => {
+  const m = mount();
+  m.sheet.open({ kind: "q", i: 0 });
+  m.sheet.setSession(OUT, []);
+  assert.equal(m.text('[data-pr="account"]'), "Not signed in · Sign in with GitHub to save");
+  const link = m.$('[data-pr="account-signin"]');
+  assert.equal(link.tagName, "A");
+  assert.equal(link.textContent, "Sign in with GitHub to save");
+  assert.equal(link.getAttribute("href"), SIGN_IN);
+  assert.equal(m.drafts.ids().length, 0);
+  assert.deepEqual(m.api.calls, [], "reading the line sends nothing");
+});
+
+test("a signed-in visitor with no Player gets a button to the name form, and the form's own line offers nothing more", () => {
+  const m = mount();
+  holdDrafts(m, [3.5, null, null]);
+  m.sheet.open({ kind: "q", i: 1 });
+  m.sheet.setSession(OUT, []); // a first nameless answer may open the name form by itself; a later one never leaves a Question
+  m.sheet.setSession(NO_PLAYER, []);
+  assert.equal(m.text('[data-pr="account"]'), "Signed in with GitHub · Choose your name");
+  const button = m.$('[data-pr="account-name"]');
+  assert.equal(button.tagName, "BUTTON");
+  button.click();
+  assert.ok(m.$('[data-pr="signup"]'), "the name form opens");
+  assert.equal(m.text('[data-pr="account"]'), "Signed in with GitHub");
+  assert.equal(m.$('[data-pr="account-name"]'), null);
+  assert.equal(m.drafts.ids().length, 1, "the Draft is still on this device");
+});
+
+test("a Player's line has no action, and a name that is markup is shown as text", () => {
+  const m = mount();
+  m.sheet.open({ kind: "q", i: 0 });
+  m.sheet.setSession({ player: { id: "p1", kind: "human", name: X }, signedIn: true, hasSavedForecast: false }, []);
+  assert.equal(m.text('[data-pr="account"]'), `Signed in as ${X}`);
+  assert.equal(m.$('[data-pr="account"]').children.length, 0, "no element came out of the name");
+  assert.equal(m.$('[data-pr="account-signin"]'), null);
+  assert.equal(m.$('[data-pr="account-name"]'), null);
+});
+
+test("once the Turn has locked the account line offers no action to a signed-out or nameless visitor", () => {
+  for (const [session, want] of [[OUT, "Not signed in"], [NO_PLAYER, "Signed in with GitHub"]]) {
+    const m = mount();
+    m.sheet.open({ kind: "q", i: 0 });
+    m.sheet.setSession(OUT, []);
+    m.sheet.setSession(session, []);
+    assert.ok(m.$('[data-pr="account-signin"]') || m.$('[data-pr="account-name"]'), "open Turn: an action");
+    m.clock.now = LOCK + 1000;
+    m.sheet.tick();
+    assert.equal(m.text('[data-pr="account"]'), want);
+    assert.equal(m.$('[data-pr="account-signin"]'), null);
+    assert.equal(m.$('[data-pr="account-name"]'), null);
+  }
+});
