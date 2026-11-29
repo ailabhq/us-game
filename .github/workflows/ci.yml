@@ -1,0 +1,66 @@
+name: ci
+
+# One self-hosted runner, the container john-usgame-1 with 4 CPUs and 4 GB, runs one job at a time. Extra jobs would
+# only queue behind each other, so there is one job. A draft pull request runs nothing until it is marked ready, and a
+# fork never runs code here. A change to only Markdown outside web/, or to only docs/, moves no check, so it skips this
+# workflow.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "**"
+      - "!docs/**"
+      - "!**/*.md"
+      - "web/**/*.md"
+  push:
+    branches: [main]
+    paths:
+      - "**"
+      - "!docs/**"
+      - "!**/*.md"
+      - "web/**/*.md"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  ci:
+    if: github.event_name == 'push' || (!github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: [self-hosted, usgame]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      # Python and Node come with the runner image. The unit tests take most of the time, so each test file runs as its
+      # own `unittest discover`, biggest file first, in 4 processes at once. A file's tests run as they do in a plain
+      # discover. The count is 4, not `nproc`, because the container's quota is 4 CPUs and `nproc` reports the host's 8,
+      # and 8 busy processes on a 4 CPU quota ran 3 times slower than 4.
+      - name: Unit tests
+        shell: bash
+        run: |
+          files=$(find tests -name 'test*.py' -printf '%s %f\n' | sort -rn | cut -d' ' -f2)
+          test -n "$files" || { echo "no test files under tests/"; exit 1; }
+          export logs=$RUNNER_TEMP/unit
+          mkdir -p "$logs"
+          # shellcheck disable=SC2016
+          echo "$files" | xargs -P 4 -I{} sh -c '
+            log=$logs/$1.log
+            if python3 -m unittest discover -s tests -p "$1" >"$log" 2>&1; then
+              echo "ok   $1 $(grep "^Ran " "$log")"
+            else
+              echo "FAIL $1"
+              cat "$log"
+              exit 1
+            fi' _ {}
+      - name: Pipeline check
+        run: python3 -m pipeline check
+      - name: Predict extension tests
+        if: hashFiles('web/js/ext/predict/**') != ''
+        run: node --test web/js/ext/predict/
+      # ~/.npm persists between jobs, so the install comes from its cache.
+      - name: Worker tests
+        if: hashFiles('worker/package.json') != ''
+        run: npm ci --prefix worker --prefer-offline --no-audit --no-fund && npm test --prefix worker
