@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
+    "dev": "wrangler dev --infer-origin-from-routes=false",
     "db:local": "wrangler d1 migrations apply DB --local",
     "test": "vitest run"
   },

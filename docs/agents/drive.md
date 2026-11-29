@@ -65,6 +65,8 @@ The Worker in `worker/` serves `web/` as static assets and answers the four pref
 
 	When `wrangler dev` exits, the tmux session ends with it. The log file stays.
 
+	`npm run dev` runs `wrangler dev --infer-origin-from-routes=false`. `wrangler.toml` names the route `game.ailab.to`, and without the flag the Worker reads that host as its origin, so the `redirect_uri` of `/auth/github` points at the production host. Start the Worker through `npm run --prefix worker dev`, never `wrangler dev` alone.
+
 4. Wait until this lane's Worker is ready, or until it fails:
 
 	```sh
@@ -90,6 +92,8 @@ sqlite3 "$(find /tmp/d1-copy-<lane> -name '*.sqlite' ! -name metadata.sqlite)" .
 ```
 
 To start from an empty database, stop the Worker, delete `worker/.wrangler/`, and run `db:local` again. Git ignores `worker/.dev.vars`, any other `worker/.dev.vars.*` file except the example, `worker/.env` and `worker/.wrangler/`.
+
+The local database file is named after `database_id` in `wrangler.toml`. A `worker/.wrangler/` built before the production id landed is never read, and the Worker starts with an empty database until `db:local` runs again.
 
 ## Sign in on the Worker
 
@@ -1067,3 +1071,96 @@ gh api repos/ailabhq/us-game/actions/runners --jq '.runners[] | [.name, .status,
 ```
 
 `Runner name: 'john-usgame-1'` and the `GITHUB_TOKEN Permissions` block, `Contents: read` first, are in the `Set up job` part of the log. `gh run rerun <run-id>` reruns a run for its timing. The job's budget is a median of 5 minutes.
+
+## Deploy
+
+The site and the Worker deploy together as one Cloudflare Worker, `us-game`, on `https://game.ailab.to`. The account is on the Workers Free plan, so nothing in `worker/wrangler.toml` may need Paid. The Free limits that bind are 10 ms of CPU per request and per Cron Trigger, 100,000 requests a day, 50 subrequests per request, 5 Cron Triggers per account and 20,000 static asset files per version. The site ships 7,856 files today, and `wrangler deploy` prints the count as "Read N files from the assets directory". The weekly cycle adds files under `web/data/game/`, so watch that number.
+
+### What triggers a deploy
+
+`.github/workflows/deploy.yml` has one job, `deploy`, on `john-usgame-1` with the labels `self-hosted, usgame`. The job runs only when `github.repository` is `ailabhq/us-game` and the ref is `refs/heads/main`.
+
+- A push to `main` that changes a file under `worker/` or `web/` starts it. A push that changes only `game/`, `docs/`, `tests/`, `pipeline/` or `.github/` does not.
+- `gh workflow run deploy.yml -R ailabhq/us-game --ref main` starts it by hand. The job skips any other ref.
+- No pull request starts it. The workflow has no `pull_request` trigger.
+- Runs share the concurrency group `deploy` and never cancel a running deploy. A run waits behind the one in progress. GitHub keeps one waiting run, so a newer push replaces an older waiting run, and the newest deploy carries every change before it.
+
+The steps run in this order, and a failed step skips the rest:
+
+1. `Install wrangler` runs `npm ci --prefix worker --prefer-offline --no-audit --no-fund`.
+2. `Apply D1 migrations` runs `npx wrangler d1 migrations apply us-game --remote` in `worker/`.
+3. `Deploy` runs `npx wrangler deploy` in `worker/`.
+
+Only steps 2 and 3 get `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Step 3 also deploys the custom domain `game.ailab.to`, which creates its own DNS record, and the Cron Trigger `*/5 4-6 * * 1` from `wrangler.toml`. `workers_dev = false` leaves the custom domain as the one origin, so the GitHub OAuth callback is `https://game.ailab.to/auth/github/callback` and no other. The Cron Trigger runs the Lock stamp. Mondays 04:00 to 06:55 UTC cover Monday 00:00 ET in both EST and EDT. On a D1 with no Question, a run finds no Lock, sends no request and writes nothing.
+
+To check a change to the config before it merges, run both from `worker/`. Neither needs a login:
+
+```sh
+npx wrangler deploy --dry-run --outdir <scratch>
+npx wrangler triggers deploy --dry-run
+```
+
+The first builds the bundle into `<scratch>/index.js` and lists the bindings `env.DB (us-game)` and `env.ASSETS`. The second lists `game.ailab.to (custom domain)` and `schedule: */5 4-6 * * 1`. Neither prints the D1 database id.
+
+### Secrets and variables
+
+GitHub repo secrets, used only by the two wrangler steps: `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. There is no repo variable. The D1 database id is in `wrangler.toml`, because an id is not a secret.
+
+Worker secrets, set in the Cloudflare dashboard and never in the repo: `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_ID_SALT` and `OPS_TOKEN`. `wrangler.toml` has no `[vars]`, so a deploy leaves them as they are. With one unset, the Worker fails closed, and the map still loads. These are the answers observed on a local Worker with a fresh D1 and none of `DEV_AUTH`, `DEV_CLOCK` or the four secrets:
+
+| Unset | What the Worker does |
+|---|---|
+| `GITHUB_CLIENT_ID` | `GET /auth/github` redirects to GitHub with `client_id=undefined`, and GitHub refuses it. No session starts. |
+| `GITHUB_CLIENT_SECRET` | The callback sends the token exchange without a secret. GitHub refuses it, and the Worker answers 403 `oauth_failed`. |
+| `GITHUB_ID_SALT` | Every sign-in, sign-up and account deletion reaches the salted hash and answers 500 `internal`. No session and no Player row is written. |
+| `OPS_TOKEN` | Every `/api/ops/` request answers 401 `bad_token`, whatever token it sends. |
+
+With all four unset, `/`, `/data/sources.json` and `/js/main.js` answer 200, `/api/session` answers `{"player":null}`, and `/auth/dev` answers 404. So the first deploy is safe to run before the secrets exist.
+
+`DEV_AUTH` and `DEV_CLOCK` are never set in production. They live only in `worker/.dev.vars`, which git ignores and `wrangler deploy` never uploads. A dry run with a filled `worker/.dev.vars` lists the same two bindings and a bundle that holds none of its values. `OTS_CALENDARS` stays unset too, so the stamp uses the four default calendars.
+
+### The operator's one-time steps
+
+Do these in order.
+
+1. Create the Cloudflare API token. In the dashboard, go to My Profile → API Tokens → Create Token and pick the template "Edit Cloudflare Workers". Add the permission Account → D1 → Edit. Scope Account Resources to this account only and Zone Resources to the zone `ailab.to` only. If the first deploy fails on the custom domain with an authentication error, add Zone → DNS → Edit for `ailab.to`.
+2. Store the token and the account id as repo secrets. The account id is on the Workers & Pages page of the dashboard:
+
+	```sh
+	gh secret set CLOUDFLARE_API_TOKEN -R ailabhq/us-game
+	gh secret set CLOUDFLARE_ACCOUNT_ID -R ailabhq/us-game
+	```
+
+3. Create the GitHub OAuth app in the ailabhq org. Go to the org's Settings → Developer settings → OAuth Apps → New OAuth App. Set the homepage to `https://game.ailab.to` and the authorization callback URL to `https://game.ailab.to/auth/github/callback`. Generate a client secret. The Worker asks for no scope.
+4. Merge the PR. The push starts the first deploy, and the Worker `us-game` exists once it is green. `gh run watch -R ailabhq/us-game` follows it. From here `https://game.ailab.to/` serves the map, and sign-in stays closed until the next step.
+5. Add the four Worker secrets. In the dashboard, go to Workers & Pages → us-game → Settings → Variables and Secrets → Add, and pick the type Secret for each. `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` come from the OAuth app. `GITHUB_ID_SALT` and `OPS_TOKEN` are random strings, such as the output of `openssl rand -hex 32`. Keep a copy of `OPS_TOKEN`, because the dashboard never shows a secret's value again.
+6. Never change `GITHUB_ID_SALT` after launch. It keys the hashes in `deleted_github_ids`, which stop a deleted account from coming back. A new salt matches none of them, so every deleted account could sign up again.
+7. Check the site. `curl -s https://game.ailab.to/api/session` answers `{"player":null}`, and "Sign in with GitHub" in the browser reaches GitHub's authorize page for the new app.
+
+### Roll back
+
+Roll back the Worker to an earlier version from `worker/`, with the API token and account id in the environment or after `wrangler login`:
+
+```sh
+npx wrangler rollback
+npx wrangler rollback <version-id> -m "<reason>"
+```
+
+The first lists the recent versions and asks which one. The dashboard does the same under Workers & Pages → us-game → Deployments → Rollback. A rollback changes the Worker's code and routes only. It never touches D1, so the migrations stay applied, and a migration must work for the Worker version before it. Add a column or a table in one deploy, and drop or rename in a later one. A rollback lasts only until the next push to `main`, so revert the bad commit on `main` as well.
+
+### Read a failed deploy
+
+```sh
+gh run list -R ailabhq/us-game --workflow deploy.yml
+gh run view <run-id> -R ailabhq/us-game --log-failed
+gh run view <run-id> -R ailabhq/us-game --json jobs --jq '.jobs[0].steps[] | [.name, .conclusion] | @tsv'
+```
+
+The step that reads `failure` is the one that failed, and the steps after it read `skipped`.
+
+- `Install wrangler` failed. The npm error is in the log. Start a new run with `gh workflow run deploy.yml -R ailabhq/us-game --ref main`. `gh run rerun` would deploy the old commit of that run, even when `main` has moved on.
+- `Apply D1 migrations` failed. The log lists the migrations to apply and ends with "Migration <file> failed with the following errors". The deploy was skipped, so the Worker that served before still serves. Migrations the run applied before the failing one stay applied. Fix it with a new migration file, and never edit one that has been applied.
+- `Deploy` failed with an authentication error. The token lacks a permission or its scope. Check step 1 of the operator's steps.
+- `Deploy` failed on the custom domain. The zone `ailab.to` may already hold a DNS record for `game.ailab.to`, which Cloudflare then refuses to replace. Delete that record and run again.
+- `Deploy` failed on the asset count. The site is over 20,000 files, the Free limit per version.
+- The run never starts, or sits in "Queued". Another deploy holds the concurrency group, or the runner is busy. `gh api repos/ailabhq/us-game/actions/runners --jq '.runners[] | [.name, .status]'` shows the runner.
