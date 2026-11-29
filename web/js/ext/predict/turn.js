@@ -13,7 +13,7 @@ import { createRemind } from "./remind.js";
 import { createSharedWeek, leaveRoute, parseRoute, planRoute } from "./routes.js";
 import { createScenarioDrafts, createScenarios } from "./scenarios.js";
 import { createShare } from "./share.js";
-import { answeredIds, createSheet, screenFromHash, screenToHash } from "./sheet.js";
+import { createSheet, questionCounts, screenFromHash, screenToHash } from "./sheet.js";
 import { createWeekData } from "./week.js";
 
 const RECHECK_MS = 5 * 60_000;
@@ -95,8 +95,8 @@ export function createTurnRuntime(app, pending) {
     pills.suppress(!!play?.sheet.isOpen);
   }
 
-  /** The visitor's Drafts and saved Forecasts, one count per Question. */
-  const count = () => (turn ? answeredIds(turn.model, turn.drafts, turn.sheet.saved).size : 0);
+  /** The visitor's Drafts, and the Questions saved with no Draft over them. */
+  const counts = () => (turn ? questionCounts(turn.model, turn.drafts, turn.sheet.saved) : { drafts: 0, saved: 0 });
 
   /** The chip goes in once the Turn has loaded, so the bar never shows a button that has nothing to open. */
   function mountChip() {
@@ -274,7 +274,7 @@ export function createTurnRuntime(app, pending) {
       app, model, drafts, place, coach, api, scenarios, share, remind, onScenario: (id) => openScenario(id, { focus: true }), now: () => Date.now(),
       signupName: signin?.signupName ?? "",
       onSession() {
-        chip.setCount(count());
+        chip.setCounts(counts());
         release.refreshSession();
         shared?.refreshSession();
       },
@@ -290,8 +290,8 @@ export function createTurnRuntime(app, pending) {
       },
     });
     turn = { model, drafts, place, sheet };
-    drafts.subscribe(() => chip.setCount(count()));
-    chip.set({ turn: model.turn, lockAt: model.lockAt, count: count(), total: model.questions.length });
+    drafts.subscribe(() => chip.setCounts(counts()));
+    chip.set({ turn: model.turn, lockAt: model.lockAt, ...counts() });
     const weekReady = release.follow(turn, previous).catch((err) => console.warn("predict: Release week did not load", err));
     if ((want === "week" || follow?.view === "week") && !signin?.error) await weekReady;
     if (signin?.error) sheet.open({ kind: "refusal", reason: signin.error, joinsAt: signin.joinsAt });

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { accountLine, answeredIds, dotLabel, reviewRowHtml, reviewValue, screenFromHash, screenToHash } from "./sheet.js";
+import { accountLine, dotLabel, questionCounts, reviewRowHtml, reviewValue, screenFromHash, screenToHash } from "./sheet.js";
 
 const X = "<img src=x onerror=window.__xss=1>";
 const question = { id: "EIA-BOSTON/2026-11-30", label: "Gasoline", placeName: "Boston", period: "2026-11-30" };
@@ -40,11 +40,11 @@ test("a Review row never lets a saved Forecast's text become markup", () => {
   assert.equal(reviewRowHtml({ ...question, label: X, placeName: X }, 0, "none", "x").includes("<img"), false);
 });
 
-test("a Question counts once whether it holds a Draft, a saved Forecast or both", () => {
-  const model = { questions: [{ id: "a" }, { id: "b" }, { id: "c" }] };
+test("a Question counts once: as a Draft if it holds one, even over a saved Forecast, else as saved", () => {
+  const model = { questions: [{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }] };
   const drafts = { ids: () => ["a", "b"] };
   const saved = new Map([["b", {}], ["c", {}], ["z", {}]]);
-  assert.deepEqual([...answeredIds(model, drafts, saved)].sort(), ["a", "b", "c"]);
+  assert.deepEqual(questionCounts(model, drafts, saved), { drafts: 2, saved: 1 });
 });
 
 test("the sheet's hash value names a Question, Review or Rules, and nothing else", () => {
