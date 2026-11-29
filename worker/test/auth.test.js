@@ -161,6 +161,19 @@ describe("GitHub sign-in", () => {
       expectRefusal(response, "internal", survivingReturn);
       expect(logged).toHaveBeenCalledOnce();
     });
+
+    it("sends the visitor back when the good GitHub account then fails to sign in", async () => {
+      const { state, cookie } = await startOauth(survivingReturn);
+      mockGithub({ id: 4110, login: "ada", name: "Ada Lovelace", created_at: "2015-03-01T00:00:00Z" });
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+      const response = await call(`/auth/github/callback?code=abc&state=${encodeURIComponent(state)}`, {
+        cookie,
+        env: { GITHUB_ID_SALT: undefined },
+      });
+      expectRefusal(response, "internal", survivingReturn);
+      expect(logged).toHaveBeenCalledOnce();
+      expect(await sessionCount(4110)).toBe(0);
+    });
   });
 
   it("refuses an account younger than 90 days with its join date and stores nothing", async () => {
