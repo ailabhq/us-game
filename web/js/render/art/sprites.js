@@ -16,7 +16,6 @@
 //                                              (paint(g, size) in css px; wrap shapes yourself, see wrapDraw)
 //   rng(seed) → () => [0, 1)                    small deterministic PRNG (mulberry32) for painting variants
 //   spriteStats()                               {count, pixels, hits, misses, painted ms} for profiling
-//   clearSprites()                              drop everything (e.g. after a palette change)
 //
 // Memory: canvases are evicted least-recently-used once the cache holds more than BUDGET_PX device pixels.
 
@@ -128,10 +127,3 @@ export function rng(seed) {
 }
 
 export const spriteStats = () => ({ ...stats, painted: Math.round(stats.painted * 10) / 10 });
-
-export function clearSprites() {
-  cache.clear();
-  patternTiles.clear();
-  stats.count = 0;
-  stats.pixels = 0;
-}

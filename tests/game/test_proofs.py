@@ -299,9 +299,10 @@ class UpgradeTest(DataCase):
         self.assertEqual([r.status for r in results], ["upgraded", "failed"])
         self.assertIn("https://down.example", results[1].detail)
         self.assertIn("ConnectionRefusedError", results[1].detail)
-        written = ots.parse_proof(self.ots_file.read_bytes())
-        self.assertEqual([uri for uri, _ in ots.pending_leaves(written.timestamp, written.digest)], ["https://down.example"])
-        self.assertTrue(ots.has_bitcoin(written.timestamp))
+        body = self.ots_file.read_bytes()
+        self.assertIn(b"https://down.example", body)
+        self.assertNotIn(b"https://up.example", body)
+        self.assertTrue(ots.has_bitcoin(ots.parse_proof(body).timestamp))
 
     def test_a_bad_status_line_an_invalid_url_and_a_cut_body_are_failures_not_crashes(self):
         errors = [http.client.BadStatusLine("garbage"), http.client.InvalidURL("nonnumeric port: 'abc'"),

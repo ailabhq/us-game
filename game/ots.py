@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Iterator
 from dataclasses import dataclass
 
 MAGIC = b"\x00OpenTimestamps\x00\x00Proof\x00\xbf\x89\xe2\xe8\x84\xe8\x92\x94"
@@ -225,15 +224,6 @@ def has_bitcoin(ts: Timestamp) -> bool:
     return any(
         item.tag == BITCOIN_TAG if isinstance(item, Attestation) else has_bitcoin(item.then) for item in ts
     )
-
-
-def pending_leaves(ts: Timestamp, message: bytes) -> Iterator[tuple[str, bytes]]:
-    for item in ts:
-        if isinstance(item, Attestation):
-            if (uri := item.pending_uri) is not None:
-                yield uri, message
-        else:
-            yield from pending_leaves(item.then, apply(item.op, item.argument, message))
 
 
 def check_timestamp(ts: Timestamp, message: bytes) -> None:
