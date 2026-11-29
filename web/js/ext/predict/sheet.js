@@ -597,9 +597,10 @@ export function createSheet({
     if (st.screen.kind === "q" && st.screen.i === 0 && markEl) coach.dismiss(markEl.dataset.mark);
     if (next.kind === "rules" && st.screen.kind !== "rules") st.rulesFrom = st.screen;
     if (ACCOUNT_SCREENS.has(next.kind) && !ACCOUNT_SCREENS.has(st.screen.kind)) st.accountFrom = st.screen;
+    const leavingReview = st.screen.kind === "review";
     st.screen = landing(next);
     if (st.screen.kind !== "week") unpin();
-    if (st.screen.kind !== "review") st.remindOffer = false;
+    if (leavingReview && st.screen.kind !== "review") st.remindOffer = false;
     share?.close(false);
     st.withdrawErrors.clear();
     clearBody();
@@ -725,8 +726,8 @@ export function createSheet({
     st.saveErrors = failed;
     if (failed.size < attempted) {
       st.session = { ...st.session, hasSavedForecast: true };
-      // The first saved Turn of a Player offers the reminders, once on this device, under the rows they just saved.
-      if (!hadSaved && st.open && st.screen.kind === "review" && remind?.offer()) st.remindOffer = true;
+      // The first saved Turn of a Player offers the reminders, once on this device. Review shows the offer under the rows, now or the next time it renders, when the Player saved from a Question.
+      if (!hadSaved && st.open && remind?.offer()) st.remindOffer = true;
     }
     if ([...failed.values()].includes("no_session")) st.session = NO_SESSION;
     onSession?.();
