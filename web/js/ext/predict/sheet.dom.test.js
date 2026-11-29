@@ -146,11 +146,38 @@ test("a signed-in visitor with no Player is sent to the sign-up, and the Lock is
   late.sheet.setSession(NO_PLAYER, []);
   assert.equal(late.$('[data-pr="signup"]'), null, "after the Lock there is nothing to save");
   assert.ok(late.$('[data-pr="locked"]'));
+});
 
-  const quiet = mount();
-  quiet.sheet.open({ kind: "q", i: 1 });
-  quiet.sheet.setSession(NO_PLAYER, []);
-  assert.equal(quiet.$('[data-pr="signup"]'), null, "a visitor reading a Question is left there");
+test("the first answer, a signed-in visitor with no Player, opens the sign-up whatever screen the sheet is on", async () => {
+  for (const screen of [{ kind: "q", i: 0 }, { kind: "q", i: 1 }, { kind: "rules" }]) {
+    const m = mount();
+    m.sheet.open(screen);
+    assert.equal(m.$('[data-pr="signup"]'), null, "nothing to register before the session answers");
+    m.sheet.setSession(NO_PLAYER, []);
+    assert.ok(m.$('[data-pr="signup"]'), `the sign-up opens from ${JSON.stringify(screen)}`);
+  }
+
+  const late = mount();
+  late.sheet.open({ kind: "q", i: 1 });
+  late.clock.now = LOCK + 1000;
+  late.sheet.setSession(NO_PLAYER, []);
+  assert.equal(late.$('[data-pr="signup"]'), null, "after the Lock there is nothing to save");
+});
+
+test("only the first answer opens the sign-up, a later one leaves the visitor where they are", async () => {
+  const signedOutFirst = mount();
+  signedOutFirst.sheet.open({ kind: "q", i: 1 });
+  signedOutFirst.sheet.setSession({ player: null, signedIn: false, hasSavedForecast: false }, []);
+  signedOutFirst.sheet.setSession(NO_PLAYER, []);
+  assert.equal(signedOutFirst.$('[data-pr="signup"]'), null, "a later answer does not yank the visitor from the Question");
+
+  const left = mount();
+  left.sheet.open({ kind: "q", i: 0 });
+  left.sheet.setSession(NO_PLAYER, []);
+  left.sheet.go({ kind: "q", i: 2 });
+  left.sheet.setSession(NO_PLAYER, []);
+  assert.equal(left.$('[data-pr="signup"]'), null, "a visitor who left the sign-up is not sent back");
+  assert.ok(left.$('[data-pr="field-median"]'));
 });
 
 test("registering lands on Review with the Save button, under the name chosen", async () => {
