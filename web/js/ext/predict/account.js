@@ -55,13 +55,13 @@ export const HONOUR_LINE = "One person, one human Player. Any tools allowed; you
 export function signupHtml({ name, error, busy, href }) {
   return `<section class="pr-signup" data-pr="signup">
       <h2 class="pr-q" tabindex="-1">Choose your name</h2>
-      <p class="pr-sub">You are signed in with GitHub. The League shows the name you choose here, never your GitHub login. Your Drafts are still on this device, and nothing is saved until you press Save.</p>
+      <p class="pr-sub">A name is needed before anything can be saved, and the League shows it, never your GitHub login. Registering saves no Forecast, and your Drafts stay on this device until you press Save next.</p>
       <form class="pr-form" data-pr="signup-form" novalidate>
         <label class="pr-field">Display name
           <input type="text" data-pr="signup-name" value="${esc(name)}" maxlength="${MAX_NAME}" autocomplete="nickname" spellcheck="false"${error ? ' aria-invalid="true"' : ""}></label>
         <p class="pr-err" role="alert" data-pr="signup-error"${error ? "" : " hidden"}>${error ? errorHtml(error, "signup", href) : ""}</p>
         <p class="pr-sub"><a href="#turn=rules" data-pr="signup-rules">${esc(HONOUR_LINE)}</a></p>
-        <button type="submit" class="pr-btn pr-primary" data-pr="signup-submit"${busy ? " disabled" : ""}>${busy ? "Registering…" : "Register"}</button>
+        <button type="submit" class="pr-btn pr-primary" data-pr="signup-submit"${busy ? " disabled" : ""}>${busy ? "Registering…" : "Register and continue"}</button>
       </form>
     </section>`;
 }
