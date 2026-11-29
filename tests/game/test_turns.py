@@ -77,11 +77,14 @@ class TurnCase(unittest.TestCase):
                              datetime.combine(d + timedelta(days=6), time(15), UTC)))
         led.save(path_for(self.ledger, CLAIMS.id))
         self.sources = {
-            "gas": SimpleNamespace(SERIES=tuple(self.gas.values()),
+            "gas": SimpleNamespace(NAME="Gas prices", SERIES=tuple(self.gas.values()),
                                    schedule=lambda now, get: [gas_release(d) for d in window(now, date(2026, 1, 6))]),
-            "claims": SimpleNamespace(SERIES=(CLAIMS,),
+            "claims": SimpleNamespace(NAME="Claims", NON_NEGATIVE=False, SERIES=(CLAIMS,),
                                       schedule=lambda now, get: [claims_release(d) for d in window(now, date(2026, 1, 9))]),
         }
+        registry = mock.patch.dict(sources.SOURCES, self.sources)
+        registry.start()
+        self.addCleanup(registry.stop)
 
     def record(self, s, prints, seen=None):
         path = path_for(self.ledger, s.id)
@@ -130,6 +133,11 @@ class OpenTest(TurnCase):
         self.assertEqual(q["history"][-1]["period"], "2026-11-23")
         self.assertEqual(json.loads((self.data / "current.json").read_text()), {"open": "2026-W50", "previous": "2026-W49"})
         self.assertEqual(set(json.loads((self.data / "series.json").read_text())), set(GAS) | {"CLM-OH"})
+
+    def test_every_question_carries_what_its_source_says_about_its_name_and_its_floor(self):
+        p = self.open("2026-W50", W49_LOCK)
+        facts = {(q["series"]["source"], q["series"]["source_name"], q["series"]["non_negative"]) for q in p["questions"]}
+        self.assertEqual(facts, {("gas", "Gas prices", True), ("claims", "Claims", False)})
 
     def test_scale_is_frozen_from_the_ledger_as_of_open_and_naive_is_provisional(self):
         p = self.open("2026-W50", W49_LOCK)

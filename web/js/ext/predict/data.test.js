@@ -15,7 +15,7 @@ const monthly = (extra = {}) => {
   }
   return {
     id: "FX-NSA-M/2026-10", period: "2026-10", scale: 0.1, history,
-    series: { id: "FX-NSA-M", source: "bls_laus", place: { kind: "metro", id: "18140", name: "Columbus", state: "OH" }, unit: "percent", decimals: 1, adjustment: "NSA", cadence: "monthly" },
+    series: { id: "FX-NSA-M", source: "bls_laus", source_name: "BLS local unemployment", non_negative: true, place: { kind: "metro", id: "18140", name: "Columbus", state: "OH" }, unit: "percent", decimals: 1, adjustment: "NSA", cadence: "monthly" },
     release: { id: "bls-2026-11-20", at: "2026-11-20T13:30:00.000Z" },
     naive: { value: 3.4, period: "2026-09", seasonal_year: 2024, years_back: 2 },
     spread: { low: 3.2, median: 3.4, high: 3.6 },
@@ -25,7 +25,7 @@ const monthly = (extra = {}) => {
 const turn = (...questions) => ({ turn: "2026-W49", lock_at: "2026-11-30T05:00:00.000Z", as_of: "2026-11-27T21:00:00.000Z", questions });
 
 test("a claims Question carries the ETA 539 note, and others do not", () => {
-  const claims = normalizeTurn(turn(monthly({ series: { ...monthly().series, source: "dol_claims", unit: "initial claims", decimals: 0, cadence: "weekly", week_ends: "Saturday" } }))).questions[0];
+  const claims = normalizeTurn(turn(monthly({ series: { ...monthly().series, source: "dol_claims", source_name: "DOL weekly claims", unit: "initial claims", decimals: 0, cadence: "weekly", week_ends: "Saturday" } }))).questions[0];
   assert.ok(claims.notes.some((n) => n.kind === "claims" && n.text === CLAIMS_NOTE));
   assert.equal(normalizeTurn(turn(monthly({ naive: { value: 3.4, period: "2026-09", seasonal_year: 2025, years_back: 1 } }))).questions[0].notes.length, 0);
 });
@@ -49,7 +49,7 @@ test("a weekly fallback names the week ending that never printed", () => {
   const weekly = {
     id: "DOL-KS/2026-11-21", period: "2026-11-21", scale: 1000,
     history: [{ period: "2025-11-15", value: 4100 }, { period: "2025-11-22", void: "x" }, { period: "2026-11-14", value: 4000 }],
-    series: { id: "DOL-KS", source: "dol_claims", place: { kind: "state", id: "20", name: "Kansas", state: "KS" }, unit: "initial claims", decimals: 0, adjustment: "NSA", cadence: "weekly", week_ends: "Saturday" },
+    series: { id: "DOL-KS", source: "dol_claims", source_name: "DOL weekly claims", non_negative: true, place: { kind: "state", id: "20", name: "Kansas", state: "KS" }, unit: "initial claims", decimals: 0, adjustment: "NSA", cadence: "weekly", week_ends: "Saturday" },
     release: { id: "dol-1", at: "2026-11-27T13:30:00.000Z" },
     naive: { value: 4000, period: "2026-11-14", seasonal_year: 2024, years_back: 2 },
     spread: { low: 3000, median: 4000, high: 5000 },

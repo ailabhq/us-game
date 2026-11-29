@@ -20,6 +20,7 @@ from ..clock import ET, is_federal_holiday
 from ..model import Adjustment, Cadence, Place, Print, Release, Series, Week
 from ..raw import Get, Raw
 
+NAME = "DOL weekly claims"
 CSV_URL = "https://oui.doleta.gov/unemploy/csv/ar539.csv"
 SCHEDULE_URL = "https://oui.doleta.gov/unemploy/claims_arch.asp"
 PAGE8_YEAR_URL = "https://oui.doleta.gov/unemploy/page8/{year}/"

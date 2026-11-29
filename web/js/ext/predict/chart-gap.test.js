@@ -15,7 +15,7 @@ function weekly(period) {
     turn: "2026-W05", lock_at: "2026-02-02T05:00:00.000Z", as_of: "2026-01-30T21:00:00.000Z",
     questions: [{
       id: `EIA-CA/${period}`, period, scale: 0.1, history,
-      series: { id: "EIA-CA", source: "eia", place: { kind: "state", id: "06", name: "California", state: "CA" }, unit: "dollars per gallon", decimals: 3, adjustment: "NSA", cadence: "weekly" },
+      series: { id: "EIA-CA", source: "eia", source_name: "EIA gasoline prices", non_negative: true, place: { kind: "state", id: "06", name: "California", state: "CA" }, unit: "dollars per gallon", decimals: 3, adjustment: "NSA", cadence: "weekly" },
       release: { id: "eia-1", at: "2026-01-27T15:00:00.000Z" },
       naive: { value: 3.1, period: "2026-01-19", seasonal_year: 2025, years_back: 1 },
       spread: { low: 3.0, median: 3.1, high: 3.25 },

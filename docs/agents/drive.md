@@ -484,10 +484,11 @@ cat /tmp/ua.txt
 
 An agency's CDN can inject a script that holds the requesting machine's IP address into a page, and EIA's does for some history pages as `clientip`. BLS's older pages hold the address of the machine that fetched them, or of the Wayback Machine that archived them, in a `var fsr$ip = '…'` script variable. So a page's sha256 can differ between two fetches of the same data, and a saved page under `data/raw/game` can hold an IP address. Check a page with `grep -E 'clientip|fsr\$ip'` before you commit it as a fixture.
 
-A source module exports four names, and the commands call them like this:
+A source module exports five names, and the commands call them like this:
 
 | Name | Shape |
 |---|---|
+| `NAME` | How a Release of the source reads to a Player, such as "EIA gasoline prices". The packet carries it as `series.source_name`, and the browser and the feeds read it there. |
 | `SERIES` | A sequence of `Series`, each naming the module as its source. |
 | `fetch_latest(now, get)` | Returns the Prints on the latest pages as a list of `Print`. |
 | `backfill(now, get)` | Returns the first-Print history as a list of `Print`. |
@@ -495,7 +496,7 @@ A source module exports four names, and the commands call them like this:
 
 `now` is the `--now` instant in UTC. `get(url)` returns a `game.raw.Raw` with `url`, `body` bytes and `fetched_at`, and `raw.evidence` is the Print's evidence. The command records the returned Prints into the ledger, so a source never writes a file. It also rewrites a ledger's header when the module's `Series` changed.
 
-A source module sets `NON_NEGATIVE = False` to opt its Series out of the floor at 0, and without it `baselines` and the `turn` commands floor Naive, both Spread bounds and each past Naive that Spread and `scale` read at 0.
+A source module sets `NON_NEGATIVE = False` to opt its Series out of the floor at 0, and without it `baselines` and the `turn` commands floor Naive, both Spread bounds and each past Naive that Spread and `scale` read at 0. A packet and a Scenario carry the flag as `series.non_negative`, and the chart's axis and the Forecast fields read it there. A Question written before a flag changes keeps the old value until `turn refresh` rebuilds it.
 
 A saved page's file name is its URL without the scheme, with each run of characters other than letters, digits, `.`, `_` and `-` replaced by `_`, as `game.raw.file_name(url)` computes. Next to it, `<name>.meta.json` holds the URL and the fetch time. `game.raw.save(dir, raw)` writes both, which is how a test or a fixture adds a page.
 

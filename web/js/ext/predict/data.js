@@ -20,10 +20,6 @@ const SERIES_LABELS = {
   "thousands of jobs": "Total nonfarm payrolls",
 };
 
-// Every unit the catalog publishes today is a level or a rate, which cannot be negative. The chart's axis stops at 0
-// for them. A unit not listed here is a change or a balance and keeps the axis the values ask for.
-const NON_NEGATIVE_UNITS = new Set(["dollars per gallon", "percent", "initial claims", "housing units permitted", "thousands of jobs"]);
-
 export const CLAIMS_NOTE =
   "Settles on DOL's ETA 539 figure, posted the day after the Thursday release; the Thursday advance figure doesn't count.";
 
@@ -139,10 +135,12 @@ const finite = (x, what) => {
 function question(raw, index, scenario) {
   const s = raw.series;
   const series = {
-    id: s.id, source: s.source, unit: s.unit, decimals: s.decimals, adjustment: s.adjustment, cadence: s.cadence,
-    nonNegative: NON_NEGATIVE_UNITS.has(s.unit),
+    id: s.id, source: s.source, sourceName: s.source_name, unit: s.unit, decimals: s.decimals, adjustment: s.adjustment,
+    cadence: s.cadence, nonNegative: s.non_negative,
   };
   if (!Number.isInteger(series.decimals) || series.decimals < 0) throw new Error(`packet: ${raw.id} has no decimals`);
+  if (typeof series.nonNegative !== "boolean") throw new Error(`packet: ${raw.id} has no non_negative`);
+  if (typeof series.sourceName !== "string" || !series.sourceName) throw new Error(`packet: ${raw.id} has no source_name`);
   // History is what printed before the asked period. Periods are ISO dates or months, which sort as text.
   const history = raw.history
     .filter((h) => String(h.period) < String(raw.period))

@@ -40,13 +40,6 @@ _ORIGIN = re.compile(rf"(?P<scheme>https?)://(?P<host>{_LABEL}(?:\.{_LABEL})*)(?
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
 WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
-SOURCE_NAMES = {
-    "eia": "EIA gasoline prices",
-    "dol_claims": "DOL weekly claims",
-    "bls_laus": "BLS local unemployment",
-    "bls_ces": "BLS payrolls",
-    "census_permits": "Census building permits",
-}
 SERIES_LABELS = {
     "dollars per gallon": "Regular gasoline price",
     "percent": "Unemployment rate",
@@ -205,12 +198,12 @@ def release_events(packet: Mapping, site: str, host: str) -> list[Event]:
     turn = packet["turn"]
     held: dict[str, dict] = {}
     for q in _slate(packet):
-        r = held.setdefault(q["release"]["id"], {"at": q["release"]["at"], "source": q["series"]["source"], "n": 0})
+        r = held.setdefault(q["release"]["id"], {"at": q["release"]["at"], "name": q["series"]["source_name"], "n": 0})
         r["n"] += 1
     events = []
     for rid, r in sorted(held.items(), key=lambda kv: (kv[1]["at"], kv[0])):
         at = parse_instant(r["at"])
-        name = SOURCE_NAMES.get(r["source"], rid)
+        name = r["name"]
         events.append(Event(
             uid=f"release-{rid}@{host}", stamp=lock_at(previous_turn(turn)), start=at, end=at + RELEASE_EVENT,
             summary=f"{name} Release: {r['n']} Question{'s' if r['n'] != 1 else ''} of Turn {turn}",
@@ -359,7 +352,7 @@ def _turn_entries(data: Path, turn: str, site: str, names: Names, now: datetime)
             continue
         at = max(landed[q["id"]] for q in qs)
         updated.append(at)
-        name = SOURCE_NAMES.get(qs[0]["series"]["source"], rid)
+        name = qs[0]["series"]["source_name"]
         entries.append(Entry(
             id=f"{link}#release-{rid}", title=f"{name} landed: Turn {turn}", updated=at, link=link,
             lines=tuple(line for q in qs for line in _question_lines(q, rows[q["id"]], scores, names)),

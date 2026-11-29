@@ -28,6 +28,7 @@ from . import _bls
 from ..model import Adjustment, Cadence, Month, Place, Print, Release, Series
 from ..raw import Get, Raw
 
+NAME = "BLS local unemployment"
 STATES_FILE = "la.data.3.AllStatesS"
 STATE_TITLE = (r"Table \d\.\s+Civilian\s+labor\s+force\s+and\s+unemployment\s+by\s+state(?:\s+and\s+selected\s+area)?,"
                r"\s+seasonally\s+adjusted")

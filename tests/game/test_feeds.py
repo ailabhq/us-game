@@ -23,6 +23,7 @@ AFTER_DOL = datetime(2026, 12, 12, 5, tzinfo=UTC)
 BEFORE_EIA = datetime(2026, 12, 8, 12, tzinfo=UTC)
 ADA, BOT, BEA, GONE, OUT = "ada-1111", "bot-2222", "bea-3333", "gone-4444", "out-5555"
 HOSTILE = 'Eve <b>"x"</b> & co\x08'
+SOURCE_NAMES = {"eia": "EIA gasoline prices", "dol_claims": "DOL weekly claims"}
 
 
 def instant(t):
@@ -32,7 +33,7 @@ def instant(t):
 def question(code, release, at, source="eia", unit="dollars per gallon", decimals=3, period="2026-12-07", **extra):
     return {
         "id": f"{code}/{period}", "period": period, "scale": 0.1, "release": {"id": release, "at": at},
-        "series": {"id": code, "source": source, "unit": unit, "decimals": decimals,
+        "series": {"id": code, "source": source, "source_name": SOURCE_NAMES[source], "unit": unit, "decimals": decimals,
                    "place": {"kind": "state", "id": "39", "name": code.split("-")[1], "state": "OH"}},
         **extra,
     }

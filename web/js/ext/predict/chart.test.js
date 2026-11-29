@@ -13,7 +13,7 @@ function packet(extra = {}) {
     turn: "2026-W49", lock_at: "2026-11-30T05:00:00.000Z", as_of: "2026-11-27T21:00:00.000Z", seed: "x", featured: [], releases: [],
     questions: [{
       id: "EIA-CA/2027-01-25", period: "2027-01-25", scale: 0.1, history,
-      series: { id: "EIA-CA", source: "eia", place: { kind: "state", id: "06", name: "California", state: "CA" }, unit: "dollars per gallon", decimals: 3, adjustment: "NSA", cadence: "weekly", week_ends: "Monday" },
+      series: { id: "EIA-CA", source: "eia", source_name: "EIA gasoline prices", non_negative: true, place: { kind: "state", id: "06", name: "California", state: "CA" }, unit: "dollars per gallon", decimals: 3, adjustment: "NSA", cadence: "weekly", week_ends: "Monday" },
       release: { id: "eia-2027-01-26", at: "2027-01-26T15:00:00.000Z" },
       naive: { value: 3.1, period: "2027-01-18", seasonal_year: 2026, years_back: 1 },
       spread: { low: 3.0, median: 3.1, high: 3.25 },
@@ -110,7 +110,7 @@ test("slider handles report the axis, widened for a Draft that lies off it", () 
   assert.deepEqual(sliderBounds(dom, { median: 3.5, low: 2.5, high: 4.5 }), { min: 2.5, max: 4.5 });
 });
 
-function permits(unit = "housing units permitted", { naive = 160, spread = { low: 0, median: 160, high: 565 } } = {}) {
+function permits({ naive = 160, spread = { low: 0, median: 160, high: 565 }, nonNegative = true } = {}) {
   const raw = packet();
   const history = raw.questions[0].history.map((h, i) => ({ period: h.period.slice(0, 7), value: 20 + (i % 9) * 60 }));
   const unique = [...new Map(history.map((h) => [h.period, h])).values()];
@@ -118,7 +118,7 @@ function permits(unit = "housing units permitted", { naive = 160, spread = { low
     ...raw,
     questions: [{
       ...raw.questions[0], id: "BPS-CO-06075/2027-02", period: "2027-02", scale: 120, history: unique,
-      series: { id: "BPS-CO-06075", source: "census_permits", place: { kind: "county", id: "06075", name: "San Francisco County", state: "CA" }, unit, decimals: 0, adjustment: "NSA", cadence: "monthly" },
+      series: { id: "BPS-CO-06075", source: "census_permits", source_name: "Census building permits", non_negative: nonNegative, place: { kind: "county", id: "06075", name: "San Francisco County", state: "CA" }, unit: "housing units permitted", decimals: 0, adjustment: "NSA", cadence: "monthly" },
       naive: { value: naive, period: "2027-01", seasonal_year: 2026, years_back: 1 },
       spread,
     }],
@@ -136,7 +136,7 @@ test("a Series that cannot be negative keeps its axis at 0 while Naive and the S
 });
 
 test("the axis always holds Naive and the whole Spread band, so the chart matches the legend", () => {
-  const q = permits("housing units permitted", { naive: -107, spread: { low: -441, median: -107, high: 216.5 } });
+  const q = permits({ naive: -107, spread: { low: -441, median: -107, high: 216.5 } });
   assert.equal(q.series.nonNegative, true);
   const dom = yDomain(q);
   const L = layout(q, dom);
@@ -150,7 +150,7 @@ test("the axis always holds Naive and the whole Spread band, so the chart matche
 });
 
 test("a Naive below 0 alone is enough to open the axis", () => {
-  const dom = yDomain(permits("housing units permitted", { naive: -5, spread: { low: -5, median: -5, high: 10 } }));
+  const dom = yDomain(permits({ naive: -5, spread: { low: -5, median: -5, high: 10 } }));
   assert.ok(dom.lo < -5);
 });
 
@@ -159,18 +159,13 @@ test("a non-negative Series that stays well above 0 keeps its padded axis", () =
   assert.ok(dom.lo > 2.8 && dom.lo < 3.0, `gas stays near its values: ${dom.lo}`);
 });
 
-test("a unit that is not a level can go below 0 and keeps its negative axis", () => {
-  const q = permits("change in housing units permitted", { spread: { low: -249, median: 160, high: 565 } });
-  assert.equal(q.series.nonNegative, false);
-  assert.ok(yDomain(q).lo < -249);
-});
-
-test("no unit that names a change is ever floored at 0", () => {
-  for (const unit of ["percent change", "change in percent", "change in initial claims", "monthly change in thousands of jobs", "dollars per gallon, change", "net change in housing units permitted"]) {
-    const q = permits(unit, { spread: { low: -249, median: 160, high: 565 } });
-    assert.equal(q.series.nonNegative, false, unit);
-    assert.ok(yDomain(q).lo < -249, unit);
-  }
+test("the axis follows the packet's flag for the same unit: floored at 0 when set, open below 0 when not", () => {
+  const floored = permits({ nonNegative: true });
+  const open = permits({ nonNegative: false });
+  assert.equal(floored.series.nonNegative, true);
+  assert.equal(open.series.nonNegative, false);
+  assert.equal(yDomain(floored).lo, 0);
+  assert.ok(yDomain(open).lo < 0, `${yDomain(open).lo}`);
 });
 
 test("a gesture that lands below 0 on a Series that can't be negative is held at 0, and on one that can it is left", () => {

@@ -512,7 +512,7 @@ test("a negative Low, Median or High on a Series that can't be negative is refus
 });
 
 test("a Series that can be negative takes a negative median", () => {
-  const change = { series: { id: "BPS-X", source: "census_permits", place: { kind: "county", id: "1", name: "X", state: "CA" }, unit: "change in housing units permitted", decimals: 0, adjustment: "NSA", cadence: "monthly" } };
+  const change = { series: { id: "BPS-X", source: "census_permits", source_name: "Census building permits", non_negative: false, place: { kind: "county", id: "1", name: "X", state: "CA" }, unit: "change in housing units permitted", decimals: 0, adjustment: "NSA", cadence: "monthly" } };
   const m = mount({ codes: ["CA"], overrides: { CA: change } });
   m.sheet.open({ kind: "q", i: 0 });
   typed(m, "median", "-50");
@@ -521,7 +521,7 @@ test("a Series that can be negative takes a negative median", () => {
 });
 
 const permitsBelowZero = {
-  series: { id: "BPS-X", source: "census_permits", place: { kind: "county", id: "1", name: "X", state: "CA" }, unit: "housing units permitted", decimals: 0, adjustment: "NSA", cadence: "monthly" },
+  series: { id: "BPS-X", source: "census_permits", source_name: "Census building permits", non_negative: true, place: { kind: "county", id: "1", name: "X", state: "CA" }, unit: "housing units permitted", decimals: 0, adjustment: "NSA", cadence: "monthly" },
   naive: { value: -107, period: "2027-01-18", seasonal_year: 2026, years_back: 1 },
   spread: { low: -441, median: -107, high: 216 },
 };
