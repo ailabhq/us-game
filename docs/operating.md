@@ -124,13 +124,22 @@ The files hold `[]` until the first act. Every command that reads one exits 1 on
 git commit -m "game: feature EIA-TX and EIA-WA in 2026-W51"
 ```
 
-**Postponement.** An entry `{"release": "eia-2026-12-08", "at": "2026-12-16T15:00:00.000Z", "announced_at": "2026-12-03T17:00:00.000Z"}`. `release` is the Release's id from the Turn's `packet.json`, and both instants are UTC with milliseconds. An entry counts once `announced_at` has passed. A delay announced before the Lock moves its Questions to the Turn that holds `at`, and one announced after the Lock leaves them where they are. Once the agency's page shows the new date, the schedule already has it, and `turn` commands exit 1 on an entry for a Release that no packet holds yet, so delete that entry. After you commit, run `game-prints` to mark the Questions moved, then `game-turn` to send the new Lock to the Worker, both before the old Lock. [INFERENCE: `questions sync` runs only in `game-turn`, and `turn refresh` runs in `game-prints`, so a delay announced mid-week needs both dispatches. Not rehearsed.]
+**Postponement.** An entry `{"release": "eia-2026-12-08", "at": "2026-12-16T15:00:00.000Z", "announced_at": "2026-12-03T17:00:00.000Z"}`. `release` is the Release's id from the Turn's `packet.json`, and both instants are UTC with milliseconds. An entry counts once `announced_at` has passed. A delay announced before the Lock moves its Questions to the Turn that holds `at`, and one announced after the Lock leaves them where they are. Once the agency's page shows the new date, the schedule already has it, and `turn` commands exit 1 on an entry for a Release that no packet holds yet, so delete that entry. After you commit and push, run `game-prints` to mark the Questions moved. When it has finished, run `game-turn` to send the new Lock to the Worker. Do both before the old Lock. [INFERENCE: `questions sync` runs only in `game-turn`, and `turn refresh` runs in `game-prints`, so a delay announced mid-week needs both dispatches. Not rehearsed.]
+
+Wait for `game-prints` to finish before you dispatch `game-turn`, because a dispatched run checks out `main` as it was at dispatch time and would miss the packet that `game-prints` pushes.
 
 ```sh
 git commit -m "game: postpone eia-2026-12-08 to 16 December"
+git pull --rebase && git push
+last() { gh run list -R ailabhq/us-game -w game-prints.yml -e workflow_dispatch -L 1 --json databaseId -q '.[0].databaseId'; }
+old=$(last)
 gh workflow run game-prints.yml -R ailabhq/us-game --ref main
+while id=$(last); [ "$id" = "$old" ]; do sleep 3; done
+gh run watch "$id" -R ailabhq/us-game --exit-status &&
 gh workflow run game-turn.yml -R ailabhq/us-game --ref main
 ```
+
+The loop waits until the newest dispatched `game-prints` run is a new one, which is yours. `gh run watch --exit-status` follows it and exits 1 if it fails, and then the `&&` stops `game-turn` from starting. Read the failure first, as in [Read a CI run](agents/drive.md#read-a-ci-run).
 
 **Void.** An entry `{"question": "EIA-CA/2026-12-07", "reason": "<what the agency said>"}`. The agency's own Voids, a footnote `X` or a suppressed value, and a discontinued Series need no commit, because the pipeline applies them. Use this for the 180-day backstop. When no Print has appeared 180 days after the Question's scheduled Release, declare it Void and cite the agency's silence in the reason. An entry applies once the Question's Release time has passed. A Void Forecast scores nothing for anyone, every Baseline included, and `n` drops by one for each Player who had the Question. The next `game-prints` run, or a dispatch, settles it.
 
