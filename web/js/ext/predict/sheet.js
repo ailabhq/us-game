@@ -127,7 +127,7 @@ export function createSheet({
   const st = {
     screen: { kind: "q", i: 0 }, session: NO_SESSION, saved: new Map(), open: false, rulesFrom: null, accountFrom: null,
     signupName, saving: false, saveErrors: new Map(), withdrawing: null, withdrawErrors: new Map(), withdrawn: new Set(),
-    week: null, weekPlace: null, stateName: (s) => s, timeline: null,
+    week: null, weekPlace: null, stateName: (s) => s, timeline: null, sessionKnown: false,
     result: null, record: null, index: null, listOpen: false, busy: null,
   };
   let root = null;
@@ -539,7 +539,19 @@ export function createSheet({
     on.show();
   }
 
+  /**
+   * Release week for the visitor the session says they are. Until the session has answered, the week is built for nobody,
+   * and a signed-in Player would read the spectator text for as long as it takes, so the screen says it is loading.
+   */
   function renderWeek() {
+    if (!st.sessionKnown) {
+      st.timeline = null;
+      body.innerHTML = `<section class="pr-week" data-pr="week-loading" aria-busy="true">
+        <h2 class="pr-q" tabindex="-1">Release week \u00b7 Turn ${esc(st.week.turn)}</h2>
+        <p class="pr-sub" role="status">Loading your Release week\u2026</p>
+      </section>`;
+      return;
+    }
     st.timeline = mountTimeline({
       body, week: st.week, place: st.weekPlace, stateName: st.stateName, canPlay: !locked(), scroller: dockEl ?? body,
       onPlay: () => go({ kind: "q", i: 0 }, { focus: true }),
@@ -706,13 +718,16 @@ export function createSheet({
 
   /** The session and the visitor's saved Forecasts have arrived, or changed. */
   function setSession(session, forecasts) {
+    const first = !st.sessionKnown;
     st.session = session;
+    st.sessionKnown = true;
     st.saved = new Map(forecasts.map((f) => [f.question, f]));
     onSession?.();
     if (!st.open) return;
     // Back from GitHub with no Player yet, the sheet is on Review: the first sign-in registers a name first.
     if (st.screen.kind === "review" && session.signedIn && !session.player && !locked()) go({ kind: "signup" });
     else if (st.screen.kind === "review") go(st.screen);
+    else if (first && st.screen.kind === "week") go(st.screen, { focus: !!root?.contains(root.ownerDocument?.activeElement) });
     else syncStatus();
   }
 

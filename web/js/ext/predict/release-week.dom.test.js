@@ -20,9 +20,13 @@ const set = (k, v) => Object.defineProperty(globalThis, k, { value: v, configura
 
 const X = "<img src=x onerror=window.__xss=1>";
 const session = (id, name = "Ada") => ({ player: { id, kind: "human", name }, signedIn: true, hasSavedForecast: true });
+const SIGNED_OUT = { player: null, signedIn: false, hasSavedForecast: false };
 
-/** The real sheet over a fake document, with Release week of 2026-W50 set on it. */
-function mount({ meId = null, now = AFTER_PRINT, files = weekFiles(), clock = NOW } = {}) {
+/**
+ * The real sheet over a fake document, with Release week of 2026-W50 set on it. The session has answered, as signed out
+ * or as `meId`, unless `late`: then it has not, and answering it later rebuilds the week for the Player as the runtime does.
+ */
+function mount({ meId = null, now = AFTER_PRINT, files = weekFiles(), clock = NOW, late = false } = {}) {
   const doc = createDocument();
   set("document", doc);
   set("location", { pathname: "/", search: "", hash: "" });
@@ -40,13 +44,14 @@ function mount({ meId = null, now = AFTER_PRINT, files = weekFiles(), clock = NO
   const sheet = createSheet({
     app, model: turnOf(), drafts: draftBook(), place, coach: createCoach({ storage: recordingStorage() }), api: recordingApi(),
     scenarios: { index: async () => null, results: createResults({ storage: recordingStorage() }) }, now: () => t.now,
+    onSession: () => late && sheet.setWeek(build(sheet.session.player?.id ?? null)),
   });
   const build = (id = meId, at = now) => buildWeek({ files, meId: id, now: at, stateName: (s) => ({ OH: "Ohio" })[s] ?? s });
-  if (meId) sheet.setSession(session(meId), []);
-  sheet.setWeek(build(), { weekPlace });
+  if (!late) sheet.setSession(meId ? session(meId) : SIGNED_OUT, []);
+  sheet.setWeek(build(late ? null : meId), { weekPlace });
   const $ = (selector) => dock.querySelector(selector);
   const all = (selector) => dock.querySelectorAll(selector);
-  return { doc, dock, sheet, place, weekPlace, framed, shown, t, build, $, all, text: (s) => $(s)?.textContent ?? null };
+  return { doc, dock, sheet, place, weekPlace, framed, shown, t, build, $, all, text: (s) => $(s)?.textContent ?? null, answer: (id) => sheet.setSession(id ? session(id) : SIGNED_OUT, []) };
 }
 
 test("the header offers the open Turn and Last Turn · Release week, and the second opens the week", () => {
@@ -322,4 +327,32 @@ test("a newer week redrawn under the focus keeps focus on the control, and a cli
   outside.focus();
   m.sheet.setWeek(m.build(P.ada, AFTER_PRINT));
   assert.equal(m.doc.activeElement, outside, "focus that was outside the sheet is left where it was");
+});
+
+test("a deep link to Release week says it is loading until the session answers, then shows the Player's own week and never the spectator text", () => {
+  const m = mount({ meId: P.ada, late: true });
+  m.sheet.open({ kind: "week" }, { focus: true });
+  assert.equal(m.sheet.screen.kind, "week");
+  assert.ok(m.$('[data-pr="week-loading"]'), "the screen is a neutral loading state");
+  assert.match(m.text('[data-pr="week-loading"]'), /Loading your Release week/);
+  assert.equal(m.dock.textContent.includes("You had no Forecast"), false, "no spectator text while the session is unknown");
+  assert.equal(m.all('[data-pr="card"]').length, 0);
+  assert.ok(m.doc.activeElement?.isConnected, "the keyboard keeps a place");
+  m.sheet.setWeek(m.build(null));
+  assert.ok(m.$('[data-pr="week-loading"]'), "a poll while the session is pending draws no week either");
+  m.answer(P.ada);
+  assert.equal(m.$('[data-pr="week-loading"]'), null);
+  assert.equal(m.$('[data-pr="week-spectator"]'), null);
+  assert.equal(m.text('[data-pr="week-points"]'), "+26 pts", "Ada's own 25.5 Points");
+  assert.equal(m.all('[data-pr="card"]').length, 3);
+  assert.ok(m.doc.activeElement?.isConnected && m.dock.contains(m.doc.activeElement), "focus stays in the sheet");
+});
+
+test("a visitor the session says is signed out gets the spectator week once it answers", () => {
+  const m = mount({ meId: null, late: true });
+  m.sheet.open({ kind: "week" });
+  assert.ok(m.$('[data-pr="week-loading"]'));
+  m.answer(null);
+  assert.ok(m.$('[data-pr="week-spectator"]'));
+  assert.equal(m.$('[data-pr="week-loading"]'), null);
 });
