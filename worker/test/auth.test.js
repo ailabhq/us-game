@@ -2,7 +2,7 @@ import { env } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { workerPrefixes } from "../src/http.js";
 import wranglerToml from "../wrangler.toml?raw";
-import { call, readSession, sessionCookie, sessionCount, signUp } from "./helpers.js";
+import { call, origin, readSession, sessionCookie, sessionCount, signUp } from "./helpers.js";
 
 async function s256(verifier) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
@@ -79,16 +79,101 @@ describe("GitHub sign-in", () => {
     expect(sessionCookie(response)).toBeDefined();
   });
 
-  it("refuses a state that differs from the cookie's and starts no session", async () => {
-    const { cookie } = await startOauth("/");
-    const calls = mockGithub({ id: 4102, login: "eve", created_at: "2015-03-01T00:00:00Z" });
-    const response = await call("/auth/github/callback?code=abc&state=forged.%2F", { cookie });
+  describe("a callback that fails", () => {
+    const survivingReturn = "/#turn=2026-W49&review";
 
-    expect(response.status).toBe(403);
-    expect(await response.json()).toEqual({ error: "state_mismatch" });
-    expect(sessionCookie(response)).toBeUndefined();
-    expect(calls).toHaveLength(0);
-    expect(await sessionCount(4102)).toBe(0);
+    function mockFetch(handler) {
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => handler(new Request(input, init)));
+    }
+
+    function expectRefusal(response, reason, target = "/") {
+      expect(response.status).toBe(302);
+      const location = new URL(response.headers.get("Location"), origin);
+      expect(location.searchParams.get("signin_error")).toBe(reason);
+      expect(location.pathname + location.hash).toBe(target);
+      const cookies = response.headers.getSetCookie();
+      for (const name of ["oauth_state", "oauth_verifier"]) {
+        expect(cookies.find((cookie) => cookie.startsWith(`${name}=;`)), name).toContain("Max-Age=0");
+      }
+      expect(sessionCookie(response)).toBeUndefined();
+    }
+
+    it("sends a state that differs from the cookie's back to the sheet and does not trust the target in it", async () => {
+      const { cookie } = await startOauth(survivingReturn);
+      const calls = mockGithub({ id: 4102, login: "eve", created_at: "2015-03-01T00:00:00Z" });
+      const response = await call("/auth/github/callback?code=abc&state=forged.%2F%23evil", { cookie });
+
+      expectRefusal(response, "state_mismatch");
+      expect(calls).toHaveLength(0);
+      expect(await sessionCount(4102)).toBe(0);
+    });
+
+    it("treats a missing state, and a state with no cookie, the same way", async () => {
+      const { state, cookie } = await startOauth(survivingReturn);
+      expectRefusal(await call("/auth/github/callback?code=abc", { cookie }), "state_mismatch");
+      expectRefusal(await call(`/auth/github/callback?code=abc&state=${encodeURIComponent(state)}`), "state_mismatch");
+    });
+
+    it("sends a callback with no code back to the return target", async () => {
+      const { state, cookie } = await startOauth(survivingReturn);
+      const response = await call(`/auth/github/callback?state=${encodeURIComponent(state)}`, { cookie });
+      expectRefusal(response, "bad_callback", survivingReturn);
+    });
+
+    it("passes the reason GitHub gives when the visitor denies access", async () => {
+      const { state, cookie } = await startOauth(survivingReturn);
+      const response = await call(`/auth/github/callback?error=access_denied&state=${encodeURIComponent(state)}`, { cookie });
+      expectRefusal(response, "access_denied", survivingReturn);
+    });
+
+    it("sends the visitor back when GitHub refuses the code", async () => {
+      const { state, cookie } = await startOauth(survivingReturn);
+      mockFetch(() => Response.json({ error: "bad_verification_code" }));
+      const response = await call(`/auth/github/callback?code=abc&state=${encodeURIComponent(state)}`, { cookie });
+      expectRefusal(response, "oauth_failed", survivingReturn);
+    });
+
+    it("sends the visitor back when GitHub refuses the token on /user", async () => {
+      const { state, cookie } = await startOauth(survivingReturn);
+      mockFetch((request) =>
+        request.url === "https://github.com/login/oauth/access_token"
+          ? Response.json({ access_token: "gho_test" })
+          : new Response("nope", { status: 401 }),
+      );
+      const response = await call(`/auth/github/callback?code=abc&state=${encodeURIComponent(state)}`, { cookie });
+      expectRefusal(response, "oauth_failed", survivingReturn);
+    });
+
+    it("sends the visitor back when /user describes an account the game cannot use", async () => {
+      const { state, cookie } = await startOauth(survivingReturn);
+      mockGithub({ id: 0, login: "nobody", created_at: "2015-03-01T00:00:00Z" });
+      const response = await call(`/auth/github/callback?code=abc&state=${encodeURIComponent(state)}`, { cookie });
+      expectRefusal(response, "bad_account", survivingReturn);
+    });
+
+    it("logs a failure it did not expect and still sends the visitor back", async () => {
+      const { state, cookie } = await startOauth(survivingReturn);
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+      mockFetch(() => {
+        throw new TypeError("network lost");
+      });
+      const response = await call(`/auth/github/callback?code=abc&state=${encodeURIComponent(state)}`, { cookie });
+      expectRefusal(response, "internal", survivingReturn);
+      expect(logged).toHaveBeenCalledOnce();
+    });
+
+    it("sends the visitor back when the good GitHub account then fails to sign in", async () => {
+      const { state, cookie } = await startOauth(survivingReturn);
+      mockGithub({ id: 4110, login: "ada", name: "Ada Lovelace", created_at: "2015-03-01T00:00:00Z" });
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+      const response = await call(`/auth/github/callback?code=abc&state=${encodeURIComponent(state)}`, {
+        cookie,
+        env: { GITHUB_ID_SALT: undefined },
+      });
+      expectRefusal(response, "internal", survivingReturn);
+      expect(logged).toHaveBeenCalledOnce();
+      expect(await sessionCount(4110)).toBe(0);
+    });
   });
 
   it("refuses an account younger than 90 days with its join date and stores nothing", async () => {

@@ -113,18 +113,30 @@ async function githubAccount(env, code, verifier, redirectUri) {
   return parseAccount(user.id, user.created_at, user.name);
 }
 
+function refuse(target, reason, origin) {
+  return redirect(withQuery(target, { signin_error: reason }, origin), clearOauthCookies);
+}
+
+// The browser navigated here from GitHub, so every failure answers a redirect the sheet can show, never JSON. Until the
+// state is checked the return target is not trusted, and the browser goes to "/".
 async function finishGithubSignIn(request, env) {
   const url = new URL(request.url);
   const jar = cookies(request);
   const state = url.searchParams.get("state");
-  if (!state || state !== jar.get("oauth_state")) throw new HttpError(403, "state_mismatch");
-  const target = returnTarget(decodeURIComponent(state.slice(state.indexOf(".") + 1)), url.origin);
-  const denied = url.searchParams.get("error");
-  if (denied) return redirect(withQuery(target, { signin_error: denied }, url.origin), clearOauthCookies);
-  const code = url.searchParams.get("code");
-  if (!code) throw new HttpError(422, "bad_callback");
-  const account = await githubAccount(env, code, jar.get("oauth_verifier"), `${url.origin}${url.pathname}`);
-  return signIn(env, now(request, env), account, target, url.origin);
+  let target = "/";
+  try {
+    if (!state || state !== jar.get("oauth_state")) throw new HttpError(403, "state_mismatch");
+    target = returnTarget(decodeURIComponent(state.slice(state.indexOf(".") + 1)), url.origin);
+    const denied = url.searchParams.get("error");
+    if (denied) return refuse(target, denied, url.origin);
+    const code = url.searchParams.get("code");
+    if (!code) throw new HttpError(422, "bad_callback");
+    const account = await githubAccount(env, code, jar.get("oauth_verifier"), `${url.origin}${url.pathname}`);
+    return await signIn(env, now(request, env), account, target, url.origin);
+  } catch (error) {
+    if (!(error instanceof HttpError)) console.error(error);
+    return refuse(target, error instanceof HttpError ? error.code : "internal", url.origin);
+  }
 }
 
 async function devSignIn(request, env) {
