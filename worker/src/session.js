@@ -1,5 +1,5 @@
 import { githubIdHash } from "./auth.js";
-import { HttpError, cookies, iso, sessionCookieName, setCookie } from "./http.js";
+import { cookies, fail, iso, sessionCookieName, setCookie } from "./http.js";
 import { hex, randomToken, sha256 } from "./util.js";
 
 // auth.js is a one-way path (DOORS.md) and still imports these four from here. Point its import at util.js, then delete this line.
@@ -57,7 +57,7 @@ export async function readSession(request, env, nowMs) {
 
 export async function requireSession(request, env, nowMs) {
   const session = await readSession(request, env, nowMs);
-  if (!session) throw new HttpError(401, "no_session");
+  if (!session) throw fail("no_session");
   return session;
 }
 
@@ -75,7 +75,7 @@ export async function readAgent(env, token) {
   )
     .bind(hex(await sha256(token)))
     .first();
-  if (!row) throw new HttpError(401, "bad_token");
+  if (!row) throw fail("bad_token");
   return {
     player: { id: row.id, kind: row.kind, display_name: row.display_name },
     hasSavedForecast: row.has_saved_forecast === 1,
@@ -84,7 +84,7 @@ export async function readAgent(env, token) {
 
 export async function requireSessionPlayer(request, env, nowMs) {
   const session = await requireSession(request, env, nowMs);
-  if (!session.player) throw new HttpError(404, "no_player");
+  if (!session.player) throw fail("no_player");
   return session.player;
 }
 

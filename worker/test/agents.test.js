@@ -255,8 +255,8 @@ describe("POST /api/agents/<id>/retire", () => {
     const { agent, token } = await newAgent(owner.cookie, "Fission");
     for (const action of ["retire", "rotate"]) {
       const response = await agentAction(intruder.cookie, agent.id, action);
-      expect(response.status).toBe(403);
-      expect(await response.json()).toEqual({ error: "not_owner" });
+      expect(response.status).toBe(404);
+      expect(await response.json()).toEqual({ error: "not_found" });
     }
     expect((await sessionWithToken(token)).status).toBe(200);
     expect((await listAgents(owner.cookie))[0].retired_at).toBeNull();

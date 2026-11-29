@@ -1,5 +1,5 @@
 import { turnForecasts, turnOf } from "./forecasts.js";
-import { HttpError, iso, now, readJson } from "./http.js";
+import { fail, iso, now, readJson } from "./http.js";
 import { parseName } from "./players.js";
 import { requireSessionPlayer } from "./session.js";
 import { hex, randomToken, sha256, uniqueViolation } from "./util.js";
@@ -7,15 +7,14 @@ import { hex, randomToken, sha256, uniqueViolation } from "./util.js";
 const maxActiveAgents = 3;
 const agentColumns = "id, kind, display_name, created_at, retired_at";
 
+/** The Agent `id` if the session's Player owns it. An unknown id, a human's id and another owner's Agent all answer `not_found`, so no route says whether an Agent exists. */
 async function ownedAgent(request, env, id) {
   const nowMs = now(request, env);
   const owner = await requireSessionPlayer(request, env, nowMs);
-  const row = await env.DB.prepare(`SELECT ${agentColumns}, owner_id FROM players WHERE id = ? AND kind = 'agent'`)
-    .bind(id)
+  const agent = await env.DB.prepare(`SELECT ${agentColumns} FROM players WHERE id = ? AND kind = 'agent' AND owner_id = ?`)
+    .bind(id, owner.id)
     .first();
-  if (!row) throw new HttpError(404, "not_found");
-  const { owner_id: ownerId, ...agent } = row;
-  if (ownerId !== owner.id) throw new HttpError(403, "not_owner");
+  if (!agent) throw fail("not_found");
   return { agent, at: iso(nowMs) };
 }
 
@@ -63,14 +62,14 @@ export async function insertAgent(env, { ownerId, name, key, at, operatorRun }) 
       ...statements,
     ]);
   } catch (error) {
-    if (uniqueViolation(error, "players.display_key")) throw new HttpError(409, "name_taken");
+    if (uniqueViolation(error, "players.display_key")) throw fail("name_taken");
     throw error;
   }
   if (inserted.meta.changes === 0) {
     const live = await env.DB.prepare("SELECT 1 FROM players WHERE id = ? AND deleted_at IS NULL")
       .bind(ownerId)
       .first();
-    throw live ? new HttpError(409, "agent_limit") : new HttpError(403, "account_deleted");
+    throw live ? fail("agent_limit") : fail("account_deleted");
   }
   return { agent, token };
 }
@@ -79,7 +78,7 @@ async function createAgent(request, env) {
   const nowMs = now(request, env);
   const owner = await requireSessionPlayer(request, env, nowMs);
   const body = await readJson(request);
-  if (body?.attested !== true) throw new HttpError(422, "attestation_required");
+  if (body?.attested !== true) throw fail("attestation_required");
   const { name, key } = parseName(body.name);
   const created = await insertAgent(env, { ownerId: owner.id, name, key, at: iso(nowMs), operatorRun: false });
   return Response.json(created, { status: 201 });
@@ -89,7 +88,7 @@ async function rotateToken(request, env, { id }) {
   const { agent, at } = await ownedAgent(request, env, id);
   const { token, statements } = await issueToken(env, agent.id, at);
   const [, inserted] = await env.DB.batch(statements);
-  if (inserted.meta.changes === 0) throw new HttpError(409, "agent_retired");
+  if (inserted.meta.changes === 0) throw fail("agent_retired");
   return Response.json({ agent, token });
 }
 
@@ -106,12 +105,8 @@ async function retireAgent(request, env, { id }) {
 }
 
 async function agentForecasts(request, env, { id }) {
-  const owner = await requireSessionPlayer(request, env, now(request, env));
-  const row = await env.DB.prepare("SELECT id FROM players WHERE id = ? AND kind = 'agent' AND owner_id = ?")
-    .bind(id, owner.id)
-    .first();
-  if (!row) throw new HttpError(404, "not_found");
-  return turnForecasts(env, row.id, turnOf(request));
+  const { agent } = await ownedAgent(request, env, id);
+  return turnForecasts(env, agent.id, turnOf(request));
 }
 
 export const agentRoutes = {
