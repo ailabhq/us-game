@@ -312,7 +312,9 @@ const chipTexts = (m) => ({
   name: m.chip.button.getAttribute("aria-label"),
 });
 
-test("the Turn chip counts Drafts and saved Forecasts apart: a Draft over a saved Forecast is a Draft, and Save turns Drafts into saved", async () => {
+const barText = (m) => m.$('[data-pr="bar"]').querySelector(".pr-bar-msg").textContent;
+
+test("the Turn chip and the save bar count Drafts and saved Forecasts the same way: a saved Forecast stays saved under a Draft, and Save turns Drafts into saved", async () => {
   const saved = [FORECAST("EIA-CA/2027-01-25", 3.1, 1), FORECAST("EIA-FL/2027-01-25", 3.2, 1)];
   const custom = (path) => {
     if (path === "/api/forecasts?turn=2026-W49") return () => ({ ok: true, status: 200, json: async () => ({ forecasts: saved }) });
@@ -324,16 +326,20 @@ test("the Turn chip counts Drafts and saved Forecasts apart: a Draft over a save
   assert.deepEqual(chipTexts(m), { full: `${turn}2 saved`, short: "2 saved", name: `${turn}2 saved` }, "two saved, no Drafts, and the total is gone");
 
   m.rt.applyHash("1");
+  assert.equal(barText(m), "✓ 2 saved on the site");
   typeIn(m, "3.5");
-  assert.equal(chipTexts(m).full, `${turn}1 draft · 1 saved`, "a Draft over a saved Forecast is not saved as shown");
+  assert.equal(chipTexts(m).full, `${turn}1 draft · 2 saved`, "a Draft over a saved Forecast is a Draft, and the Forecast stays saved");
+  assert.equal(barText(m), "2 saved · 1 draft not saved yet", "the bar counts the same two numbers");
   m.rt.applyHash("3");
   typeIn(m, "3.6");
-  assert.deepEqual(chipTexts(m), { full: `${turn}2 drafts · 1 saved`, short: "2 drafts · 1 saved", name: `${turn}2 drafts · 1 saved` });
+  assert.deepEqual(chipTexts(m), { full: `${turn}2 drafts · 2 saved`, short: "2 drafts · 2 saved", name: `${turn}2 drafts · 2 saved` });
+  assert.equal(barText(m), "2 saved · 2 drafts not saved yet");
 
   m.rt.applyHash("review");
   m.$('[data-pr="save"]').click();
   await settle();
   assert.equal(chipTexts(m).full, `${turn}3 saved`, "once saved, no Drafts are left and all three are saved");
+  assert.equal(barText(m), "✓ 3 saved on the site");
 });
 
 // --- a link whose files do not load -----------------------------------------------------------------------------

@@ -109,11 +109,11 @@ test("a Review row never lets a saved Forecast's text become markup", () => {
   assert.equal(reviewRowHtml({ ...question, label: X, placeName: X }, 0, "none", "x").includes("<img"), false);
 });
 
-test("a Question counts once: as a Draft if it holds one, even over a saved Forecast, else as saved", () => {
+test("a Draft over a saved Forecast counts as a Draft and the Forecast still counts as saved; ids off the Turn count for neither", () => {
   const model = { questions: [{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }] };
-  const drafts = { ids: () => ["a", "b"] };
+  const drafts = { ids: () => ["a", "b", "y"] };
   const saved = new Map([["b", {}], ["c", {}], ["z", {}]]);
-  assert.deepEqual(questionCounts(model, drafts, saved), { drafts: 2, saved: 1 });
+  assert.deepEqual(questionCounts(model, drafts, saved), { drafts: 2, saved: 2 });
 });
 
 test("the sheet's hash value names a Question, Review or Rules, and nothing else", () => {
