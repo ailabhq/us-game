@@ -22,6 +22,7 @@ TOKEN = "ghs_SECRET0123456789"
 DATA = "web/data/game"
 REPO = "ailabhq/us-game"
 DISPATCH = f"/repos/{REPO}/actions/workflows/deploy.yml/dispatches"
+RUNS = f"/repos/{REPO}/actions/workflows/deploy.yml/runs?branch=main&per_page=1"
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -211,6 +212,97 @@ class StagingTest(CommitScriptCase):
         self.assertEqual(done.returncode, 0, done.log)
         self.assertEqual(git(self.origin, "log", "--format=%s", "main").split("\n"), ["game: m", "other", "seed"])
         self.assertEqual(len(self.posts()), 1)
+
+
+class MissedDeployTest(CommitScriptCase):
+    """A clean tree, with a commit that was pushed and never deployed: the previous job died between push and dispatch."""
+
+    def setUp(self):
+        super().setUp()
+        self.deployed = self.commit_to_origin(SEED, "seed")
+        self.after = None
+
+    def clean_run(self, files: dict[str, str] | None = None, runs: str | None = "deployed") -> subprocess.CompletedProcess:
+        if files:
+            self.after = self.commit_to_origin(files, "game: data")
+        self.checkout()
+        self.runs_say(self.deployed if runs == "deployed" else runs)
+        return self.run_script()
+
+    def test_a_data_commit_after_the_newest_deploy_run_is_deployed(self):
+        done = self.clean_run({f"{DATA}/series/B.json": "{}\n"})
+        self.assertEqual(done.returncode, 0, done.log)
+        self.assertIn("committed=false", done.output)
+        self.assertEqual([r["path"] for r in self.gets()], [RUNS])
+        self.assertEqual([r["path"] for r in self.posts()], [DISPATCH])
+        self.assertEqual(self.gets()[0]["authorization"], f"Bearer {TOKEN}")
+        self.assertIn("deploy.yml dispatched.", done.log)
+        self.assertNotIn(TOKEN, self.argv_log.read_text())
+
+    def test_a_worker_commit_after_it_is_deployed_too(self):
+        done = self.clean_run({"worker/index.js": "w2\n"})
+        self.assertEqual((done.returncode, len(self.posts())), (0, 1), done.log)
+
+    def test_several_commits_since_are_looked_through(self):
+        self.commit_to_origin({"docs/a.md": "a\n"}, "docs")
+        done = self.clean_run({f"{DATA}/series/B.json": "{}\n"})
+        self.assertEqual((done.returncode, len(self.posts())), (0, 1), done.log)
+
+    def test_the_newest_run_at_head_deploys_nothing(self):
+        self.checkout()
+        self.runs_say(git(self.work, "rev-parse", "HEAD"))
+        done = self.run_script()
+        self.assertEqual(done.returncode, 0, done.log)
+        self.assertEqual((len(self.gets()), self.posts()), (1, []))
+        self.assertIn("committed=false", done.output)
+
+    def test_commits_since_that_touch_neither_web_nor_worker_deploy_nothing(self):
+        done = self.clean_run({"docs/r.md": "y\n", "game/x.py": "z\n"})
+        self.assertEqual(done.returncode, 0, done.log)
+        self.assertEqual((len(self.gets()), self.posts()), (1, []))
+
+    def test_no_deploy_run_at_all_is_reported_and_dispatches_nothing(self):
+        done = self.clean_run({f"{DATA}/series/B.json": "{}\n"}, runs=None)
+        self.assertEqual(done.returncode, 0, done.log)
+        self.assertEqual(self.posts(), [])
+
+    def test_a_head_sha_that_history_does_not_hold_is_deployed_to_be_safe(self):
+        done = self.clean_run({f"{DATA}/series/B.json": "{}\n"}, runs="0" * 40)
+        self.assertEqual((done.returncode, len(self.posts())), (0, 1), done.log)
+
+    def test_a_failed_lookup_warns_and_does_not_fail_the_job(self):
+        for status, body in ((500, b"{}"), (403, b'{"message":"no"}'), (200, b"not json"), (200, b"{}")):
+            with self.subTest(status=status, body=body):
+                self.server.requests.clear()
+                shutil.rmtree(self.work, ignore_errors=True)
+                self.commit_to_origin({f"{DATA}/series/{status}{len(body)}.json": "{}\n"}, "d")
+                self.checkout()
+                self.server.runs_status, self.server.runs_body = status, body
+                done = self.run_script()
+                self.assertEqual(done.returncode, 0, done.log)
+                self.assertIn("::warning::", done.log)
+                self.assertEqual(self.posts(), [])
+                self.assertIn("committed=false", done.output)
+
+    def test_an_unreachable_api_warns_and_does_not_fail_the_job(self):
+        self.commit_to_origin({f"{DATA}/series/B.json": "{}\n"}, "d")
+        self.checkout()
+        done = self.run_script(GITHUB_API_URL="http://127.0.0.1:1")
+        self.assertEqual(done.returncode, 0, done.log)
+        self.assertIn("::warning::", done.log)
+
+    def test_a_dispatch_that_fails_here_fails_the_job_with_the_hint(self):
+        self.server.dispatch_status = 302
+        done = self.clean_run({f"{DATA}/series/B.json": "{}\n"})
+        self.assertEqual(done.returncode, 1, done.log)
+        self.assertIn(f"gh workflow run deploy.yml -R {REPO} --ref main", done.log)
+
+    def test_a_job_that_committed_does_not_look_the_runs_up(self):
+        self.checkout()
+        write(self.work, {f"{DATA}/series/B.json": "{}\n"})
+        done = self.run_script()
+        self.assertEqual(done.returncode, 0, done.log)
+        self.assertEqual((self.gets(), len(self.posts())), ([], 1))
 
 
 if __name__ == "__main__":

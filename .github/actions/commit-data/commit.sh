@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Stages what a weekly-cycle job wrote under web/data/game, commits it as github-actions[bot], pushes it to main, and
-# starts a deploy of it. A job that wrote nothing commits nothing and deploys nothing.
+# starts a deploy of it. A job that wrote nothing commits nothing, and starts a deploy only for a commit on main that
+# the newest deploy.yml run does not hold.
 #
 # Env: MODE (data | lock-commit | lock-upgrade), MESSAGE, GITHUB_TOKEN. GITHUB_OUTPUT, GITHUB_API_URL,
-# GITHUB_REPOSITORY, GITHUB_RUN_ID and GITHUB_SERVER_URL come from the runner. The job needs actions: write.
+# GITHUB_REPOSITORY, GITHUB_RUN_ID and GITHUB_SERVER_URL come from the runner. The job needs actions: write, which
+# includes reading its runs, and contents: write.
 #
 # The rules (#22):
 #   - Only web/data/game is staged. A change anywhere else fails the job, because no game command writes there.
@@ -70,6 +72,44 @@ dispatch() {
 	echo "deploy.yml dispatched."
 }
 
+# deploy_if_missed: a job that dies after its push and before its dispatch leaves a commit on main that no deploy was
+# started for, and the next job finds a clean tree. So a clean tree asks for the newest deploy.yml run on main, and
+# starts a deploy when HEAD changes web/ or worker/ since that run's commit. A commit of that run that HEAD's last 100
+# commits do not hold cannot be compared, so it starts one too. A lookup that fails warns and leaves the job green.
+deploy_if_missed() {
+	local head last
+	head=$(git rev-parse HEAD)
+	api GET "/repos/$repo/actions/workflows/deploy.yml/runs?branch=main&per_page=1"
+	if [[ $status != 200 ]] ||
+		! last=$(python3 -c 'import json, sys; runs = json.load(open(sys.argv[1]))["workflow_runs"]; print(runs[0]["head_sha"] if runs else "")' "$reply" 2>/dev/null) ||
+		[[ -n $last && ! $last =~ ^[0-9a-f]{40}$ ]]; then
+		echo "::warning::could not read the newest deploy.yml run on main (HTTP $status), so a commit that was pushed and never deployed would not be found by this run"
+		return 0
+	fi
+	if [[ -z $last ]]; then
+		echo "deploy.yml has no run on main to compare HEAD with: no deploy started."
+		return 0
+	fi
+	if [[ $last == "$head" ]]; then
+		echo "The newest deploy.yml run on main is at HEAD $head: no deploy started."
+		return 0
+	fi
+	if [[ $(git rev-parse --is-shallow-repository) == true ]]; then
+		git fetch --quiet --no-tags --deepen=100 origin "$head" ||
+			echo "::warning::could not fetch more history, so the newest deploy.yml run's commit may not be found"
+	fi
+	if git merge-base --is-ancestor "$last" "$head" 2>/dev/null; then
+		if git diff --quiet "$last" "$head" -- web worker; then
+			echo "HEAD changes nothing under web/ or worker/ since the newest deploy.yml run's commit $last: no deploy started."
+			return 0
+		fi
+		echo "HEAD changes web/ or worker/ since the newest deploy.yml run's commit $last, and no deploy was started for it."
+	else
+		echo "::warning::the newest deploy.yml run's commit $last is not among HEAD's last 100 commits, so it cannot be compared with HEAD"
+	fi
+	dispatch "$head"
+}
+
 stray=() refused=() allowed=()
 dump_new='^web/data/game/turns/[^/]+/dump-[^/]+\.json(\.ots)?$'
 dump_ots='^web/data/game/turns/[^/]+/dump-[^/]+\.json\.ots$'
@@ -118,8 +158,9 @@ if [[ "$(printf '%s\n' "$staged_dumps" | sort)" != "$(printf '%s\n' "$expected_d
 fi
 
 if git diff --cached --quiet; then
-	echo "Nothing changed under $data: no commit, no deploy."
+	echo "Nothing changed under $data: no commit."
 	echo "committed=false" >>"$output"
+	deploy_if_missed
 	exit 0
 fi
 
