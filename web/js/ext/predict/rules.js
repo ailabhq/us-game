@@ -2,6 +2,7 @@
 // a Forecast that caught the Print and still lost 24 points. The example's numbers come from scoring.js, the one place
 // the scoring rule is written in the browser.
 import { AGENT_LINK } from "./coach.js";
+import { remindLineHtml } from "./remind.js";
 import { pointForecast, forecast, settle } from "./scoring.js";
 
 /** Columbus, unemployment rate: Naive and the Print are both 3.5, and the range 3.2 to 3.8 is wide for Naive's 0.167 miss. */
@@ -79,6 +80,12 @@ export function renderRules(host, { onBack }) {
   link.textContent = AGENT_LINK.text;
   bring.appendChild(link);
   root.appendChild(bring);
+
+  const remind = document.createElement("div");
+  remind.className = "pr-remind-rules";
+  remind.dataset.pr = "remind-rules";
+  remind.innerHTML = remindLineHtml(globalThis.location?.origin);
+  root.appendChild(remind);
 
   host.appendChild(root);
   return root;

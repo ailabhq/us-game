@@ -3,7 +3,8 @@
 // field-median, field-high, back, skip, withdraw, withdraw-error, next, review, row, signin, save, signup, refusal,
 // agents, delete, rules, strip, coach, views, view-turn, view-week, player-title. Release week (timeline.js) adds week.
 // A Scenario adds scenarios-toggle, scenario-panel, scenario-open, brief, reveal, results, result, points, spread-points,
-// happened, replay, turn-open.
+// happened, replay, turn-open, share-scenario. The Share popover (share.js) and the reminder offer (remind.js) add
+// share-pop, share-copy, share-download, share-native, remind, remind-dismiss.
 import { esc } from "../../format.js";
 import { countdown } from "./chip.js";
 import { AGENT_LINK, createCoach, stripText } from "./coach.js";
@@ -17,6 +18,11 @@ import {
   errorHtml, errorText, menuChoice, menuHtml, refusalHtml, renderAgents, renderDelete, renderSignup, signInHref,
 } from "./account.js";
 import { MAX_VALUE, SCENARIO_LABEL, listHtml, resultsHtml } from "./scenarios.js";
+import { remindOfferHtml } from "./remind.js";
+import { resultLink, scenarioLink } from "./share.js";
+
+/** A file name from an id: the Question's `/` and anything else a file system objects to become `-`. */
+const fileSlug = (id) => String(id).replace(/[^A-Za-z0-9._-]+/g, "-");
 
 const WIDTH = 520;
 const SKIPPED_TEXT = "Skipped. This Question counts as Naive. Click the chart to forecast it instead.";
@@ -117,7 +123,7 @@ export function screenFromHash(v, total) {
  */
 export function createSheet({
   app, model, drafts, place, coach: liveCoach, api, scenario = null, scenarios, onScenario, onTurn, signupName = "",
-  now = Date.now, onScreen, onSession, returnFocus,
+  now = Date.now, onScreen, onSession, returnFocus, share = null, remind = null, onUnpin,
 }) {
   const total = model.questions.length;
   const label = scenario ? `Scenario ${scenario.title}` : `Turn ${model.turn}`;
@@ -128,6 +134,7 @@ export function createSheet({
     screen: { kind: "q", i: 0 }, session: NO_SESSION, saved: new Map(), open: false, rulesFrom: null, accountFrom: null,
     signupName, saving: false, saveErrors: new Map(), withdrawing: null, withdrawErrors: new Map(), withdrawn: new Set(),
     week: null, weekPlace: null, stateName: (s) => s, timeline: null, sessionKnown: false,
+    pinned: null, entry: null, remindOffer: false,
     result: null, record: null, index: null, listOpen: false, busy: null,
   };
   let root = null;
@@ -139,6 +146,18 @@ export function createSheet({
 
   const q = (i) => model.questions[i];
   const locked = () => !scenario && now() >= model.lockAt;
+  /** The Release week on screen: a pinned one (a link to another Turn or Player), else the one the Turn follows. */
+  const weekOf = () => st.pinned?.week ?? st.week;
+  const weekPlaceOf = () => (st.pinned ? st.pinned.weekPlace : st.weekPlace);
+
+  /** The visitor left the pinned Release week (or closed the sheet): its places go from the map and the runtime is told. */
+  function unpin() {
+    if (!st.pinned) return;
+    const { weekPlace } = st.pinned;
+    st.pinned = null;
+    weekPlace?.hide();
+    onUnpin?.();
+  }
   const draftState = (id) => (drafts.get(id) ? "draft" : st.saved.has(id) ? "saved" : drafts.isSkipped(id) ? "skip" : "none");
   const stripOn = () => coach.stripVisible(st.session.hasSavedForecast);
 
@@ -184,12 +203,13 @@ export function createSheet({
   function updateHeader() {
     if (!root) return;
     const t = now();
-    const onWeek = !scenario && st.screen.kind === "week" && !!st.week;
+    const wk = weekOf();
+    const onWeek = !scenario && st.screen.kind === "week" && !!wk;
     root.dataset.phase = st.screen.kind === "results" ? "revealed" : "play";
     root.querySelector('[data-pr="lock"]').textContent = scenario
       ? `As it stood at the Lock, ${etLabel(model.lockAt, { year: true })}`
       : onWeek
-        ? `Turn ${st.week.turn} locked ${etLabel(st.week.lockAt)}`
+        ? `Turn ${wk.turn} locked ${etLabel(wk.lockAt)}`
         : locked()
           ? `Locked ${etLabel(model.lockAt)}`
           : `Locks ${etLabel(model.lockAt)} \u00b7 in ${countdown(model.lockAt - t)}`;
@@ -199,12 +219,12 @@ export function createSheet({
     if (accountOpen) accountOpen.hidden = !session.player;
     if (!session.player) setMenu(false);
     const title = root.querySelector('[data-pr="player-title"]');
-    const held = !scenario && session.player ? st.week?.me?.title ?? null : null;
+    const held = !scenario && session.player && wk?.self !== false ? wk?.me?.title ?? null : null;
     title.hidden = !held;
     title.textContent = held ? `Title \u00b7 ${held}` : "";
     const views = root.querySelector('[data-pr="views"]');
     if (views) {
-      views.hidden = !st.week || locked();
+      views.hidden = !wk || locked();
       views.querySelector('[data-pr="view-turn"]').setAttribute("aria-pressed", String(!onWeek));
       views.querySelector('[data-pr="view-week"]').setAttribute("aria-pressed", String(onWeek));
     }
@@ -254,7 +274,7 @@ export function createSheet({
   function renderQuestion(i) {
     const x = q(i);
     const adj = x.series.adjustment === "NSA" ? "not seasonally adjusted" : "seasonally adjusted";
-    body.innerHTML = `${i === 0 ? introHtml() : ""}
+    body.innerHTML = `${i === 0 || i === st.entry ? introHtml() : ""}
       <h2 class="pr-q" data-pr="question" tabindex="-1">${esc(x.title)}, ${esc(periodLabel(x.period))}?</h2>
       <p class="pr-sub">First Release ${esc(etLabel(x.release.at, { year: !!scenario }))} · ${esc(x.series.unit)}, ${adj}, ${esc(x.series.cadence)}</p>
       ${x.notes.map((n) => `<p class="pr-note" data-pr="note-${n.kind}">${esc(n.text)}</p>`).join("")}
@@ -383,6 +403,7 @@ export function createSheet({
           ? `<p class="pr-sub" data-pr="scenario-review">${esc(SCENARIO_LABEL)}. Reveal settles it on the first Prints and keeps your best and latest Points on this device. Nothing is sent anywhere.</p>
         <p class="pr-err" role="alert" data-pr="reveal-error" hidden>${esc(UNSCORABLE_TEXT)}</p>`
           : saveBarHtml(nDraft, nSaved)}
+        ${st.remindOffer ? remindOfferHtml(location.origin) : ""}
         <nav class="pr-nav"><button type="button" class="pr-btn" data-pr="back">← Back</button>${scenario ? `<button type="button" class="pr-btn pr-primary" data-pr="reveal">Reveal</button>` : ""}</nav>
       </section>`;
   }
@@ -412,7 +433,7 @@ export function createSheet({
   }
 
   function renderResults() {
-    body.innerHTML = resultsHtml({ title: scenario.title, result: st.result, record: st.record, hasTurn: !!onTurn });
+    body.innerHTML = resultsHtml({ title: scenario.title, result: st.result, record: st.record, hasTurn: !!onTurn, share: !!share });
   }
 
   /** Once revealed only the results (and Rules) show, and results need a Reveal first. */
@@ -495,6 +516,9 @@ export function createSheet({
     if (next.kind === "rules" && st.screen.kind !== "rules") st.rulesFrom = st.screen;
     if (ACCOUNT_SCREENS.has(next.kind) && !ACCOUNT_SCREENS.has(st.screen.kind)) st.accountFrom = st.screen;
     st.screen = landing(next);
+    if (st.screen.kind !== "week") unpin();
+    if (st.screen.kind !== "review") st.remindOffer = false;
+    share?.close(false);
     st.withdrawErrors.clear();
     clearBody();
     setMenu(false);
@@ -527,14 +551,14 @@ export function createSheet({
 
   /** The screen that really shows: Release week needs its files, and a Turn that has locked has no Question to answer. */
   function landing(next) {
-    const wanted = next.kind === "week" && !st.week ? { kind: "q", i: 0 } : next;
+    const wanted = next.kind === "week" && !weekOf() ? { kind: "q", i: 0 } : next;
     if (!locked() || SURVIVES_LOCK.has(wanted.kind)) return wanted;
-    return { kind: st.week ? "week" : "locked" };
+    return { kind: weekOf() ? "week" : "locked" };
   }
 
   /** The map shows the places of the Turn on the screen: Release week has its own. */
   function showPlaces(s) {
-    const [on, off] = s.kind === "week" && st.weekPlace ? [st.weekPlace, place] : [place, st.weekPlace];
+    const [on, off] = s.kind === "week" && weekPlaceOf() ? [weekPlaceOf(), place] : [place, weekPlaceOf()];
     off?.hide();
     on.show();
   }
@@ -547,15 +571,47 @@ export function createSheet({
     if (!st.sessionKnown) {
       st.timeline = null;
       body.innerHTML = `<section class="pr-week" data-pr="week-loading" aria-busy="true">
-        <h2 class="pr-q" tabindex="-1">Release week \u00b7 Turn ${esc(st.week.turn)}</h2>
+        <h2 class="pr-q" tabindex="-1">Release week \u00b7 Turn ${esc(weekOf().turn)}</h2>
         <p class="pr-sub" role="status">Loading your Release week\u2026</p>
       </section>`;
       return;
     }
+    const pinned = st.pinned;
     st.timeline = mountTimeline({
-      body, week: st.week, place: st.weekPlace, stateName: st.stateName, canPlay: !locked(), scroller: dockEl ?? body,
+      body, week: weekOf(), place: weekPlaceOf(), stateName: st.stateName, canPlay: !locked(), scroller: dockEl ?? body,
       onPlay: () => go({ kind: "q", i: 0 }, { focus: true }),
+      onShare: share ? shareWeek : undefined,
+      playTurn: pinned?.playTurn ?? null,
     });
+    if (pinned?.expand) {
+      const id = pinned.expand;
+      pinned.expand = null;
+      st.timeline.reveal(id, { expand: true });
+    }
+  }
+
+  /** The link and the card a Share button of the timeline stands for: {turn, player, question}, player null for a /t/ link. */
+  function shareWeek(t, button) {
+    const w = weekOf();
+    if (!share || !w) return;
+    const c = t.question ? w.questions.find((x) => x.q.id === t.question) : null;
+    share.open({
+      title: c ? `Question card \u00b7 ${c.q.title}` : `Turn card \u00b7 ${w.turn}`,
+      link: resultLink(location.origin, t),
+      fileName: c ? `question-${fileSlug(t.question)}.png` : `turn-${w.turn}.png`,
+      spec: (cards) => (c ? cards.questionCardSpec(w, t.question, t.player) : cards.turnCardSpec(w, t.player)),
+    }, button);
+  }
+
+  /** A Scenario's result card, stamped as practice. Its link opens the Scenario, never an /r/ path. */
+  function shareScenario(button) {
+    if (!share || !scenario || !st.result) return;
+    share.open({
+      title: `${scenario.title} \u00b7 results`,
+      link: scenarioLink(location.origin, scenario.id),
+      fileName: `scenario-${fileSlug(scenario.id)}.png`,
+      spec: (cards) => cards.scenarioCardSpec({ title: scenario.title, result: st.result }),
+    }, button);
   }
 
   const step = (d) => {
@@ -570,11 +626,17 @@ export function createSheet({
     if (st.saving || locked() || !st.session.player) return;
     st.saving = true;
     st.saveErrors = new Map();
+    const hadSaved = st.session.hasSavedForecast;
+    st.remindOffer = false; // an offer left on Review from an earlier save does not stay under a later one
     if (st.screen.kind === "review") go(st.screen);
     const { attempted, failed } = await saveDrafts({ questions: model.questions, drafts, saved: st.saved, api });
     st.saving = false;
     st.saveErrors = failed;
-    if (failed.size < attempted) st.session = { ...st.session, hasSavedForecast: true };
+    if (failed.size < attempted) {
+      st.session = { ...st.session, hasSavedForecast: true };
+      // The first saved Turn of a Player offers the reminders, once on this device, under the rows they just saved.
+      if (!hadSaved && st.open && st.screen.kind === "review" && remind?.offer()) st.remindOffer = true;
+    }
     if ([...failed.values()].includes("no_session")) st.session = NO_SESSION;
     onSession?.();
     if (st.open && st.screen.kind === "review") go(st.screen);
@@ -647,6 +709,10 @@ export function createSheet({
         return s.i === total - 1 ? go({ kind: "review" }, { focus: true }) : step(1);
       case "reveal": return reveal();
       case "replay": return replay();
+      case "share-scenario": return shareScenario(t);
+      case "remind-dismiss":
+        st.remindOffer = false;
+        return go(st.screen);
       case "scenarios-toggle":
         st.listOpen = !st.listOpen;
         return paintList();
@@ -674,7 +740,7 @@ export function createSheet({
     step(e.key === "ArrowRight" ? 1 : -1);
   }
 
-  function open(next, { focus = false } = {}) {
+  function open(next, { focus = false, entry = false } = {}) {
     if (app.mode === "city") app.setMode(null); // the City View uses the same dock
     dockEl = app.ui.dock("right", { width: WIDTH, label });
     dockEl.classList.add("pr-dock");
@@ -683,6 +749,7 @@ export function createSheet({
     dockEl.appendChild(root);
     st.open = true;
     document.addEventListener("click", onDocumentClick, true);
+    st.entry = entry && next?.kind === "q" ? next.i : null;
     go(next ?? st.screen, { focus });
     if (focus) root.focus({ preventScroll: true });
   }
@@ -690,6 +757,9 @@ export function createSheet({
   function close() {
     if (!st.open) return;
     st.open = false;
+    unpin();
+    share?.close(false);
+    st.entry = null;
     document.removeEventListener("click", onDocumentClick, true);
     chart?.destroy();
     chart = null;
@@ -707,6 +777,9 @@ export function createSheet({
   function lostDock() {
     if (!st.open || root?.isConnected) return;
     st.open = false;
+    unpin();
+    share?.close(false);
+    st.entry = null;
     document.removeEventListener("click", onDocumentClick, true);
     chart = null;
     root = null;
@@ -738,8 +811,12 @@ export function createSheet({
   function setWeek(week, { weekPlace, stateName } = {}) {
     st.week = week;
     if (weekPlace) st.weekPlace = weekPlace;
-    if (stateName) st.stateName = stateName;
+    if (stateName && !st.pinned) st.stateName = stateName;
     if (!st.open) return;
+    if (st.pinned) {
+      updateHeader();
+      return;
+    }
     const kind = st.screen.kind;
     if (kind === "week" && week && st.timeline) st.timeline.update(week);
     else if ((kind === "week" && !week) || (kind === "locked" && week)) go(kind === "week" ? { kind: "q", i: 0 } : { kind: "week" });
@@ -754,8 +831,24 @@ export function createSheet({
     setSession,
     setWeek,
     /** Scroll the Release-week card of a Question into view and mark it, as a click on its place on the map does. */
-    revealCard(id) {
-      if (st.open && st.screen.kind === "week") st.timeline?.reveal(id);
+    revealCard(id, { expand = false } = {}) {
+      if (st.open && st.screen.kind === "week") st.timeline?.reveal(id, { expand });
+    },
+    /**
+     * Show a Release week the sheet does not follow: a link to an older Turn, or to another Player's results. `pinned` is
+     * {week, weekPlace, stateName, playTurn, expand}: the week model, its places on the map, how it names a state, the open
+     * Turn the Play button goes to, and a Question to open. The week stays until the visitor leaves it, and then
+     * `onUnpin()` runs. Pinning a newer model of the same week redraws it in place.
+     */
+    pinWeek(pinned) {
+      if (st.pinned && st.pinned.weekPlace !== pinned.weekPlace) st.pinned.weekPlace?.hide();
+      st.pinned = pinned;
+      st.stateName = pinned.stateName ?? st.stateName;
+      if (!st.open) return;
+      if (st.screen.kind === "week" && st.timeline) {
+        st.timeline.update(pinned.week);
+        updateHeader();
+      } else go({ kind: "week" });
     },
     get week() { return st.week; },
     /** The session the sheet holds: {player, signedIn, hasSavedForecast}. */

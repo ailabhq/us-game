@@ -151,7 +151,7 @@ export function cardHtml(c, i) {
  * The results screen's body: the totals, every card at once, and the way out. The cards are the Turn's result cards
  * and nothing else: no "Everyone's Forecasts", no League and no tile pill, because the Prints are public history.
  */
-export function resultsHtml({ title, result, record, hasTurn }) {
+export function resultsHtml({ title, result, record, hasTurn, share = false }) {
   return `<section class="pr-results" data-pr="results">
       <h2 class="pr-q" tabindex="-1">${esc(title)}: results</h2>
       <p class="pr-sub" data-pr="scenario-label">${esc(SCENARIO_LABEL)}</p>
@@ -161,6 +161,7 @@ export function resultsHtml({ title, result, record, hasTurn }) {
       <ol class="pr-cards">${result.cards.map(cardHtml).join("")}</ol>
       <nav class="pr-nav">
         <button type="button" class="pr-btn pr-primary" data-pr="replay">Replay</button>
+        ${share ? `<button type="button" class="pr-btn" data-pr="share-scenario" aria-haspopup="dialog">Share</button>` : ""}
         ${hasTurn ? `<button type="button" class="pr-btn" data-pr="turn-open">This week's Turn</button>` : ""}
       </nav>
     </section>`;

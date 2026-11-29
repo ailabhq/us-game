@@ -121,14 +121,16 @@ function baselineRows(sq) {
 }
 
 /**
- * The Release week of one locked Turn. `files` is what createWeekData.load answered, `meId` is the signed-in Player's id
- * or null, `now` is the clock in ms and `stateName(code)` names a state for the Governor lines.
+ * The Release week of one locked Turn. `files` is what createWeekData.load answered, `meId` is the Player the week is for
+ * (the signed-in Player, or the Player a shared link names) or null, `now` is the clock in ms and `stateName(code)`
+ * names a state for the Governor lines. `self` says that Player is the one looking: a week built for someone else
+ * (a /r/ link) calls them by name where it would say "you".
  *
  * Every Question is {q, status, print, reason, errata, naive, spread, mine, rows}. `status` is "landed" only once the
  * Print is settled and the clock has passed its Release. `mine` is null for a visitor with no Forecast in this Turn (a
  * spectator), and otherwise {forecast} or {skipped}, with the Forecast's Points and Score once it landed.
  */
-export function buildWeek({ files, meId = null, now, stateName = (s) => s }) {
+export function buildWeek({ files, meId = null, now, stateName = (s) => s, self = true }) {
   const model = normalizeTurn(files.packet);
   const byId = rankRows(files.league);
   const settled = new Map(files.scores.questions.map((s) => [s.id, s]));
@@ -209,28 +211,29 @@ export function buildWeek({ files, meId = null, now, stateName = (s) => s }) {
   }
 
   return {
-    turn: model.turn, lockAt: model.lockAt, meId, questions, releases, summary, me,
+    turn: model.turn, lockAt: model.lockAt, meId, self, questions, releases, summary, me,
     league: leagueOf(files.league),
-    changes: changeLines(files.changes, byId, meId, stateName),
+    changes: changeLines(files.changes, byId, meId, stateName, self),
     byId,
   };
 }
 
 /** The Turn's changes as lines, the viewer's own first: "You are now Governor of Ohio", "Ada: Prince → King". */
-export function changeLines(changes, byId, meId, stateName = (s) => s) {
+export function changeLines(changes, byId, meId, stateName = (s) => s, self = true) {
   if (!changes) return [];
-  const who = (id) => (id === meId ? "You" : byId.get(id)?.name ?? "A Player");
+  const you = (id) => self && id === meId;
+  const who = (id) => (you(id) ? "You" : byId.get(id)?.name ?? "A Player");
   const lines = [];
   for (const t of changes.titles ?? []) lines.push({ mine: t.player === meId, text: `${who(t.player)}: ${t.from} \u2192 ${t.to}` });
   for (const g of changes.governors ?? []) {
     const state = stateName(g.state);
     lines.push({
       mine: g.player === meId || g.from === meId,
-      text: g.player === null ? `${state} has no Governor` : g.player === meId ? `You are now Governor of ${state}` : `${who(g.player)} is now Governor of ${state}`,
+      text: g.player === null ? `${state} has no Governor` : you(g.player) ? `You are now Governor of ${state}` : `${who(g.player)} is now Governor of ${state}`,
     });
   }
-  for (const a of changes.golden_ages?.started ?? []) lines.push({ mine: a.player === meId, text: `${who(a.player)}${a.player === meId ? " are" : " is"} in a Golden age` });
-  for (const a of changes.golden_ages?.ended ?? []) lines.push({ mine: a.player === meId, text: `${a.player === meId ? "Your" : `${who(a.player)}'s`} Golden age ended after ${a.turns} Turns` });
+  for (const a of changes.golden_ages?.started ?? []) lines.push({ mine: a.player === meId, text: `${who(a.player)}${you(a.player) ? " are" : " is"} in a Golden age` });
+  for (const a of changes.golden_ages?.ended ?? []) lines.push({ mine: a.player === meId, text: `${you(a.player) ? "Your" : `${who(a.player)}'s`} Golden age ended after ${a.turns} Turns` });
   return lines.sort((a, b) => Number(b.mine) - Number(a.mine));
 }
 

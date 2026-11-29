@@ -9,7 +9,10 @@ import { createLenses } from "./lenses.js";
 import { createPlace } from "./place.js";
 import { createPills } from "./pills.js";
 import { createRelease } from "./release.js";
+import { createRemind } from "./remind.js";
+import { createSharedWeek, leaveRoute, parseRoute, planRoute } from "./routes.js";
 import { createScenarioDrafts, createScenarios } from "./scenarios.js";
+import { createShare } from "./share.js";
 import { answeredIds, createSheet, screenFromHash, screenToHash } from "./sheet.js";
 import { createWeekData } from "./week.js";
 
@@ -39,10 +42,10 @@ function deviceStorage() {
 }
 
 /**
- * `pending` is what the URL asked for before this module was here: {want, landing, scenario, signin}. `want` is the Turn
+ * `pending` is what the URL asked for before this module was here: {want, landing, scenario, signin, path}. `want` is the Turn
  * view the URL names, `landing` says the visitor came with no link to another view, `scenario` is the Scenario it names,
- * and `signin` is what a return from GitHub brought: {error, joinsAt, signupName}. This module reads them once the Turn
- * has loaded, and clears them.
+ * `signin` is what a return from GitHub brought: {error, joinsAt, signupName}, and `path` is the page's path, which may be a
+ * /t/ or /r/ link (routes.js). This module reads them once the Turn has loaded, and clears them.
  */
 export function createTurnRuntime(app, pending) {
   let turn = null; // {model, drafts, sheet, place}
@@ -51,11 +54,15 @@ export function createTurnRuntime(app, pending) {
   const data = createData();
   const api = createApi();
   const coach = createCoach({ storage });
+  const remind = createRemind({ storage });
+  const share = createShare({ onToast: (text) => app.ui.toast?.(text) });
   const scenarios = createScenarios({ data, storage });
   let play = null; // {id, sheet, place}: the Scenario in the dock
   let wanted = null; // the Scenario whose packet is loading
   let held = null; // the sheet that was in the dock when it was picked: it takes no input until the packet arrives
   let button = null;
+  let shared = null; // the Release week a path link pinned to the sheet: createSharedWeek's controller
+  let routed = null; // the screen a path link opened, while the address bar still names it
   let short = null;
   let recheck = 0;
 
@@ -174,7 +181,7 @@ export function createTurnRuntime(app, pending) {
       turn?.sheet.close();
       const place = createPlace(app, loaded.model.questions);
       const sheet = createSheet({
-        app, model: loaded.model, drafts: createScenarioDrafts(loaded), place, coach, api, scenario: loaded, scenarios,
+        app, model: loaded.model, drafts: createScenarioDrafts(loaded), place, coach, api, scenario: loaded, scenarios, share,
         onScenario: (next) => openScenario(next, { focus: true }),
         onTurn: turn ? () => openTurn(undefined, { focus: true }) : null,
         returnFocus: closedByVisitor,
@@ -202,6 +209,46 @@ export function createTurnRuntime(app, pending) {
     } else if (!(play?.id === value && play.sheet.isOpen)) openScenario(value);
   }
 
+  /** The address bar goes back to the map's own once the visitor leaves the view a path link named. */
+  function settleRoute(sheet) {
+    if (!routed || (sheet.isOpen && screenToHash(sheet.screen) === routed)) return;
+    routed = null;
+    leaveRoute();
+  }
+
+  /**
+   * Open the view a path link names (routes.js planRoute) on the Turn's sheet. The open Turn before its Lock opens its
+   * Question; a locked Turn's Release week opens as the one the sheet follows when it is that Turn and for the visitor, and
+   * as a pinned week otherwise. Resolves false when there is nothing to show, and the visitor lands as if there were no link.
+   */
+  async function followRoute(plan) {
+    const { sheet, model } = turn;
+    if (plan.view === "turn") {
+      const i = plan.index ?? 0;
+      routed = screenToHash({ kind: "q", i });
+      sheet.open({ kind: "q", i }, { entry: plan.index !== null });
+      return true;
+    }
+    if (plan.player === null && release.week?.turn === plan.turn) {
+      routed = "week";
+      sheet.open({ kind: "week" });
+      if (plan.question) sheet.revealCard(plan.question, { expand: true });
+      return true;
+    }
+    const held = createSharedWeek({
+      data: weekData, sheet, makePlace: (questions) => createPlace(app, questions), stateName: release.stateName, playTurn: model.turn,
+    });
+    shared = held;
+    if (!(await held.show(plan))) {
+      if (shared === held) shared = null;
+      return false;
+    }
+    if (shared !== held) return true; // the visitor left before it opened
+    routed = "week";
+    sheet.open({ kind: "week" });
+    return true;
+  }
+
   async function start(turnId, previous = null) {
     const [model] = await Promise.all([data.turn(turnId), styles]);
     mountChip();
@@ -209,31 +256,50 @@ export function createTurnRuntime(app, pending) {
     turn?.sheet.close();
     const drafts = createDrafts({ storage, turn: model.turn, lockAt: model.lockAt, now: () => Date.now() });
     const place = createPlace(app, model.questions);
-    const { want, landing, signin } = pending;
+    const { want, landing, signin, path } = pending;
     pending.want = null;
     pending.landing = false;
     pending.signin = null;
+    pending.path = null;
+    routed = null;
+    shared?.stop();
+    shared = null;
+    const route = parseRoute(path);
+    const plan = route
+      ? planRoute(route, { open: model.turn, lockAt: model.lockAt, now: Date.now(), questionIds: model.questions.map((x) => x.id) })
+      : null;
+    // A deep link overrides the landing rule. A hash that names another view (#turn=3, #city=) keeps its own; #turn=week keeps a week link's.
+    const follow = plan && plan.view !== "none" && ((want === null && landing) || (want === "week" && plan.view === "week")) ? plan : null;
     const sheet = createSheet({
-      app, model, drafts, place, coach, api, scenarios, onScenario: (id) => openScenario(id, { focus: true }), now: () => Date.now(),
+      app, model, drafts, place, coach, api, scenarios, share, remind, onScenario: (id) => openScenario(id, { focus: true }), now: () => Date.now(),
       signupName: signin?.signupName ?? "",
       onSession() {
         chip.setCount(count());
         release.refreshSession();
+        shared?.refreshSession();
       },
       returnFocus: closedByVisitor,
+      onUnpin() {
+        shared?.stop();
+        shared = null;
+      },
       onScreen() {
         paintPressed();
         app.hash.soon();
+        settleRoute(sheet);
       },
     });
     turn = { model, drafts, place, sheet };
     drafts.subscribe(() => chip.setCount(count()));
     chip.set({ turn: model.turn, lockAt: model.lockAt, count: count(), total: model.questions.length });
     const weekReady = release.follow(turn, previous).catch((err) => console.warn("predict: Release week did not load", err));
-    if (want === "week" && !signin?.error) await weekReady;
+    if ((want === "week" || follow?.view === "week") && !signin?.error) await weekReady;
     if (signin?.error) sheet.open({ kind: "refusal", reason: signin.error, joinsAt: signin.joinsAt });
-    else if (want) applyHash(want);
+    else if (follow && (await followRoute(follow))) {
+      // the link's view is open
+    } else if (want) applyHash(want);
     else if (landing || wasOpen) sheet.open({ kind: "q", i: 0 });
+    if (route && !routed) leaveRoute();
     loadAccount(turn);
   }
 
@@ -276,6 +342,7 @@ export function createTurnRuntime(app, pending) {
         pending.want = null;
         pending.landing = false;
         pending.signin = null;
+        pending.path = null;
       }
       const id = pending.scenario;
       pending.scenario = null;
@@ -292,7 +359,7 @@ export function createTurnRuntime(app, pending) {
       const shown = play?.sheet.isOpen ? play : turn?.sheet.isOpen ? turn : null;
       if (!shown || app.mode) return false;
       if (shown === turn && turn.sheet.screen.kind === "week") {
-        const hit = release.questionAt(ev);
+        const hit = shared ? shared.questionAt(ev) : release.questionAt(ev);
         if (!hit) return false;
         turn.sheet.revealCard(hit.id);
         return true;

@@ -202,6 +202,16 @@ button.pr-row:hover { border-color: var(--gold); }
 .pr-play { position: sticky; bottom: 8px; display: block; margin-top: 16px; box-shadow: 0 4px 14px rgba(0,0,0,.6); }
 .pr-play[aria-disabled="true"] { opacity: .55; cursor: default; }
 
+/* Share buttons, the popover they open, and the reminder offer (share.js, remind.js). */
+.pr-share { font-size: 12px; margin-right: 8px; }
+.pr-lpts .pr-share { margin: 2px 0 0; }
+.pr-share-pop { z-index: 60; }
+.sp-what { margin: 0; padding: 0 8px 6px; font-size: 12px; color: var(--ink-dim); overflow-wrap: anywhere; }
+.pr-remind { margin: 12px 0 0; padding: 9px 11px; border: 1px solid rgba(201,164,92,.5); border-radius: 5px; background: rgba(201,164,92,.1); }
+.pr-remind .pr-h3 { margin: 0 0 4px; }
+.pr-remind-links a { color: var(--gold-bright); }
+.pr-remind-rules { margin-top: 10px; }
+
 /* The Human/Agent buttons under the Governors legend (lenses.js injects them into the core's #legend). */
 .pr-gfilter { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; }
 .pr-gl { font-size: 10.5px; color: rgba(185,171,136,.85); margin-right: 2px; }

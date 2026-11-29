@@ -120,6 +120,8 @@ export function createRelease({ app, chip, sinks = [], data = createWeekData(), 
   }
 
   return {
+    /** "Ohio" for "OH", from the map's own states, for a view that builds its own week (a path link). */
+    stateName,
     /** Follow `t`, the runtime's open Turn, with `previous` the Turn before it. Resolves once its week has been read. */
     follow(t, previous) {
       timers.clear(timer);
