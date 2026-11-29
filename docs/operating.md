@@ -45,10 +45,10 @@ Steps 1 to 3 are done. Keep them as the steps for a fresh setup, such as a secon
 1. **Done.** The Cloudflare zone `ailab.to`, the D1 database, the API token and the custom domain `game.ailab.to`.
 2. **Done.** The GitHub OAuth app in the ailabhq org.
 3. **Done.** The four Worker secrets, and every Actions secret and variable except `GAME_LIVE`.
-4. **Bring the BLS ledgers current, before Monday 7 December 2026 05:05Z.** The committed ledgers for `bls_laus` and `bls_ces` end at state 2026-09 (CES metros at 2026-08), and BLS has published later months. The nearer deadline is the 2026-W51 Turn, which opens on Monday 7 December 2026 at 05:05Z. Its 3 BLS Questions get a Naive from state 2026-09 (metro 2026-08) unless the ledgers are committed before then. The later deadline is March 2027. `fetch` reaches back only 3 archived releases, so state 2026-10 drops out after the state release of 15 March 2027, and metro 2026-09 after the metro release for December 2026 is archived. Do this from a host BLS accepts, such as the runner (`api.bls.gov` answers 200, and with a contact-only User-Agent so do `www.bls.gov` and `download.bls.gov`). The `bls_ces` fetch reads a 326 MB flat file and is slow. Work on the launch PR's branch `p18-launch`, because the unit tests that stop pinning the ledgers' last month are in that PR, and on `main` before it merges a refreshed ledger turns CI red. If the PR is already merged, use `main` in place of `p18-launch`.
+4. **Bring the BLS ledgers current, before Monday 7 December 2026 05:05Z.** The committed ledgers for `bls_laus` and `bls_ces` end at state 2026-09 (CES metros at 2026-08), and BLS has published later months. The nearer deadline is the 2026-W51 Turn, which opens on Monday 7 December 2026 at 05:05Z. Its 3 BLS Questions get a Naive from state 2026-09 (metro 2026-08) unless the ledgers are committed before then. The later deadline is March 2027. `fetch` reaches back only 3 archived releases, so state 2026-10 drops out after the state release of 15 March 2027, and metro 2026-09 after the metro release for December 2026 is archived. Run it on your own machine, in a clone of `main` with `gh` signed in. BLS accepts it: `api.bls.gov` answers 200, and with the contact-only User-Agent the code sends, so do `www.bls.gov` and `download.bls.gov`. The `bls_ces` fetch reads a 326 MB flat file and is slow.
 
 	```sh
-	git switch p18-launch && git pull --rebase
+	git switch main && git pull --rebase
 	python3 -m game fetch bls_laus
 	python3 -m game fetch bls_ces
 	git status --short web/data/game/series | head
