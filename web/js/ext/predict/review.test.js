@@ -229,10 +229,16 @@ test("the sign-up screen prefills the name, escaped, and carries the honour line
   assert.ok(html.includes('maxlength="40"'));
 });
 
-test("a name conflict shows on the form, in words", () => {
-  const html = signupHtml({ name: "ada", error: "name_taken", busy: false });
-  assert.ok(html.includes("That name is taken."));
-  assert.ok(html.includes('aria-invalid="true"'));
+test("a name conflict shows on the form as a message of its own, not the code", () => {
+  const alert = (error) => /<p [^>]*data-pr="signup-error"([^>]*)>([^<]*)<\/p>/.exec(signupHtml({ name: "ada", error, busy: false }));
+  const [, attrs, said] = alert("name_taken");
+  assert.equal(attrs.includes("hidden"), false, "the alert is shown");
+  assert.ok(/[a-z]{3,} [a-z]{2,}/i.test(said), `words a visitor can read: ${said}`);
+  assert.equal(said.includes("name_taken"), false, "the server's code is not what the visitor reads");
+  assert.notEqual(said, alert("name_reserved")[2], "a taken name is told apart from a reserved one");
+  assert.ok(signupHtml({ name: "ada", error: "name_taken", busy: false }).includes('aria-invalid="true"'));
+  const quiet = alert(null);
+  assert.ok(quiet[1].includes("hidden") && quiet[2] === "", "no error, no message");
   assert.equal(signupHtml({ name: "ada", error: null, busy: false }).includes("aria-invalid"), false);
 });
 

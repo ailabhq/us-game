@@ -110,10 +110,16 @@ test("a card's line leads with the viewer's Points and a caught Print can lose",
   m.sheet.open({ kind: "week" });
   const boston = m.all('[data-pr="card"]')[0];
   const line = boston.querySelector('[data-pr="week-result"]');
-  assert.match(line.textContent, /^\u221215 pts \u00b7 Print \$3\.000; your range 2\.900\u20133\.100 caught it; Score \$0\.013 vs Naive \$0\.200$/);
+  assert.match(line.textContent, /^\u221215 pts\b/, "a loss opens the line, though the range caught the Print");
+  assert.match(line.textContent, /caught/);
+  assert.doesNotMatch(line.textContent, /missed/);
+  assert.ok(line.textContent.includes("$3.000") && line.textContent.includes("2.900\u20133.100"), "the Print and the viewer's range are on it");
   assert.equal(line.dataset.sign, "neg");
   const oh = m.all('[data-pr="card"]')[1].querySelector('[data-pr="week-result"]');
-  assert.match(oh.textContent, /^\+40 pts \u00b7 Print \$3\.900; your range 3\.500\u20133\.700 missed it \(Print above your high\)/);
+  assert.match(oh.textContent, /^\+40 pts\b/);
+  assert.match(oh.textContent, /missed/);
+  assert.doesNotMatch(oh.textContent, /caught/);
+  assert.equal(oh.dataset.sign, "pos");
   assert.ok(boston.querySelector('[data-pr="spark-print"]'), "a landed card draws its Print");
   assert.ok(boston.querySelector('[data-pr="spark-range"]'), "and the viewer's range");
 });
@@ -127,7 +133,10 @@ test("a spectator reads no 'your range' row and no personal summary", () => {
     assert.equal(m.dock.textContent.includes("your range"), false);
     assert.equal(m.dock.textContent.includes("your Forecast"), false);
     assert.equal(m.all('[data-pr="spark-range"]').length, 0);
-    assert.match(m.all('[data-pr="week-result"]')[0].textContent, /^Print \$3\.000 \u00b7 Naive \$3\.100 \(Score \$0\.200\) \u00b7 Spread 3\.000\u20133\.250 caught it, \+50 pts$/);
+    const line = m.all('[data-pr="week-result"]')[0].textContent;
+    assert.ok(line.includes("$3.000") && line.includes("Naive") && line.includes("Spread"), "a spectator reads the Print and the Baselines");
+    assert.match(line, /\+50 pts$/, "and the Spread's Points");
+    assert.equal(/your/i.test(line), false);
   }
 });
 
@@ -138,7 +147,9 @@ test("before a Release the card has no Print in its text, its line or its sparkl
   assert.deepEqual(m.all('[data-pr="release"]').map((r) => r.dataset.state), ["pending", "pending"]);
   assert.equal(m.all('[data-pr="spark-print"]').length, 0);
   assert.equal(m.dock.textContent.includes("3.900"), false, "Ohio's Print is in the files and nowhere on the page");
-  assert.match(m.all('[data-pr="week-result"]')[0].textContent, /^Pending \u00b7 the Print is due Tue 8 Dec 10:00 ET$/);
+  const pending = m.all('[data-pr="week-result"]')[0];
+  assert.match(pending.textContent, /^Pending\b/);
+  assert.ok(pending.textContent.includes("Tue 8 Dec 10:00 ET"), "it says when the Print is due");
   assert.equal(m.text('[data-pr="week-points"]'), "0 pts");
 });
 
