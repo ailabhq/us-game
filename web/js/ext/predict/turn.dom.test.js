@@ -331,7 +331,12 @@ const chipTexts = (m) => ({
   name: m.chip.button.getAttribute("aria-label"),
 });
 
-const barText = (m) => m.$('[data-pr="bar"]').querySelector(".pr-bar-msg").textContent;
+const barFacts = (m) => {
+  const el = m.$('[data-pr="bar"]');
+  const said = el.querySelector(".pr-bar-msg").textContent;
+  const count = (re) => Number(re.exec(said)?.[1] ?? 0);
+  return { state: el.dataset.state, drafts: count(/(\d+) drafts?\b/), saved: count(/(\d+) saved\b/) };
+};
 
 test("the Turn chip and the save bar count Drafts and saved Forecasts the same way: a saved Forecast stays saved under a Draft, and Save turns Drafts into saved", async () => {
   const saved = [FORECAST("EIA-CA/2027-01-25", 3.1, 1), FORECAST("EIA-FL/2027-01-25", 3.2, 1)];
@@ -345,20 +350,20 @@ test("the Turn chip and the save bar count Drafts and saved Forecasts the same w
   assert.deepEqual(chipTexts(m), { full: `${turn}2 saved`, short: "2 saved", name: `${turn}2 saved` }, "two saved, no Drafts, and the total is gone");
 
   m.rt.applyHash("1");
-  assert.equal(barText(m), "✓ 2 saved on the site");
+  assert.deepEqual(barFacts(m), { state: "done", drafts: 0, saved: 2 });
   typeIn(m, "3.5");
   assert.equal(chipTexts(m).full, `${turn}1 draft · 2 saved`, "a Draft over a saved Forecast is a Draft, and the Forecast stays saved");
-  assert.equal(barText(m), "2 saved · 1 draft not saved yet", "the bar counts the same two numbers");
+  assert.deepEqual(barFacts(m), { state: "todo", drafts: 1, saved: 2 }, "the bar counts the same two numbers");
   m.rt.applyHash("3");
   typeIn(m, "3.6");
   assert.deepEqual(chipTexts(m), { full: `${turn}2 drafts · 2 saved`, short: "2 drafts · 2 saved", name: `${turn}2 drafts · 2 saved` });
-  assert.equal(barText(m), "2 saved · 2 drafts not saved yet");
+  assert.deepEqual(barFacts(m), { state: "todo", drafts: 2, saved: 2 });
 
   m.rt.applyHash("review");
   m.$('[data-pr="save"]').click();
   await settle();
   assert.equal(chipTexts(m).full, `${turn}3 saved`, "once saved, no Drafts are left and all three are saved");
-  assert.equal(barText(m), "✓ 3 saved on the site");
+  assert.deepEqual(barFacts(m), { state: "done", drafts: 0, saved: 3 });
 });
 
 // --- a link whose files do not load -----------------------------------------------------------------------------
@@ -377,7 +382,7 @@ for (const [what, failure] of [
     const custom = (path) => SIGNED_IN[path] ?? (path.startsWith("data/game/turns/2026-W48/") ? failure : null);
     const m = await boot({ path: "/r/p1/2026-W48", landing: true, custom });
     assert.equal(m.title(), "Turn 2026-W49", "the sheet opened on the open Turn");
-    assert.match(m.$('[data-pr="sheet"]').textContent, /Signed in as Ada/, "and the session was read");
+    assert.match(m.$('[data-pr="sheet"]').textContent, /Ada/, "and the session was read");
     assert.deepEqual(m.replaced.at(-1), [null, "", "/"], "the address went back to the map's own");
   });
 }

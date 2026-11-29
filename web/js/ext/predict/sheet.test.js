@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { accountLine, dotLabel, questionCounts, reviewRowHtml, reviewValue, screenFromHash, screenToHash } from "./sheet.js";
 
 import { accountStage, saveBar, saveBarHtml } from "./sheet.js";
+import { SCENARIO_LABEL } from "./scenarios.js";
 
 const X = "<img src=x onerror=window.__xss=1>";
 const question = { id: "EIA-BOSTON/2026-11-30", label: "Gasoline", placeName: "Boston", period: "2026-11-30" };
@@ -21,8 +22,8 @@ test("the account line reads and offers what a visitor can do about it, and noth
     [nameless, { locked: true }, { text: "Signed in with GitHub", action: null }],
     [ada, {}, { text: "Signed in as Ada", action: null }],
     [ada, { locked: true }, { text: "Signed in as Ada", action: null }],
-    [out, { scenario: true }, { text: "Scenario: practice, not counted", action: null }],
-    [ada, { scenario: true }, { text: "Scenario: practice, not counted", action: null }],
+    [out, { scenario: true }, { text: SCENARIO_LABEL, action: null }],
+    [ada, { scenario: true }, { text: SCENARIO_LABEL, action: null }],
   ];
   for (const [session, view, want] of table) assert.deepEqual(accountLine(session, view), want, JSON.stringify([session, view]));
 });
@@ -63,10 +64,11 @@ test("the save bar has no stage on the name form, after the Lock or in a Scenari
 
 test("a save that was refused says how many Forecasts are not saved, and still offers the retry", () => {
   const bar = saveBar("player", { nDraft: 3, nSaved: 7, failed: 2 });
-  assert.equal(plain(bar), "2 Forecasts not saved · your Drafts are kept, and Review says why");
+  assert.match(plain(bar), /^2 Forecasts not saved/);
+  assert.match(plain(bar), /Drafts are kept/, "the Drafts are said to be safe");
   assert.equal(bar.state, "error");
   assert.equal(bar.action.label, "Save 3 Forecasts");
-  assert.equal(plain(saveBar("player", { nDraft: 1, nSaved: 0, failed: 1 })), "1 Forecast not saved · your Drafts are kept, and Review says why");
+  assert.match(plain(saveBar("player", { nDraft: 1, nSaved: 0, failed: 1 })), /^1 Forecast not saved/);
 });
 
 test("the save bar's markup escapes the sign-in address and carries each stage's hook", () => {
@@ -75,7 +77,7 @@ test("the save bar's markup escapes the sign-in address and carries each stage's
   assert.equal(html.includes("<img"), false);
   assert.ok(html.includes(`href="/auth/github?return=&quot;&gt;&lt;img src=x&gt;"`));
   assert.match(html, /<b>2 drafts<\/b> on this device · not saved yet/);
-  assert.match(html, /<a [^>]*data-pr="signin"[^>]*>Sign in with GitHub to save<\/a>/);
+  assert.match(html, new RegExp(`<a [^>]*data-pr="signin"[^>]*>${saveBar("out", { nDraft: 2, nSaved: 0 }).action.label}</a>`), "the link is the bar's own action");
   assert.match(saveBarHtml(saveBar("nameless", { nDraft: 2, nSaved: 0 }), href), /<button [^>]*data-pr="finish-signup"[^>]*>Choose your name<\/button>/);
   assert.match(saveBarHtml(saveBar("player", { nDraft: 2, nSaved: 0 }), href), /<button [^>]*data-pr="save"[^>]*>Save 2 Forecasts<\/button>/);
   assert.match(saveBarHtml(saveBar("player", { nDraft: 2, nSaved: 0, saving: true }), href), /<button [^>]*data-pr="save" disabled>Saving…<\/button>/);

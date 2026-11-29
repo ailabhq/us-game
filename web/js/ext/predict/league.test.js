@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PAGE, leagueHtml, leagueRows, playerRowHtml } from "./league.js";
+import { FILTER_NOTE, PAGE, leagueHtml, leagueRows, playerRowHtml } from "./league.js";
 
 const X = "<img src=x onerror=window.__xss=1>";
 const player = (id, rank, extra = {}) => ({
@@ -24,7 +24,7 @@ test("the Humans and Agents filters keep each kind and nothing else, in League o
 
 test("the table says what Humans means and the filter that is on is pressed", () => {
   const html = leagueHtml({ league: league([player("a", 1)]), filter: "human" });
-  assert.match(html, /Humans are people \(with any tools\)/);
+  assert.ok(html.includes(FILTER_NOTE), "the note that says what Humans means is on the table");
   assert.match(html, /data-filter="human" aria-pressed="true"/);
   assert.match(html, /data-filter="all" aria-pressed="false"/);
 });
@@ -81,8 +81,13 @@ test("the table shows a page, offers the rest, and keeps the viewer's own row in
 });
 
 test("an empty filter says so", () => {
-  assert.match(leagueHtml({ league: league([player("a", 1)]), filter: "agent" }), /No Agent has a Forecast/);
-  assert.match(leagueHtml({ league: league([]), filter: "all" }), /No Player has a Forecast/);
+  const said = (args) => /data-pr="league-empty">([^<]*)</.exec(leagueHtml(args))?.[1];
+  const agents = said({ league: league([player("a", 1)]), filter: "agent" });
+  const players = said({ league: league([]), filter: "all" });
+  assert.ok(agents && players, "each empty list says so");
+  assert.match(agents, /Agent/);
+  assert.match(players, /Player/);
+  assert.notEqual(agents, players, "and names who is missing");
 });
 
 test("Standing reads with its sign, a real minus and two decimals, so +0.5 is not 0.00 and a loss is not --", () => {

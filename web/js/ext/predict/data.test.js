@@ -27,21 +27,22 @@ const turn = (...questions) => ({ turn: "2026-W49", lock_at: "2026-11-30T05:00:0
 test("a claims Question carries the ETA 539 note, and others do not", () => {
   const claims = normalizeTurn(turn(monthly({ series: { ...monthly().series, source: "dol_claims", unit: "initial claims", decimals: 0, cadence: "weekly", week_ends: "Saturday" } }))).questions[0];
   assert.ok(claims.notes.some((n) => n.kind === "claims" && n.text === CLAIMS_NOTE));
-  assert.match(CLAIMS_NOTE, /ETA 539 figure.*Thursday advance figure doesn't count/);
   assert.equal(normalizeTurn(turn(monthly({ naive: { value: 3.4, period: "2026-09", seasonal_year: 2025, years_back: 1 } }))).questions[0].notes.length, 0);
 });
 
 test("a fallback Naive says which year its seasonal change comes from and what never printed", () => {
   const q = normalizeTurn(turn(monthly())).questions[0];
   const note = q.notes.find((n) => n.kind === "fallback");
-  assert.equal(note.text, "Seasonal change from 2024; Oct 2025 never printed.");
+  assert.match(note.text, /2024/, "the year the change comes from");
+  assert.match(note.text, /Oct 2025/, "the period that never printed");
 });
 
 test("a fallback note still reads when the history does not show the gap", () => {
   const full = monthly();
   full.history = full.history.map((h) => (h.period === "2025-10" ? { period: h.period, value: 3.3 } : h));
   const note = normalizeTurn(turn(full)).questions[0].notes.find((n) => n.kind === "fallback");
-  assert.equal(note.text, "Seasonal change from 2024; last year's stretch never fully printed.");
+  assert.match(note.text, /2024/, "the year the change comes from");
+  assert.doesNotMatch(note.text, /undefined|NaN|Oct/, "no period is named when the history shows none missing");
 });
 
 test("a weekly fallback names the week ending that never printed", () => {
@@ -54,7 +55,8 @@ test("a weekly fallback names the week ending that never printed", () => {
     spread: { low: 3000, median: 4000, high: 5000 },
   };
   const note = normalizeTurn(turn(weekly)).questions[0].notes.find((n) => n.kind === "fallback");
-  assert.equal(note.text, "Seasonal change from 2024; week ending 22 Nov 2025 never printed.");
+  assert.match(note.text, /2024/, "the year the change comes from");
+  assert.match(note.text, /22 Nov 2025/, "the week that never printed");
 });
 
 test("history stops before the asked period, so a Print there cannot reach the chart", () => {

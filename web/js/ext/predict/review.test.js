@@ -251,9 +251,9 @@ test("the refusal says the date the account can join, and offers the Warm-up Sce
   assert.match(undated, /[a-z]{3,} [a-z]{2,}/i, "and it is still said in words");
   const rows = `<li>row</li>`;
   const withScenario = refusalHtml({ reason: "account_too_new", joinsAt: "2026-12-12T09:30:00.000Z", rowsHtml: rows, hasScenarios: true });
-  assert.ok(withScenario.includes("Play the Warm-up 2019 Scenario"));
-  assert.ok(withScenario.indexOf("Play the Warm-up 2019 Scenario") < withScenario.indexOf("<ol"), "the action comes before the Drafts");
-  assert.ok(withScenario.includes("They are not saved."));
+  assert.ok(withScenario.includes('data-pr="warmup-play"'));
+  assert.ok(withScenario.indexOf('data-pr="warmup-play"') < withScenario.indexOf("<ol"), "the action comes before the Drafts");
+  assert.match(withScenario, /not saved/, "the Drafts are said to be unsaved");
   assert.equal(refusalHtml({ reason: "account_too_new", joinsAt: null, rowsHtml: rows, hasScenarios: false }).includes("Warm-up"), false);
   assert.equal(refusalHtml({ reason: "access_denied", joinsAt: null, rowsHtml: rows, hasScenarios: true }).includes("Warm-up"), false);
   assert.ok(refusalText("account_deleted").title.includes("deleted"));
@@ -264,10 +264,12 @@ test("the refusal talks of a Scenario only where the button to play one is on sc
   const withIndex = refusalHtml({ ...base, hasScenarios: true });
   const without = refusalHtml({ ...base, hasScenarios: false });
   assert.ok(withIndex.includes('data-pr="warmup-play"'));
-  assert.match(withIndex, /Until then you can play a Scenario, which needs no account\./);
+  const said = refusalText("account_too_new", base.joinsAt, true).body;
+  assert.match(said, /Scenario/, "the line about a Scenario comes with the button");
+  assert.ok(withIndex.includes(esc(said)));
   assert.equal(without.includes("warmup-play"), false);
   assert.equal(/scenario/i.test(without), false, "no button, no sentence about one");
-  assert.match(without, /one person can&#39;t run many\.<\/p>/);
+  assert.ok(without.includes(esc(refusalText("account_too_new", base.joinsAt, false).body)), "the rest of the reason is still given");
   for (const html of [withIndex, without, refusalHtml({ ...base, reason: "account_deleted", hasScenarios: true })]) {
     assert.equal(/practi[sc]e|replay|training|tutorial/i.test(html), false, "GLOSSARY.md lists these as terms to avoid for a Scenario");
   }
@@ -312,7 +314,9 @@ test("an Agent's Forecasts read as text with nothing to edit, and its model and 
   assert.ok(html.includes("median 2.500 (2.470 to 2.540) · v1 · receipt 3fa9…"));
   assert.equal(html.includes("<img"), false);
   assert.equal(/<(button|input|a|textarea|select)\b/.test(html), false, "no control to edit or save with");
-  assert.ok(agentForecastsHtml([], qs).includes("No Forecasts in this Turn."));
+  const none = agentForecastsHtml([], qs);
+  assert.equal(/<li\b/.test(none), false, "no rows");
+  assert.match(none, /no forecasts/i, "an empty Turn is said so");
 });
 
 test("the token panel shows the token once with a copy button, escaped", () => {
@@ -337,7 +341,7 @@ test("a 404 reads as the call that got it: an Agent, a Forecast save, or a withd
   assert.match(agent, /Agent/);
   assert.notEqual(agent, errorText("not_found", "forecast"));
   assert.notEqual(agent, errorText("not_found", "withdraw"));
-  assert.match(errorText("not_found", "forecast"), /isn't open for saving yet/);
+  assert.match(errorText("not_found", "forecast"), /open for saving/);
   assert.doesNotMatch(errorText("not_found", "forecast"), /Agent/);
   assert.match(errorText("not_found", "withdraw"), /no saved Forecast/);
   assert.match(errorText("not_found"), /not_found/, "with no call named, the code is shown");

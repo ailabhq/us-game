@@ -44,7 +44,7 @@ test("the line in Rules and on the record carries the same three links", () => {
     remindLinks("https://usgame.test").google,
     "https://usgame.test/data/game/feed.xml",
   ]);
-  assert.match(host.textContent, /^Remind me before Lock:/);
+  assert.match(host.textContent, /^Remind me/);
 });
 
 test("nothing is shown until a save earns it, and an earned offer shows once, even across a reload", () => {

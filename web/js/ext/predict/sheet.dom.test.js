@@ -4,6 +4,7 @@ import { createCoach } from "./coach.js";
 import { createSheet } from "./sheet.js";
 import { createResults } from "./scenarios.js";
 import { createDocument, draftBook, LOCK, NOW, recordingApi, recordingStorage, settle, turnOf } from "./testkit.js";
+import { errorText } from "./account.js";
 
 const GLOBALS = ["document", "location", "localStorage", "sessionStorage", "history"];
 const real = new Map(GLOBALS.map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
@@ -129,7 +130,7 @@ test("a save the server answers with no_session sends the visitor to sign in", a
   assert.equal(m.$('[data-pr="save"]'), null, "there is nothing to press that cannot work");
   const link = m.$('[data-pr="signin"]');
   assert.equal(link.getAttribute("href"), "/auth/github?return=%2F%23turn%3Dreview");
-  assert.match(m.text('[data-pr="row"][data-i="0"]'), /Your session ended/);
+  assert.ok(m.text('[data-pr="row"][data-i="0"]').includes(errorText("no_session", "forecast")), "the row says the session ended");
   assert.equal(m.drafts.ids().length, 1, "the Draft is kept");
 });
 
@@ -277,7 +278,7 @@ test("a save the server answers 404 says the Question is not open for saving, no
   m.$('[data-pr="save"]').click();
   await settle();
   const row = m.text('[data-pr="row"][data-i="0"]');
-  assert.match(row, /isn't open for saving yet/);
+  assert.ok(row.includes(errorText("not_found", "forecast")), "the row carries the text for a Forecast save that met a 404");
   assert.doesNotMatch(row, /Agent/);
   assert.equal(m.drafts.ids().length, 1, "the Draft is kept");
 });
@@ -563,7 +564,6 @@ test("a signed-out visitor reads \"Not signed in\" and gets a link that signs in
   assert.match(m.text('[data-pr="account"]'), /^Not signed in/);
   const link = m.$('[data-pr="account-signin"]');
   assert.equal(link.tagName, "A");
-  assert.equal(link.textContent, "Sign in with GitHub to save");
   assert.equal(link.getAttribute("href"), SIGN_IN);
   assert.equal(m.drafts.ids().length, 0);
   assert.deepEqual(m.api.calls, [], "reading the line sends nothing");
@@ -633,7 +633,6 @@ test("a signed-out visitor finds one message and one sign-in button at the foot 
     assert.deepEqual(barFacts(m), { state: "todo", drafts: 3, saved: 0, failed: 0 }, JSON.stringify(screen));
     const links = m.dock.querySelectorAll('[data-pr="signin"]');
     assert.equal(links.length, 1, "the bar holds the only sign-in on the screen body");
-    assert.equal(links[0].textContent, "Sign in with GitHub to save");
     assert.equal(links[0].getAttribute("href"), SIGN_IN);
   }
   const sheet = m.$('[data-pr="sheet"]');
@@ -764,7 +763,7 @@ test("a lost session turns the bar back into the way to sign in, with the Drafts
   m.$('[data-pr="save"]').click();
   await settle();
   assert.equal(m.$('[data-pr="save"]'), null);
-  assert.equal(m.text('[data-pr="signin"]'), "Sign in with GitHub to save");
+  assert.ok(m.$('[data-pr="signin"]'), "the bar offers sign-in again");
   assert.deepEqual(barFacts(m), { state: "todo", drafts: 1, saved: 0, failed: 0 });
   assert.equal(m.drafts.ids().length, 1);
 });

@@ -85,8 +85,9 @@ test("Release week shows the summary, one landed section, one pending section an
   assert.equal(m.text('[data-pr="week-points"]'), "+26 pts", "25.5 rounds away from zero");
   assert.equal(m.$('[data-pr="week-points"]').dataset.sign, "pos");
   assert.match(m.text('[data-pr="week-counts"]'), /2 of 3 settled/);
-  assert.match(m.text('[data-pr="week-counts"]'), /ranges caught 1 of 2 \(aim 80%\)/);
-  assert.match(m.text('[data-pr="golden-line"]'), /Golden age \u00b7 3 Turns in a row/);
+  assert.match(m.text('[data-pr="week-counts"]'), /caught 1 of 2/);
+  assert.match(m.text('[data-pr="week-counts"]'), /80%/, "the aim is stated");
+  assert.match(m.text('[data-pr="golden-line"]'), /^Golden age.*\b3\b/);
   assert.deepEqual(m.all('[data-pr="release"]').map((r) => r.dataset.state), ["landed", "pending"]);
   assert.match(m.text('[data-pr="release-state"]'), /^landed$/);
   assert.deepEqual(m.all('[data-pr="card"]').map((c) => c.dataset.state), ["landed", "landed", "pending"]);
@@ -356,8 +357,7 @@ test("a deep link to Release week says it is loading until the session answers, 
   m.sheet.open({ kind: "week" }, { focus: true });
   assert.equal(m.sheet.screen.kind, "week");
   assert.ok(m.$('[data-pr="week-loading"]'), "the screen is a neutral loading state");
-  assert.match(m.text('[data-pr="week-loading"]'), /Loading your Release week/);
-  assert.equal(m.dock.textContent.includes("You had no Forecast"), false, "no spectator text while the session is unknown");
+  assert.equal(m.$('[data-pr="week-spectator"]'), null, "no spectator text while the session is unknown");
   assert.equal(m.all('[data-pr="card"]').length, 0);
   assert.ok(m.doc.activeElement?.isConnected, "the keyboard keeps a place");
   m.sheet.setWeek(m.build(null));

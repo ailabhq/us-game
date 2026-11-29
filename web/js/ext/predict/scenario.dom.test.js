@@ -3,6 +3,7 @@
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { refusalText } from "./account.js";
 import { createCoach } from "./coach.js";
 import { normalizeScenario } from "./data.js";
 import { createPlay, createResults, createScenarioDrafts, SCENARIO_LABEL } from "./scenarios.js";
@@ -324,7 +325,7 @@ test("the refusal's Play-the-Warm-up button opens the Warm-up once the index is 
   live.sheet.open({ kind: "refusal", reason: "account_too_new", joinsAt: "2026-12-12T00:00:00.000Z" });
   assert.equal(live.$('[data-pr="warmup-play"]'), null, "no button until the index says a Scenario exists");
   await settleAll();
-  assert.match(live.text('[data-pr="refusal"]'), /Until then you can play a Scenario, which needs no account\./);
+  assert.ok(live.text('[data-pr="refusal"]').includes(refusalText("account_too_new", "2026-12-12T00:00:00.000Z", true).body), "the refusal says a Scenario can be played now");
   live.$('[data-pr="warmup-play"]').click();
   assert.deepEqual(picked, ["warmup-2019"]);
   const none = mountLive({ index: null });

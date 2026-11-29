@@ -13,6 +13,8 @@ Four shapes fail review:
 
 An error shown "in words" is behaviour: assert that a readable message appears, is shown, and differs from other errors. Do not assert its sentence.
 
+Exact words are the contract in three places only. The unit test of the one function that writes a line players or subscribers read (results text, change lines, share previews, feed entries). A promise the product makes verbatim, such as what a token can do. A pipeline refusal or CLI line, where the message is all the operator gets: it names the id, the period or the count and the command to run, so the test asserts it. Every other test asserts the fact, not the sentence.
+
 A test whose behaviour another test already covers is deleted, not rewritten. Say which test covers it in the PR.
 
 @review-forge.md
