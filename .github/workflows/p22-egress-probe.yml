@@ -1,0 +1,111 @@
+name: p22-egress-probe
+
+# THROWAWAY. Proves what john-usgame-1 can reach. It only fetches: it writes under RUNNER_TEMP, never to main, never to
+# Cloudflare, and never to the Worker. This PR is closed unmerged and its branch deleted.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, usgame]
+    timeout-minutes: 45
+    env:
+      GAME_CONTACT_EMAIL: ${{ vars.GAME_CONTACT_EMAIL }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Tools on the runner
+        run: |
+          echo "runner: $RUNNER_NAME os=$RUNNER_OS arch=$RUNNER_ARCH temp=$RUNNER_TEMP workspace=$GITHUB_WORKSPACE"
+          for t in git python3 node npm curl gh jq tar gzip sha256sum; do
+            if p=$(command -v $t); then echo "$t: $p: $($t --version 2>&1 | head -1)"; else echo "$t: MISSING"; fi
+          done
+          nproc; df -h "$GITHUB_WORKSPACE" "$RUNNER_TEMP" | cat
+          echo "tmp: $(ls -A /tmp | wc -l) entries; home: $HOME; whoami: $(whoami)"
+          ls -la "$GITHUB_WORKSPACE/.." | head
+          echo "checkout head: $(git rev-parse HEAD) shallow: $(git rev-parse --is-shallow-repository)"
+          echo "ignored raw dir present: $(test -d data/raw && echo yes || echo no)"
+      - name: One request per URL
+        run: |
+          python3 - <<'PY'
+          import json, re, time, urllib.error, urllib.request
+          from game import raw
+          from game.sources import _bls, bls_laus, census_permits, dol_claims, eia
+          ua = raw.user_agent()
+          print("User-Agent:", ua.replace("@", " at "))
+          year = 2026
+          urls = [
+              ("bls", _bls.SCHEDULE_URL.format("laus")),
+              ("bls", _bls.SCHEDULE_URL.format("metro")),
+              ("bls", _bls.INDEX_URL.format("laus")),
+              ("bls", _bls.INDEX_URL.format("metro")),
+              ("bls", _bls.ARCHIVE_URL),
+              ("bls", _bls.FLAT_URL.format("la", bls_laus.STATES_FILE)),
+              ("bls", _bls.FLAT_URL.format("la", bls_laus.unadjusted_file(year))),
+              ("bls", _bls.CES_FLAT),
+              ("bls", _bls.API_URL + "LAUST060000000000003"),
+              ("eia", eia.LATEST_URL),
+              ("eia", eia.SCHEDULE_URL),
+              ("eia", eia.HISTORY_URL.format("SCA")),
+              ("dol", dol_claims.CSV_URL),
+              ("dol", dol_claims.SCHEDULE_URL),
+              ("dol", dol_claims.PAGE8_YEAR_URL.format(year=year)),
+              ("census", census_permits.SCHEDULE_URL),
+              ("census", census_permits.BASE_URL),
+              ("census", "https://www2.census.gov/econ/bps/State/"),
+              ("census", "https://www2.census.gov/econ/bps/Metro/"),
+          ]
+          for follow in ("laus", "metro"):
+              index = urllib.request.urlopen(urllib.request.Request(_bls.INDEX_URL.format(follow), headers={"User-Agent": ua}), timeout=60).read().decode("utf-8", "replace")
+              links = re.findall(r'href="[^"]*/news\.release/archives/(' + follow + r'_\d{8}\.htm)"', index)
+              if links:
+                  urls.append(("bls", _bls.ARCHIVE_URL + links[0]))
+                  urls.append(("bls", _bls.ARCHIVE_URL + links[-1]))
+          print(f"{'host':28} {'status':>6} {'bytes read':>10} {'content-length':>14} {'secs':>5}  note")
+          for group, url in urls:
+              t0 = time.monotonic()
+              req = urllib.request.Request(url, headers={"User-Agent": ua})
+              status, note, size, length = "?", "", 0, ""
+              try:
+                  with urllib.request.urlopen(req, timeout=60) as r:
+                      status, length = r.status, r.headers.get("Content-Length", "")
+                      size = len(r.read(65536))
+                      note = r.headers.get("Content-Type", "")
+              except urllib.error.HTTPError as e:
+                  status = e.code
+                  note = "server: " + str(e.headers.get("Server")) + " | " + e.read(160).decode("utf-8", "replace").replace("\n", " ")
+              except Exception as e:
+                  status, note = "ERR", f"{type(e).__name__}: {e}"
+              print(f"{group:6} {status!s:>6} {size:>10} {length:>14} {time.monotonic()-t0:5.1f}  {url}  [{note}]", flush=True)
+          for cal in ("https://a.pool.opentimestamps.org", "https://ots.btc.catallaxy.com", "https://b.pool.opentimestamps.org", "https://a.pool.eternitywall.com"):
+              t0 = time.monotonic()
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(cal + "/", headers={"User-Agent": ua}), timeout=30) as r:
+                      status = r.status
+              except urllib.error.HTTPError as e:
+                  status = e.code
+              except Exception as e:
+                  status = f"{type(e).__name__}: {e}"
+              print(f"calendar {status!s:>6} {time.monotonic()-t0:5.1f}  {cal}/", flush=True)
+          PY
+      - name: The game's own schedule command, per source
+        run: |
+          for s in eia dol_claims bls_laus bls_ces census_permits; do
+            echo "=== schedule $s"; s0=$(date +%s)
+            python3 -m game schedule "$s" --raw "$RUNNER_TEMP/raw" 2>&1 | head -12 || true
+            echo "exit ${PIPESTATUS[0]} in $(( $(date +%s) - s0 )) s"
+          done
+        shell: bash
+      - name: The game's own fetch command, per source, on a scratch ledger
+        run: |
+          cp -R web/data/game/series "$RUNNER_TEMP/series"
+          for s in eia dol_claims census_permits bls_laus bls_ces; do
+            echo "=== fetch $s"; s0=$(date +%s)
+            timeout 1500 python3 -m game fetch "$s" --ledger "$RUNNER_TEMP/series" --raw "$RUNNER_TEMP/raw" 2>&1 | tail -25
+            echo "exit ${PIPESTATUS[0]} in $(( $(date +%s) - s0 )) s"
+          done
+          du -sh "$RUNNER_TEMP/raw" | cat
+        shell: bash
