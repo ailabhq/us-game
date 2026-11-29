@@ -270,7 +270,7 @@ describe("paths that are not links", () => {
     const { response, html } = await get("/t/2026-W50", { files });
     expect(response.status).toBe(200);
     expect(html).toContain('<base href="/">');
-    expect(og(html, "og:title")).toBe("The United States as a strategy-game map");
+    expect(og(html, "og:title")).toBe("us-game: forecast the next U.S. statistics");
   });
 
   it("leaves the API routes alone", async () => {
