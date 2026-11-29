@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { accountLine, accountStage, answeredIds, dotLabel, reviewRowHtml, reviewValue, saveBar, saveBarHtml, screenFromHash, screenToHash } from "./sheet.js";
+import { accountLine, answeredIds, dotLabel, reviewRowHtml, reviewValue, screenFromHash, screenToHash } from "./sheet.js";
+
+import { accountStage, saveBar, saveBarHtml } from "./sheet.js";
 
 const X = "<img src=x onerror=window.__xss=1>";
 const question = { id: "EIA-BOSTON/2026-11-30", label: "Gasoline", placeName: "Boston", period: "2026-11-30" };
