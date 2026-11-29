@@ -129,7 +129,7 @@ test("a played Scenario writes nothing to the live coach, so the live Turn still
 test("a Scenario carries none of the account: no Withdraw, saved line, sign-in, Save or menu, and keys still work", () => {
   const m = mountScenario();
   m.sheet.open({ kind: "q", i: 0 });
-  for (const hook of ["withdraw", "withdraw-error", "saved", "edit-saved", "account-open", "account-menu", "account-signin", "account-name"]) {
+  for (const hook of ["withdraw", "withdraw-error", "saved", "edit-saved", "account-open", "account-menu", "account-signin", "account-name", "bar"]) {
     assert.equal(m.$(`[data-pr="${hook}"]`), null, hook);
   }
   assert.equal(m.text('[data-pr="account"]'), "Scenario: practice, not counted");
@@ -138,7 +138,7 @@ test("a Scenario carries none of the account: no Withdraw, saved line, sign-in, 
   assert.equal(m.sheet.screen.i, 1, "a key and a click still work with no account menu");
   playAll(m, [null, null, null, null]);
   assert.ok(m.$('[data-pr="reveal"]'), "Review ends in Reveal");
-  for (const hook of ["signin", "save", "finish-signup", "nothing-to-save"]) assert.equal(m.$(`[data-pr="${hook}"]`), null, hook);
+  for (const hook of ["bar", "signin", "save", "finish-signup", "save-error", "save-note"]) assert.equal(m.$(`[data-pr="${hook}"]`), null, hook);
   assert.equal(m.api.calls.length, 0, "nothing went to the Worker");
 });
 

@@ -48,20 +48,33 @@ test("the line in Rules and on the record carries the same three links", () => {
   assert.match(host.textContent, /^Remind me before Lock:/);
 });
 
-test("the offer is made once on a device, and a reload does not make it again", () => {
+test("nothing is shown until a save earns it, and an earned offer shows once, even across a reload", () => {
   const storage = recordingStorage();
-  assert.equal(createRemind({ storage }).offer(), true);
-  assert.equal(createRemind({ storage }).offer(), false, "a new page on the same device");
-  assert.equal(createRemind({ storage }).offer(), false);
-  assert.equal(storage.written.length, 1, "one write");
-  assert.ok(storage.written[0].startsWith("predict:remind="), "under one key");
+  assert.equal(createRemind({ storage }).show(), false, "not earned");
+  createRemind({ storage }).earn();
+  assert.equal(storage.getItem("predict:remind"), '{"v":1,"pending":true}', "earning stores it, and does not mark the device as offered");
+  assert.equal(createRemind({ storage }).show(), true, "a new page on the same device still owes it");
+  assert.equal(storage.getItem("predict:remind"), '{"v":1,"offered":true}');
+  assert.equal(createRemind({ storage }).show(), false, "a reload after it showed");
+  const again = createRemind({ storage });
+  again.earn();
+  assert.equal(again.show(), false, "a device that has shown it earns nothing more");
+  assert.equal(storage.written.length, 2, "pending, then offered");
 });
 
-test("a storage that refuses or holds junk still offers, and never throws", () => {
+test("a storage that refuses or holds junk still shows an earned offer on this page, and never throws", () => {
   const refusing = { getItem: () => { throw new Error("denied"); }, setItem: () => { throw new Error("denied"); } };
-  assert.equal(createRemind({ storage: refusing }).offer(), true);
+  const remind = createRemind({ storage: refusing });
+  remind.earn();
+  assert.equal(remind.show(), true);
+  assert.equal(remind.show(), false);
   const junk = { getItem: () => "{not json", setItem() {} };
-  assert.equal(createRemind({ storage: junk }).offer(), true);
+  const fromJunk = createRemind({ storage: junk });
+  fromJunk.earn();
+  assert.equal(fromJunk.show(), true);
   const wrong = { getItem: () => JSON.stringify({ offered: "yes" }), setItem() {} };
-  assert.equal(createRemind({ storage: wrong }).offer(), true, "only a recorded `true` counts");
+  const fromWrong = createRemind({ storage: wrong });
+  fromWrong.earn();
+  assert.equal(fromWrong.show(), true, "only a recorded `true` counts as shown");
+  assert.equal(createRemind({ storage: junk }).show(), false, "a page that earned nothing shows nothing");
 });

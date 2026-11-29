@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { accountLine, dotLabel, questionCounts, reviewRowHtml, reviewValue, screenFromHash, screenToHash } from "./sheet.js";
 
+import { accountStage, saveBar, saveBarHtml } from "./sheet.js";
+
 const X = "<img src=x onerror=window.__xss=1>";
 const question = { id: "EIA-BOSTON/2026-11-30", label: "Gasoline", placeName: "Boston", period: "2026-11-30" };
 
@@ -23,6 +25,61 @@ test("the account line reads and offers what a visitor can do about it, and noth
     [ada, { scenario: true }, { text: "Scenario: practice, not counted", action: null }],
   ];
   for (const [session, view, want] of table) assert.deepEqual(accountLine(session, view), want, JSON.stringify([session, view]));
+});
+
+const plain = (bar) => bar.message.map((p) => (typeof p === "string" ? p : p.bold)).join("");
+
+test("the save bar reads and offers what the visitor can do next, from the stage and the counts", () => {
+  const none = { nDraft: 0, nSaved: 0 };
+  const table = [
+    ["out", { ...none, nDraft: 3 }, "3 drafts on this device · not saved yet", { kind: "link", hook: "signin", label: "Sign in with GitHub to save" }],
+    ["out", none, "0 drafts on this device · not saved yet", { kind: "link", hook: "signin", label: "Sign in with GitHub to save" }],
+    ["nameless", { ...none, nDraft: 1 }, "1 draft on this device · not saved yet", { kind: "button", hook: "finish-signup", label: "Choose your name" }],
+    ["player", { ...none, nDraft: 3 }, "3 drafts on this device · not saved yet", { kind: "button", hook: "save", label: "Save 3 Forecasts", disabled: false }],
+    ["player", { nDraft: 1, nSaved: 0 }, "1 draft on this device · not saved yet", { kind: "button", hook: "save", label: "Save 1 Forecast", disabled: false }],
+    ["player", { nDraft: 8, nSaved: 2 }, "2 saved · 8 drafts not saved yet", { kind: "button", hook: "save", label: "Save 8 Forecasts", disabled: false }],
+    ["player", { nDraft: 8, nSaved: 2, saving: true }, "2 saved · 8 drafts not saved yet", { kind: "button", hook: "save", label: "Saving…", disabled: true }],
+    ["player", none, "Nothing saved yet · answer a Question, then save", null],
+    ["player", { nDraft: 0, nSaved: 10 }, "✓ 10 saved on the site", null],
+  ];
+  for (const [stage, counts, message, action] of table) {
+    const bar = saveBar(stage, counts);
+    assert.equal(plain(bar), message, JSON.stringify([stage, counts]));
+    assert.deepEqual(bar.action, action, JSON.stringify([stage, counts]));
+  }
+  assert.equal(saveBar("player", { nDraft: 0, nSaved: 10 }).state, "done");
+});
+
+test("the save bar has no stage on the name form, after the Lock or in a Scenario", () => {
+  const session = (player, signedIn) => ({ player, signedIn });
+  const stages = [
+    accountStage(session(null, true), { naming: true }),
+    accountStage(session(null, false), { locked: true }),
+    accountStage(session(null, true), { locked: true }),
+    accountStage(session({ name: "Ada" }, true), { scenario: true }),
+  ];
+  for (const stage of stages) assert.equal(saveBar(stage, { nDraft: 3, nSaved: 0 }), null, stage);
+});
+
+test("a save that was refused says how many Forecasts are not saved, and still offers the retry", () => {
+  const bar = saveBar("player", { nDraft: 3, nSaved: 7, failed: 2 });
+  assert.equal(plain(bar), "2 Forecasts not saved · your Drafts are kept, and Review says why");
+  assert.equal(bar.state, "error");
+  assert.equal(bar.action.label, "Save 3 Forecasts");
+  assert.equal(plain(saveBar("player", { nDraft: 1, nSaved: 0, failed: 1 })), "1 Forecast not saved · your Drafts are kept, and Review says why");
+});
+
+test("the save bar's markup escapes the sign-in address and carries each stage's hook", () => {
+  const href = `/auth/github?return="><img src=x>`;
+  const html = saveBarHtml(saveBar("out", { nDraft: 2, nSaved: 0 }), href);
+  assert.equal(html.includes("<img"), false);
+  assert.ok(html.includes(`href="/auth/github?return=&quot;&gt;&lt;img src=x&gt;"`));
+  assert.match(html, /<b>2 drafts<\/b> on this device · not saved yet/);
+  assert.match(html, /<a [^>]*data-pr="signin"[^>]*>Sign in with GitHub to save<\/a>/);
+  assert.match(saveBarHtml(saveBar("nameless", { nDraft: 2, nSaved: 0 }), href), /<button [^>]*data-pr="finish-signup"[^>]*>Choose your name<\/button>/);
+  assert.match(saveBarHtml(saveBar("player", { nDraft: 2, nSaved: 0 }), href), /<button [^>]*data-pr="save"[^>]*>Save 2 Forecasts<\/button>/);
+  assert.match(saveBarHtml(saveBar("player", { nDraft: 2, nSaved: 0, saving: true }), href), /<button [^>]*data-pr="save" disabled>Saving…<\/button>/);
+  assert.equal(saveBarHtml(saveBar("player", { nDraft: 0, nSaved: 10 }), href).includes("<button"), false, "done offers nothing to press");
 });
 
 test("a progress dot's name carries what the visitor holds on the Question", () => {

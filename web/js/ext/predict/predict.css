@@ -142,6 +142,26 @@ button.pr-row:hover { border-color: var(--gold); }
 .pr-row[data-state="skip"] .v, .pr-row[data-state="none"] .v { color: var(--ink-dim); }
 .pr-signin { display: block; }
 
+/* ---------- the save bar: the foot of a column-flex sheet. The body scrolls above it, so it never covers a button or a field ---------- */
+.pr-sheet.pr-barred { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden; }
+.pr-barred .pr-head { flex: none; }
+.pr-barred .pr-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px 14px 30px; scrollbar-width: thin; scrollbar-color: rgba(201,164,92,.45) transparent; }
+/* The bar takes 55px of the dock, so the first visit's tall Question 1 gives some of it back and keeps Skip and Next in view at 800px high. */
+.pr-barred .pr-strip { padding-block: 6px; }
+.pr-barred .pr-warm { margin-top: 3px; }
+.pr-barred .pr-nav { margin-top: 8px; }
+.pr-bar {
+  flex: none; margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 9px 14px; min-height: 55px; box-sizing: border-box;
+  background: linear-gradient(180deg, #1f2e3f, #16222f); border-top: 1px solid var(--gold); box-shadow: 0 -4px 10px rgba(0,0,0,.4);
+}
+.pr-bar[hidden] { display: none; }
+.pr-bar-msg { flex: 1; min-width: 0; font-size: 12.5px; line-height: 1.3; }
+.pr-bar-msg b { color: var(--gold-bright); font-variant-numeric: tabular-nums; }
+.pr-bar .pr-btn { flex: none; }
+.pr-bar[data-state="done"] { border-top-color: #5fae6a; }
+.pr-bar[data-state="done"] .pr-bar-msg { color: #9fd8a8; font-weight: 600; }
+.pr-bar[data-state="error"] { border-top-color: #d9674c; }
+
 /* ---------- Release week: the switch, the summary, the cards and the League ---------- */
 .pr-views[hidden], .pr-dots[hidden], .pr-ptitle[hidden] { display: none; }
 .pr-views { display: flex; gap: 4px; margin: 6px 0 2px; }
