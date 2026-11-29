@@ -82,6 +82,14 @@ describe("the app's page for a path link", () => {
     expect(og((await get(`/r/${P.ada}/2026-W50`, { files })).html, "og:title")).toBe("An anonymous Player +26 pts on Turn 2026-W50 \u00b7 Warlord");
   });
 
+  it("shows an Agent whose owner deleted their account as the Agent of an anonymous Player, as the cards do", async () => {
+    const files = weekFiles();
+    files.league.players.find((p) => p.id === P.bot).owner = "Deleted player 11111111-aaaa-bbbb-cccc-222222222222";
+    const { html } = await get(`/r/${P.bot}/2026-W50`, { files });
+    expect(og(html, "og:description")).toMatch(/^Agent of anonymous Player\. 2 of 3 settled/);
+    expect(html).not.toMatch(/Deleted player/i);
+  });
+
   it("escapes a Player's name in the attribute it lands in", async () => {
     const hostile = 'Eve <b>"x"</b> & co';
     const files = weekFiles();

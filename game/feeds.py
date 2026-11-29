@@ -253,6 +253,11 @@ class Entry:
     lines: tuple[str, ...]
 
 
+def shown(name: str) -> str:
+    """What a Player is called in a feed: a deleted account is an anonymous Player, as on the cards and the link previews."""
+    return ANONYMOUS if name.lower().startswith(DELETED_PREFIX) else name
+
+
 @dataclass(frozen=True)
 class Names:
     """Who a Player id is, from league.json, then players.json. A deleted account reads as anonymous."""
@@ -276,7 +281,7 @@ class Names:
         row = self.rows.get(pid)
         if row is None:
             return f"Player {pid[:4]}"
-        return ANONYMOUS if row["name"].lower().startswith(DELETED_PREFIX) else row["name"]
+        return shown(row["name"])
 
     def kind(self, pid: str) -> str:
         return self.rows.get(pid, {}).get("kind", "human")
@@ -286,7 +291,7 @@ class Names:
 
     def label(self, pid: str) -> str:
         row = self.rows.get(pid)
-        owner = f" (Agent of {row['owner']})" if row and row["kind"] == "agent" and row["owner"] else " (Agent)" if row and row["kind"] == "agent" else ""
+        owner = f" (Agent of {shown(row['owner'])})" if row and row["kind"] == "agent" and row["owner"] else " (Agent)" if row and row["kind"] == "agent" else ""
         return self.name(pid) + owner
 
 

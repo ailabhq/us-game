@@ -265,6 +265,10 @@ class TestAtom(unittest.TestCase):
         )
         (e,) = [e for e in entries(build(self.site)["feed.xml"]) if e["id"].endswith("#release-eia-2026-12-08")]
         self.assertIn("Best: Bot (Agent of Dee), +60 pts", e["text"])
+        self.site.league(player_row(ADA, "Ada"), player_row(BOT, "Bot", "agent", "Deleted player " + ADA), player_row(OUT, "Cheat", excluded=True))
+        (e,) = [e for e in entries(build(self.site)["feed.xml"]) if e["id"].endswith("#release-eia-2026-12-08")]
+        self.assertIn("Best: Bot (Agent of anonymous Player), +60 pts", e["text"])
+        self.assertNotIn("Deleted player", e["text"])
 
     def test_no_release_entry_before_the_release_or_before_the_snapshot_was_fetched(self):
         self.site.settled_week()

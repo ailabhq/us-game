@@ -8,13 +8,12 @@
 // the Turn and its Lock. `/r/` does not exist before the Lock. A Print counts only once the Release time has passed, as
 // the app shows it, so a preview never reads a Print early.
 import { etLabel, normalizeTurn, periodLabel } from "../../web/js/ext/predict/data.js";
-import { pointsText, valueText } from "../../web/js/ext/predict/results.js";
+import { pointsText, shownName, valueText } from "../../web/js/ext/predict/results.js";
 import { HttpError, now } from "./http.js";
 
 const TURN = /^\d{4}-W\d{2}$/;
 const PLAYER = /^[0-9A-Za-z_-]{1,64}$/;
 const QUESTION = /^[A-Za-z0-9._-]+\/\d{4}-\d{2}(-\d{2})?$/;
-const DELETED = /^deleted player/i;
 const ROOT = "/data/game/";
 const MAX_TEXT = 200;
 
@@ -52,8 +51,8 @@ const clip = (s) => (s.length > MAX_TEXT ? `${s.slice(0, MAX_TEXT - 1)}\u2026` :
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-/** What the Player's name reads as in a preview: a deleted account is an anonymous Player. */
-const nameOf = (row) => (DELETED.test(row.name) ? "An anonymous Player" : row.name);
+/** What the Player's name reads as at the start of a preview: a deleted account is an anonymous Player (results.js `shownName`). */
+const nameOf = (row) => (shownName(row.name) === row.name ? row.name : "An anonymous Player");
 
 /** The Questions of the packet that have landed at `at`, as {q, row}: settled in scores.json and past their Release. */
 function landedOf(model, scores, at) {
@@ -107,7 +106,7 @@ function playerTurn({ model, scores, league, turn, player, at }) {
   const name = row ? nameOf(row) : "A Player";
   const chip = row?.excluded ? "excluded" : row?.title ?? null;
   const voided = (scores.questions ?? []).filter((r) => r.status === "void").length;
-  const who = row?.kind === "agent" && row.owner ? `Agent of ${row.owner}. ` : "";
+  const who = row?.kind === "agent" && row.owner ? `Agent of ${shownName(row.owner)}. ` : "";
   return {
     title: done.length ? `${name} ${pointsText(points)} on Turn ${turn}${chip ? ` \u00b7 ${chip}` : ""}` : `${name} \u00b7 Turn ${turn}`,
     description: `${who}${done.length} of ${model.questions.length} settled${voided ? ` \u00b7 ${voided} void` : ""}${played.length ? ` \u00b7 ranges caught ${caught} of ${played.length}` : ""}. Forecast the next Turn before it locks.`,
