@@ -1165,3 +1165,82 @@ The step that reads `failure` is the one that failed, and the steps after it rea
 - `Deploy` failed on the custom domain. The zone `ailab.to` may already hold a DNS record for `game.ailab.to`, which Cloudflare then refuses to replace. Delete that record and run again.
 - `Deploy` failed on the asset count. The site is over 20,000 files, the Free limit per version.
 - The run never starts, or sits in "Queued". Another deploy holds the concurrency group, or the runner is busy. `gh api repos/ailabhq/us-game/actions/runners --jq '.runners[] | [.name, .status]'` shows the runner.
+
+## Weekly schedule
+
+Three workflows run the weekly cycle on the runner `john-usgame-1`, with `runs-on: [self-hosted, usgame]`. Each step is one `python3 -m game` command run from the checkout root, so a failed step is a failed command and its log is that command's output. A job that wrote nothing commits nothing and deploys nothing. Only a schedule or `workflow_dispatch` starts them, never a pull request, and each runs only on `main` of `ailabhq/us-game` and only while `GAME_LIVE` is `1`.
+
+| Workflow, job | Cron (UTC) | ET in winter (EST, UTC-5) | ET in summer (EDT, UTC-4) | Runs |
+|---|---|---|---|---|
+| `game-turn.yml`, `turn` | `5 4-6 * * 1` | Sun 23:05, Mon 00:05, Mon 01:05 | Mon 00:05, 01:05, 02:05 | `turn open`, `questions sync`, `feeds build --site "$WORKER_ORIGIN"` |
+| `game-lock.yml`, `commit` | `*/20 4-12 * * 1` | Sun 23:00 to Mon 07:40, every 20 minutes | Mon 00:00 to 08:40, every 20 minutes | `lock commit`, `turn baselines` |
+| `game-lock.yml`, `upgrade` | `35 * * * *` | every hour at :35 | every hour at :35 | `lock upgrade` |
+| `game-prints.yml`, `prints` | `7,22,37,52 12-16 * * *` | 07:07 to 11:52, every 15 minutes | 08:07 to 12:52, every 15 minutes | `prints poll`, `players export`, `settle`, `league build`, `feeds build --site "$WORKER_ORIGIN"` |
+| `game-prints.yml`, `prints` | `7 0-11,17-23 * * *` | every hour at :07 outside that window | every hour at :07 outside that window | the same five commands |
+
+The Lock is Monday 00:00 ET, which is 05:00 UTC in winter and 04:00 UTC in summer, and the Worker stamps it from 04:00 to 06:55 UTC. So the first hour after the Lock holds `game-turn` at 05:05 and 06:05 UTC in winter and 04:05 and 05:05 in summer, and `game-lock commit` at 05:00, 05:20, 05:40 and 06:00 UTC in winter and 04:00, 04:20, 04:40 and 05:00 in summer. A `lock commit` that runs before the Worker has stamped reports the Lock as waiting and exits 0, and the next run takes it. A `turn open` before the Lock finds the open Turn already open, and changes nothing. A run can start minutes late, and every command reads the real clock when it runs, so a late run does the same work.
+
+### The `GAME_LIVE` switch
+
+Every job starts with `if: github.repository == 'ailabhq/us-game' && github.ref == 'refs/heads/main' && vars.GAME_LIVE == '1'`, so with `GAME_LIVE` unset or any other value every job reads skipped and nothing touches the Worker, an agency or `main`.
+
+```sh
+gh variable set GAME_LIVE -R ailabhq/us-game --body 1       # on
+gh variable delete GAME_LIVE -R ailabhq/us-game             # off; a job already running finishes
+```
+
+### Run a job by hand
+
+A dispatch reads the real clock and needs `GAME_LIVE=1` too, and any ref but `main` skips.
+
+```sh
+gh workflow run game-turn.yml   -R ailabhq/us-game --ref main
+gh workflow run game-lock.yml   -R ailabhq/us-game --ref main -f job=commit    # or -f job=upgrade
+gh workflow run game-prints.yml -R ailabhq/us-game --ref main
+```
+
+Start a new run to repeat a job. `gh run rerun` checks out the commit of the old run, which is no longer the head of `main`.
+
+### How data reaches production
+
+A job that changed something under `web/data/game` runs the `commit-data` action (`.github/actions/commit-data`), which does these in order:
+
+1. It fails when a command changed a file outside `web/data/game`.
+2. It stages `web/data/game` without any path matching `turns/*/dump-*`, with two exceptions. `game-lock commit` also stages a new `dump-<lock>.json` and `.json.ots`, which `lock commit` writes once and never replaces. `game-lock upgrade` also stages a modified `dump-<lock>.json.ots`, which `lock upgrade` rewrites with its Bitcoin proof. Any other change to a dump path, a modified dump included, fails the job and stages nothing.
+3. With nothing staged it stops: no commit, no deploy.
+4. It commits as `github-actions[bot]`, with the run's URL in the message body, and pushes to `main`. If the push is refused, because `main` moved, it runs `git pull --rebase origin main` and pushes once more. A failed rebase or a second refusal fails the job. It never forces a push.
+5. It starts `deploy.yml` on `main` with the REST call `POST /repos/ailabhq/us-game/actions/workflows/deploy.yml/dispatches`.
+
+Step 5 is there because [GitHub does not start a workflow for an event that `GITHUB_TOKEN` causes](https://docs.github.com/en/actions/concepts/security/github_token), with the exception of `workflow_dispatch` and `repository_dispatch`. A push made with the job's token never reaches `deploy.yml`'s push trigger, and a dispatch does. The job holds `contents: write` and `actions: write`, which the dispatch call needs. `deploy.yml` keeps its own triggers, its guard and its `deploy` concurrency group. A dispatched deploy checks out the head of `main`, which holds the data commit, and a deploy waiting behind another carries every commit before it. Data commits made with `GITHUB_TOKEN` start no `ci` run either.
+
+The three workflows share the concurrency group `game-writer` with `cancel-in-progress: false`, so one of them writes to `main` at a time and a running job is never cancelled. GitHub keeps [one pending run per group](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency) and cancels an older pending run when a newer one queues, so a run that waits behind a running job while another run is already waiting is dropped, and the next cron run does its work. Every command is safe to run again.
+
+### Secrets and variables
+
+Secrets: `WORKER_ORIGIN`, `OPS_TOKEN`, `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. The game workflows read the first two, and `deploy.yml` the last two. `OPS_TOKEN` holds the same value as the Worker's secret of that name, and only `questions sync` and `players export` get it.
+
+Variables: `GAME_LIVE` and `GAME_CONTACT_EMAIL`. The second becomes the contact in the User-Agent of every request to an agency, so it must be an address someone reads.
+
+`GITHUB_TOKEN` is the job's own token. No step prints a secret, and GitHub masks one that appears in a log.
+
+### Read a failed run
+
+```sh
+gh run list -R ailabhq/us-game --workflow game-prints.yml --limit 10
+gh run view <run-id> -R ailabhq/us-game --log-failed
+gh run view <run-id> -R ailabhq/us-game --json jobs --jq '.jobs[] | .name, (.steps[] | [.name, .conclusion] | @tsv)'
+```
+
+The step that reads `failure` failed, and the steps after it read `skipped`, so nothing was committed. Its log is the command's own output, ending in the line that names the cause.
+
+| Step that failed | What it means |
+|---|---|
+| `Open the next Turn`, `Write the Turn's Baselines` | A source's page did not answer or parse, `postponements.json` names a Release no schedule lists, or the Turn has no packet and the line says to run `turn open` first. |
+| `Send its Questions to the Worker`, `Export the Players` | The Worker refused or could not be reached. `401 bad_token` means the repo secret `OPS_TOKEN` differs from the Worker's, and `409` means a Question changed after its Lock. |
+| `Copy each passed Lock's dump and .ots` | A line reading `refused` means a dump and its `.ots` do not match. Nothing is written or replaced, and it needs a person. |
+| `Record the Prints that are due` | A line `prints poll <source>: …` names the source that failed. Its Questions stay pending, and the next run tries again. |
+| `Settle the Turns` | `settle` refused a Turn, as the settle rules above say: a dump that does not match its `.ots`, a missing `players.json`, or a Print that does not check out. |
+| `Upgrade the pending .ots files` | A calendar failed. What the command wrote was committed first, and the job fails after. |
+| `Commit and deploy` | The log says which rule held. `outside web/data/game` or `may not stage these dump paths` means a command wrote where none should. `the rebase onto main failed` or `the second push was refused too` means the data is not on `main`, so start a new run. `the deploy was not started` means the data is on `main` and the log prints the `gh workflow run deploy.yml` command to run. |
+
+A run that never starts, or sits queued, waits for the runner or for another game job. `gh api repos/ailabhq/us-game/actions/runners --jq '.runners[] | [.name, .status, .busy]'` shows the runner.
