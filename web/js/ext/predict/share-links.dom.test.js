@@ -338,6 +338,31 @@ test("a Player's first saved Turn offers the reminders once, under the rows, and
   assert.equal(storage.written.length, 1, "and the device remembers that it asked");
 });
 
+test("a Player's first save from a Question in the bar offers the reminders once, on Review, and a later save does not", async () => {
+  const storage = recordingStorage();
+  const m = mount({ remind: createRemind({ storage }) });
+  m.sheet.setSession(NEW_PLAYER, []);
+  draftOne(m, 0);
+  draftOne(m, 1);
+  m.sheet.open({ kind: "q", i: 1 });
+  m.$('[data-pr="save"]').click();
+  await settle();
+  assert.equal(m.api.named("saveForecast").length, 2);
+  absent(m.$('[data-pr="remind"]'), "a Question has nowhere to show it");
+  m.sheet.go({ kind: "review" });
+  assert.equal(m.$('[data-pr="remind"]').querySelector("h3").textContent, "Remind me before Lock?");
+  m.sheet.go({ kind: "q", i: 0 });
+  m.sheet.go({ kind: "review" });
+  absent(m.$('[data-pr="remind"]'), "it was shown once");
+  draftOne(m, 2);
+  m.sheet.go({ kind: "q", i: 2 });
+  m.$('[data-pr="save"]').click();
+  await settle();
+  m.sheet.go({ kind: "review" });
+  absent(m.$('[data-pr="remind"]'), "a later save does not bring it back");
+  assert.equal(storage.written.length, 1);
+});
+
 test("a device that was offered the reminders is not offered them again by another Player's first save", async () => {
   const storage = recordingStorage();
   createRemind({ storage }).offer();
