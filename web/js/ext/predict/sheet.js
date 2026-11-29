@@ -468,6 +468,7 @@ export function createSheet({
   }
 
   function renderReview() {
+    if (!scenario && remind?.show()) st.remindOffer = true;
     const rows = model.questions.map((x, i) => {
       const draft = drafts.get(x.id);
       const error = draft && st.saveErrors.has(x.id) ? errorText(st.saveErrors.get(x.id), "forecast") : undefined;
@@ -726,8 +727,8 @@ export function createSheet({
     st.saveErrors = failed;
     if (failed.size < attempted) {
       st.session = { ...st.session, hasSavedForecast: true };
-      // The first saved Turn of a Player offers the reminders, once on this device. Review shows the offer under the rows, now or the next time it renders, when the Player saved from a Question.
-      if (!hadSaved && st.open && remind?.offer()) st.remindOffer = true;
+      // A Player's first save earns the reminder offer, whatever screen it was pressed on. Review shows it, once, the next time it renders.
+      if (!hadSaved) remind?.earn();
     }
     if ([...failed.values()].includes("no_session")) st.session = NO_SESSION;
     onSession?.();

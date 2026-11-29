@@ -1,6 +1,7 @@
 // Reminders before the Lock (#21 point 6). The pipeline writes two static files, an iCalendar `locks.ics` with a "Last
 // call" event every Sunday 18:00 ET and an Atom feed `feed.xml`, and nothing is sent to anyone. This module builds the
-// three ways to subscribe, from the page's own origin, and remembers that the first-save offer was made once.
+// three ways to subscribe, from the page's own origin, and remembers, per device, that the first-save offer was earned
+// and that it was shown.
 import { esc } from "../../format.js";
 
 const KEY = "predict:remind";
@@ -38,25 +39,40 @@ export function remindLineHtml(origin) {
   return `<p class="pr-sub pr-remind-line" data-pr="remind-line">Remind me before Lock: ${remindLinksHtml(origin)}</p>`;
 }
 
-/** Whether this device has been offered the reminders. The offer is made once, the first time a Player's first Turn is saved. */
+/**
+ * The first-save offer on this device is earned by a save and shown on Review, two states stored under one key:
+ * `{"v":1,"pending":true}` once earned, `{"v":1,"offered":true}` once shown.
+ */
 export function createRemind({ storage }) {
-  const offered = () => {
+  let earned = false;
+  const read = () => {
     try {
-      return JSON.parse(storage.getItem(KEY) ?? "null")?.offered === true;
+      return JSON.parse(storage.getItem(KEY) ?? "null");
     } catch {
-      return false;
+      return null;
+    }
+  };
+  const write = (state) => {
+    try {
+      storage.setItem(KEY, JSON.stringify({ v: 1, ...state }));
+    } catch {
+      /* private mode: the offer holds for this page and is gone after a reload */
     }
   };
   return {
-    /** True the first time, and records that it was made: a later call, or a reload, answers false. */
-    offer() {
-      if (offered()) return false;
-      try {
-        storage.setItem(KEY, JSON.stringify({ v: 1, offered: true }));
-      } catch {
-        /* private mode: the offer shows again next visit */
-      }
-      return true;
+    /** A Player's first save landed. Does nothing on a device that has already shown the offer. */
+    earn() {
+      if (read()?.offered === true) return;
+      earned = true;
+      write({ pending: true });
+    },
+    /** True once, when an earned offer is first drawn, and records that it was shown: a later call, or a reload, answers false. */
+    show() {
+      const stored = read();
+      const due = stored?.offered !== true && (earned || stored?.pending === true);
+      earned = false;
+      if (due) write({ offered: true });
+      return due;
     },
   };
 }
