@@ -95,7 +95,7 @@ export function createTurnRuntime(app, pending) {
     pills.suppress(!!play?.sheet.isOpen);
   }
 
-  /** The visitor's Drafts, and the Questions saved with no Draft over them. */
+  /** The visitor's Drafts and saved Forecasts, counted by the same function the save bar uses. */
   const counts = () => (turn ? questionCounts(turn.model, turn.drafts, turn.sheet.saved) : { drafts: 0, saved: 0 });
 
   /** The chip goes in once the Turn has loaded, so the bar never shows a button that has nothing to open. */

@@ -217,11 +217,13 @@ test("creating an Agent sends the attestation as given, and the token comes back
 
 // --- account.js ---------------------------------------------------------------------------------------------------
 
-test("the sign-up screen prefills the name, escaped, and links its one honour line to the Rules", () => {
+test("the sign-up screen prefills the name, escaped, and carries the honour line as plain text beside a link to the Rules, never a tick box", () => {
   const html = signupHtml({ name: `Ada "${X}"`, error: null, busy: false });
+  const links = [...html.matchAll(/<a [^>]*href="#turn=rules"[^>]*>([^<]*)<\/a>/g)];
+  assert.equal(links.length, 1, "one link to the Rules");
+  assert.equal(links[0][1].includes(HONOUR_LINE), false, "the honour line is not the link's text");
   assert.ok(html.includes(HONOUR_LINE));
-  assert.equal(HONOUR_LINE, "One person, one human Player. Any tools allowed; you decide.");
-  assert.match(html, /<a href="#turn=rules" data-pr="signup-rules">One person, one human Player\. Any tools allowed; you decide\.<\/a>/);
+  assert.equal(html.includes('type="checkbox"'), false);
   assert.equal(html.includes("<img"), false);
   assert.ok(html.includes("&lt;img src=x onerror=window.__xss=1&gt;"));
   assert.ok(html.includes('maxlength="40"'));

@@ -38,13 +38,17 @@ const NO_SESSION = { player: null, signedIn: false, hasSavedForecast: false };
 const SURVIVES_LOCK = new Set(["signup", "refusal", "agents", "delete", "week"]);
 const ACCOUNT_SCREENS = new Set(["agents", "delete"]);
 
-/** The Turn's Questions that hold a Draft, and those that hold only a saved Forecast. A Draft over a saved Forecast is not saved as shown, so it counts once, as a Draft. */
+/**
+ * The one place that counts the Turn's Drafts and saved Forecasts, for the chip and the save bar alike. The two are
+ * counted apart and a Question can be in both: a saved Forecast stays on the site, and is what scores at the Lock, until a
+ * save replaces it, so a Draft over it adds a Draft and leaves the saved count alone.
+ */
 export function questionCounts(model, drafts, saved) {
   const drafted = new Set(drafts.ids());
   const counts = { drafts: 0, saved: 0 };
   for (const q of model.questions) {
     if (drafted.has(q.id)) counts.drafts++;
-    else if (saved.has(q.id)) counts.saved++;
+    if (saved.has(q.id)) counts.saved++;
   }
   return counts;
 }
@@ -234,8 +238,7 @@ export function createSheet({
     onUnpin?.();
   }
   const draftState = (id) => (drafts.get(id) ? "draft" : st.saved.has(id) ? "saved" : drafts.isSkipped(id) ? "skip" : "none");
-  const nDrafts = () => model.questions.filter((x) => drafts.get(x.id)).length;
-  const nSaveds = () => model.questions.filter((x) => st.saved.has(x.id)).length;
+  const counts = () => questionCounts(model, drafts, st.saved);
   const stripOn = () => coach.stripVisible(st.session.hasSavedForecast);
 
   function buildRoot() {
@@ -285,9 +288,8 @@ export function createSheet({
     if (!bar) return;
     const onScreen = st.screen.kind === "q" || st.screen.kind === "review";
     const stage = accountStage(st.session, { locked: locked(), scenario: !!scenario });
-    const spec = onScreen
-      ? saveBar(stage, { nDraft: nDrafts(), nSaved: nSaveds(), saving: st.saving, failed: st.saveErrors.size })
-      : null;
+    const { drafts: nDraft, saved: nSaved } = counts();
+    const spec = onScreen ? saveBar(stage, { nDraft, nSaved, saving: st.saving, failed: st.saveErrors.size }) : null;
     const html = spec ? saveBarHtml(spec, signInHref(api)) : "";
     root.classList.toggle("pr-barred", !!spec);
     bar.hidden = !spec;
@@ -480,9 +482,8 @@ export function createSheet({
       const value = reviewValue({ draft, skipped: drafts.isSkipped(x.id), saved: st.saved.get(x.id), decimals: x.series.decimals, error });
       return reviewRowHtml(x, i, error ? "error" : draftState(x.id), value);
     });
-    const nDraft = nDrafts();
+    const { drafts: nDraft, saved: nSaved } = counts();
     const nSkip = model.questions.filter((x) => drafts.isSkipped(x.id) && !st.saved.has(x.id)).length;
-    const nSaved = nSaveds();
     body.innerHTML = `<section class="pr-review" data-pr="review">
         <h2 class="pr-q" tabindex="-1">Review</h2>
         <p class="pr-sub">${nDraft} Draft${nDraft === 1 ? "" : "s"}${nSaved ? ` · ${nSaved} saved` : ""} · ${nSkip} skipped. Anything not answered counts as Naive.</p>

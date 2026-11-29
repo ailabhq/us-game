@@ -49,7 +49,7 @@ const MAX_NAME = 40;
 
 // --- sign-up -----------------------------------------------------------------------------------------------------
 
-/** The one line #20 point 3 asks for. It links to the Rules. */
+/** The one line #20 point 3 asks for. Plain text: the link to the Rules follows it, so the line is not mistaken for a tick box. */
 export const HONOUR_LINE = "One person, one human Player. Any tools allowed; you decide.";
 
 export function signupHtml({ name, error, busy, href }) {
@@ -60,7 +60,7 @@ export function signupHtml({ name, error, busy, href }) {
         <label class="pr-field">Display name
           <input type="text" data-pr="signup-name" value="${esc(name)}" maxlength="${MAX_NAME}" autocomplete="nickname" spellcheck="false"${error ? ' aria-invalid="true"' : ""}></label>
         <p class="pr-err" role="alert" data-pr="signup-error"${error ? "" : " hidden"}>${error ? errorHtml(error, "signup", href) : ""}</p>
-        <p class="pr-sub"><a href="#turn=rules" data-pr="signup-rules">${esc(HONOUR_LINE)}</a></p>
+        <p class="pr-sub">${esc(HONOUR_LINE)} <a href="#turn=rules" data-pr="signup-rules">Read the Rules</a></p>
         <button type="submit" class="pr-btn pr-primary" data-pr="signup-submit"${busy ? " disabled" : ""}>${busy ? "Registering…" : "Register and continue"}</button>
       </form>
     </section>`;

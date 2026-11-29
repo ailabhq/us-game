@@ -28,7 +28,7 @@ function countsText({ drafts, saved }) {
 }
 
 /**
- * `drafts` and `saved` count Questions that hold a Draft, and Questions that hold only a saved Forecast. `week` is {points}
+ * `drafts` and `saved` count Questions that hold a Draft, and Questions that hold a saved Forecast (`questionCounts`). `week` is {points}
  * for a Player with a Forecast in the locked Turn, and then the chip reads "Release week · +312 pts" in place of the Turn.
  */
 export function chipText({ turn, lockAt, now, drafts, saved, week }) {
