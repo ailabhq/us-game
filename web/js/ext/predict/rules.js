@@ -3,6 +3,7 @@
 // the scoring rule is written in the browser.
 import { AGENT_LINK } from "./coach.js";
 import { remindLineHtml } from "./remind.js";
+import { pointsNumber } from "./results.js";
 import { pointForecast, forecast, settle } from "./scoring.js";
 
 /** Columbus, unemployment rate: Naive and the Print are both 3.5, and the range 3.2 to 3.8 is wide for Naive's 0.167 miss. */
@@ -62,7 +63,7 @@ export function renderRules(host, { onBack }) {
   example.className = "pr-example";
   example.dataset.pr = "columbus";
   const { naive, mine, print } = ex;
-  const pts = String(ex.points).replace("-", "−");
+  const pts = pointsNumber(ex.points);
   example.innerHTML = `<h3>Caught it, still ${pts}</h3>
     <p>Columbus, unemployment rate. Naive says ${naive.median.toFixed(1)}% and the Print is ${print.toFixed(1)}%.
     You forecast ${mine.low.toFixed(1)} / ${mine.median.toFixed(1)} / ${mine.high.toFixed(1)}: the median is exact and the range caught the Print.</p>

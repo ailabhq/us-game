@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { HONOUR_LINE } from "./account.js";
 import { columbusExample, renderRules } from "./rules.js";
 import { points, wis } from "./scoring.js";
-import { createDocument } from "./testkit.js";
+import { createDocument, swapGlobals } from "./testkit.js";
+
+const set = swapGlobals(["document"]);
 
 test("the Columbus example caught the Print and still lost 24 points", () => {
   const ex = columbusExample();
@@ -22,13 +24,17 @@ test("the worked example's Scores and Points are the ones scoring.js gives for i
 });
 
 test("the Rules carry the same honour line the sign-up screen shows", () => {
-  const real = globalThis.document;
-  globalThis.document = createDocument();
-  try {
-    const host = globalThis.document.createElement("div");
-    renderRules(host, { onBack() {} });
-    assert.ok(host.textContent.includes(HONOUR_LINE));
-  } finally {
-    globalThis.document = real;
-  }
+  set("document", createDocument());
+  const host = globalThis.document.createElement("div");
+  renderRules(host, { onBack() {} });
+  assert.ok(host.textContent.includes(HONOUR_LINE));
+});
+
+test("the Columbus example shows its loss as 24 under a real minus, in the heading and in the sum", () => {
+  set("document", createDocument());
+  const host = globalThis.document.createElement("div");
+  renderRules(host, { onBack() {} });
+  const shown = host.textContent.split("\u221224").length - 1;
+  assert.ok(shown >= 2, `the loss reads \u221224 in both places, found ${shown}`);
+  assert.ok(!host.textContent.includes("-24"), "no hyphen stands in for the minus");
 });
