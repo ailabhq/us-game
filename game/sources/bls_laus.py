@@ -186,7 +186,8 @@ def fetch_latest(now: datetime, get: Get) -> list[Print]:
     revisions, so a county month that no run caught stays unrecorded. A Print is first seen at its
     release, dated by the archive index or else the schedule page, or at the fetch time if that came
     first. A row footnoted C is an agency correction: it goes to the run log as an errata candidate
-    and never into the ledger, because errata are recorded by hand (#9)."""
+    and never into the ledger, because errata are recorded by hand (#9). A flat file the run's gate reports as not
+    republished (`_bls.FlatGate`) leaves its program's Prints for a later run and does not stop the other program."""
     get = functools.cache(get)
     prints = []
     for program, kind, declared in RELEASES:
@@ -196,7 +197,10 @@ def fetch_latest(now: datetime, get: Get) -> list[Print]:
         released |= {a.month: _bls.release_at(a.day) for a in archived[:-FETCH_RELEASES]}
         released |= {a.month: _bls.release_at(a.day, _bls.fetch(get, a.url).body) for a in newest}
         flat = STATES_FILE if kind == "state" else unadjusted_file(max(released).year)
-        page = _bls.fetch(get, _bls.FLAT_URL.format("la", flat))
+        try:
+            page = _bls.fetch(get, _bls.FLAT_URL.format("la", flat))
+        except _bls.NotRepublished:
+            continue  # this program's file has nothing new, and its Questions wait; the other program still runs
         rows = _bls.read_flat(page, set(declared))
         if not rows:
             raise ValueError(f"{page.url}: no rows for any declared Series")

@@ -238,7 +238,8 @@ def read_snapshot(data: Path, turn: str, question: str) -> dict | None:
 
 
 def pending_prints(data: Path, now: datetime) -> list[dict]:
-    """The Questions of Locks that passed, whose Release is due, with no snapshot yet and no Void."""
+    """The Questions of Locks that passed, whose Release is due, with no snapshot yet and no Void, each with its
+    Release's time as `release_at`."""
     held = packets(data)
     owner, voids = owners(held), read_voids(data)
     out = []
@@ -248,9 +249,10 @@ def pending_prints(data: Path, now: datetime) -> list[dict]:
         for q in packet["questions"]:
             if owner.get(q["id"]) != turn or q["id"] in voids or print_path(data, turn, q["id"]).exists():
                 continue
-            if instant_of(q["release"]["at"], q["id"]) <= now:
+            release_at = instant_of(q["release"]["at"], q["id"])
+            if release_at <= now:
                 out.append({"turn": turn, "question": q["id"], "series": q["series"]["id"], "period": q["period"],
-                            "source": q["series"]["source"]})
+                            "source": q["series"]["source"], "release_at": release_at})
     return out
 
 
