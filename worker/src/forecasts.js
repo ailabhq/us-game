@@ -1,10 +1,10 @@
 import { publishedForecast, receiptOf } from "./canonical.js";
 import { HttpError, iso, now, readJson } from "./http.js";
 import { requirePlayer } from "./session.js";
+import { turnPattern } from "./util.js";
 
 const maxRationaleLength = 1000;
 const maxModelLength = 200;
-const turnPattern = /^\d{4}-W\d{2}$/;
 
 const forecastColumns =
   "player_id, question_id, version, low, median, high, model, rationale, server_time, receipt, tombstone";

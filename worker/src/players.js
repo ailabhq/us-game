@@ -1,6 +1,7 @@
 import { githubIdHash } from "./auth.js";
 import { HttpError, iso, now, readJson } from "./http.js";
 import { bearerToken, readAgent, readSession, requireSession } from "./session.js";
+import { uniqueViolation } from "./util.js";
 
 const maxNameLength = 40;
 const baselineKeys = new Set(["naive", "spread"]);
@@ -63,8 +64,8 @@ async function register(request, env) {
       .bind(player.id, player.kind, name, key, session.githubId, iso(nowMs), await githubIdHash(env, session.githubId))
       .run();
   } catch (error) {
-    if (String(error.message).includes("players.display_key")) throw new HttpError(409, "name_taken");
-    if (String(error.message).includes("players.github_id")) throw new HttpError(409, "already_registered");
+    if (uniqueViolation(error, "players.display_key")) throw new HttpError(409, "name_taken");
+    if (uniqueViolation(error, "players.github_id")) throw new HttpError(409, "already_registered");
     throw error;
   }
   if (inserted.meta.changes === 0) throw new HttpError(403, "account_deleted");

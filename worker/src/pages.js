@@ -10,8 +10,8 @@
 import { etLabel, normalizeTurn, periodLabel } from "../../web/js/ext/predict/data.js";
 import { pointsText, resultLine, shownName, valueText } from "../../web/js/ext/predict/results.js";
 import { HttpError, now } from "./http.js";
+import { turnPattern } from "./util.js";
 
-const TURN = /^\d{4}-W\d{2}$/;
 const PLAYER = /^[0-9A-Za-z_-]{1,64}$/;
 const QUESTION = /^[A-Za-z0-9._-]+\/\d{4}-\d{2}(-\d{2})?$/;
 const ROOT = "/data/game/";
@@ -28,7 +28,7 @@ export function parseLink(pathname) {
   if (parts.at(-1) === "") parts.pop();
   const [kind, ...rest] = parts;
   const link = kind === "t" ? { kind, turn: rest[0], rest: rest.slice(1) } : kind === "r" ? { kind, player: rest[0], turn: rest[1], rest: rest.slice(2) } : null;
-  if (!link || !TURN.test(link.turn ?? "") || (link.kind === "r" && !PLAYER.test(link.player ?? ""))) return null;
+  if (!link || !turnPattern.test(link.turn ?? "") || (link.kind === "r" && !PLAYER.test(link.player ?? ""))) return null;
   const question = link.rest.join("/");
   if (link.rest.length && !QUESTION.test(question)) return null;
   return { kind: link.kind, turn: link.turn, player: link.player ?? null, question: link.rest.length ? question : null };

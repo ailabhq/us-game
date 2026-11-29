@@ -1,28 +1,11 @@
 import { githubIdHash } from "./auth.js";
 import { HttpError, cookies, iso, sessionCookieName, setCookie } from "./http.js";
+import { hex, randomToken, sha256 } from "./util.js";
+
+// auth.js is a one-way path (DOORS.md) and still imports these four from here. Point its import at util.js, then delete this line.
+export { base64url, hex, randomToken, sha256 } from "./util.js";
 
 const sessionMaxAge = 30 * 86400;
-
-const encoder = new TextEncoder();
-
-export function base64url(bytes) {
-  return btoa(String.fromCharCode(...new Uint8Array(bytes)))
-    .replaceAll("+", "-")
-    .replaceAll("/", "_")
-    .replace(/=+$/, "");
-}
-
-export function randomToken(byteLength) {
-  return base64url(crypto.getRandomValues(new Uint8Array(byteLength)));
-}
-
-export function hex(bytes) {
-  return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-
-export async function sha256(text) {
-  return crypto.subtle.digest("SHA-256", encoder.encode(text));
-}
 
 export async function startSession(env, githubId, nowMs) {
   const token = randomToken(32);
@@ -99,10 +82,13 @@ export async function readAgent(env, token) {
   };
 }
 
-export async function requirePlayer(request, env, nowMs) {
-  const token = bearerToken(request);
-  if (token) return (await readAgent(env, token)).player;
+export async function requireSessionPlayer(request, env, nowMs) {
   const session = await requireSession(request, env, nowMs);
   if (!session.player) throw new HttpError(404, "no_player");
   return session.player;
+}
+
+export async function requirePlayer(request, env, nowMs) {
+  const token = bearerToken(request);
+  return token ? (await readAgent(env, token)).player : requireSessionPlayer(request, env, nowMs);
 }

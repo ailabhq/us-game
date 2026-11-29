@@ -1,20 +1,15 @@
 import { turnForecasts, turnOf } from "./forecasts.js";
 import { HttpError, iso, now, readJson } from "./http.js";
 import { parseName } from "./players.js";
-import { hex, randomToken, requireSession, sha256 } from "./session.js";
+import { requireSessionPlayer } from "./session.js";
+import { hex, randomToken, sha256, uniqueViolation } from "./util.js";
 
 const maxActiveAgents = 3;
 const agentColumns = "id, kind, display_name, created_at, retired_at";
 
-async function requireOwner(request, env, nowMs) {
-  const session = await requireSession(request, env, nowMs);
-  if (!session.player) throw new HttpError(404, "no_player");
-  return session.player;
-}
-
 async function ownedAgent(request, env, id) {
   const nowMs = now(request, env);
-  const owner = await requireOwner(request, env, nowMs);
+  const owner = await requireSessionPlayer(request, env, nowMs);
   const row = await env.DB.prepare(`SELECT ${agentColumns}, owner_id FROM players WHERE id = ? AND kind = 'agent'`)
     .bind(id)
     .first();
@@ -44,7 +39,7 @@ async function issueToken(env, agentId, at) {
 }
 
 async function listAgents(request, env) {
-  const owner = await requireOwner(request, env, now(request, env));
+  const owner = await requireSessionPlayer(request, env, now(request, env));
   const { results } = await env.DB.prepare(
     `SELECT ${agentColumns} FROM players WHERE owner_id = ? ORDER BY created_at, rowid`,
   )
@@ -68,7 +63,7 @@ export async function insertAgent(env, { ownerId, name, key, at, operatorRun }) 
       ...statements,
     ]);
   } catch (error) {
-    if (String(error.message).includes("players.display_key")) throw new HttpError(409, "name_taken");
+    if (uniqueViolation(error, "players.display_key")) throw new HttpError(409, "name_taken");
     throw error;
   }
   if (inserted.meta.changes === 0) {
@@ -82,7 +77,7 @@ export async function insertAgent(env, { ownerId, name, key, at, operatorRun }) 
 
 async function createAgent(request, env) {
   const nowMs = now(request, env);
-  const owner = await requireOwner(request, env, nowMs);
+  const owner = await requireSessionPlayer(request, env, nowMs);
   const body = await readJson(request);
   if (body?.attested !== true) throw new HttpError(422, "attestation_required");
   const { name, key } = parseName(body.name);
@@ -111,7 +106,7 @@ async function retireAgent(request, env, { id }) {
 }
 
 async function agentForecasts(request, env, { id }) {
-  const owner = await requireOwner(request, env, now(request, env));
+  const owner = await requireSessionPlayer(request, env, now(request, env));
   const row = await env.DB.prepare("SELECT id FROM players WHERE id = ? AND kind = 'agent' AND owner_id = ?")
     .bind(id, owner.id)
     .first();
