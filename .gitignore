@@ -8,7 +8,7 @@ __pycache__/
 .claude/
 out/
 dist/
-usaciv.zip
+us-game.zip
 worker/.dev.vars
 worker/.dev.vars.*
 !worker/.dev.vars.example

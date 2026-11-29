@@ -21,6 +21,7 @@ import hashlib
 import http.client
 import itertools
 import json
+import os
 import time
 import urllib.error
 import urllib.request
@@ -31,7 +32,9 @@ from typing import Callable
 from .paths import RAW
 from .store import atomic_write_text
 
-USER_AGENT = "civ-usa-visualizer/0.1 (open data pipeline)"
+# `us-game/0 (<contact>)`, with no URL token: www.bls.gov and download.bls.gov answer 403 to a User-Agent that carries
+# `(+https://...` and 200 to one that carries only a contact. game/raw.py sends the same shape.
+USER_AGENT = f"us-game/0 ({os.environ.get('GAME_CONTACT_EMAIL') or 'contact@ailab.to'})"
 OFFLINE = False  # set by the CLI's --offline flag
 RETRIES = 3  # total attempts per download
 BACKOFF = 2.0  # seconds before the 2nd attempt; doubles each time

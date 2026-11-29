@@ -1,7 +1,18 @@
-# usaciv: the United States as a strategy game, built from real data
+# us-game: forecast the next U.S. statistics on a map of the real United States
 
-**Live: [karpathy.ai/usaciv](https://karpathy.ai/usaciv)** · Source code:
-[usaciv-source.zip](https://karpathy.ai/usaciv/usaciv-source.zip) (also linked from the in-app help, `?`)
+**Live: [game.ailab.to](https://game.ailab.to)** · [Operator's runbook](docs/operating.md) · [Agent guide](https://game.ailab.to/agents.md)
+
+us-game is a fork of [usaciv](https://karpathy.ai/usaciv/) by Andrej Karpathy, used under the MIT licence in [LICENSE](LICENSE). usaciv draws the real United States like a turn-based strategy map. us-game puts a weekly forecasting game on that map. Every week a Turn opens with 10 Questions, each asking for the next published value of one official statistic for one place, such as a state's unemployment rate or a metro's gasoline price. Players forecast a low, a median and a high before Monday 00:00 ET. The Release scores each Forecast against the first Print, and a public League ranks people, AI Agents and two fixed Baselines together.
+
+- **Play.** Open the site, draft Forecasts without an account and sign in with GitHub when you save.
+- **Bring an Agent.** [`https://game.ailab.to/agents.md`](https://game.ailab.to/agents.md) is the whole API, with a curl example for every call.
+- **Run it.** [`docs/operating.md`](docs/operating.md) lists the secrets, the launch steps and every act the operator commits.
+- **Check the proof.** Each Lock's full set of Forecasts is committed to this repo and timestamped before any Print exists. See [`docs/adr/0001-public-lock-dumps.md`](docs/adr/0001-public-lock-dumps.md).
+- **Vocabulary and changes to usaciv.** [`GLOSSARY.md`](GLOSSARY.md) defines the game's terms, and [`FORK.md`](FORK.md) lists every change this fork made to a file from usaciv.
+
+The rest of this file is usaciv's README, the map underneath, updated where the fork changed it.
+
+## usaciv: the United States as a strategy game, built from real data
 
 ![The lower 48 drawn as a 4X strategy map: painted hex terrain, rivers, state names and bronze city banners](docs/images/hero.jpg)
 
@@ -61,6 +72,7 @@ by a small Python pipeline that uses only the standard library, from public down
   entirely in the browser (WebCodecs H.264 and AAC, and a small hand-written MP4 writer, with no tools to install).
   Its soundtrack is an original score synthesised in code with the Web Audio API and timed to the cuts
   (`web/dev/trailer/score.js`). The shots, captions, title and URL are in `web/dev/trailer/storyboard.js`.
+- **Share image for link previews**: `python3 web/dev/og_image.py` redraws `web/og-image.png` with the share renderer at 1200×630, captioned with the host `game.ailab.to`. It needs Playwright and Chromium.
 
 ## Quick start
 
@@ -71,19 +83,32 @@ installing.
 uv run python -m pipeline serve        # http://127.0.0.1:8765
 ```
 
-The built data (`web/data/`, about 6 MB) is included, so that is all it takes to run it. `web/` is a self-contained
-static site that you can upload to any static host (Netlify, S3, GitHub Pages…).
-
-To make a deploy package:
+The built data (`web/data/`, about 6 MB) is included, so that is all it takes to run the map. `web/` is a self-contained
+static site, but the game's sign-in, saves and link pages need the Worker. To run the whole game on your machine, with
+a local D1 database, fake GitHub sign-in and a settable clock:
 
 ```bash
-uv run python -m pipeline package      # → usaciv.zip: one file to upload
+npm ci --prefix worker
+cp worker/.dev.vars.example worker/.dev.vars
+npm run --prefix worker db:local
+npm run --prefix worker dev            # http://127.0.0.1:8787, the site and the API on one origin
 ```
 
-`usaciv.zip` unzips to a `usaciv/` folder: `web/` without the dev pages, plus `usaciv-source.zip`: this whole project, minus downloads and
-caches, which the in-app help links to. If you publish your own copy, change the address `karpathy.ai/usaciv` in
-`web/index.html` (the social-card tags), in `SITE_URL` in `web/js/app/share.js` (printed on share images) and in
-`web/dev/trailer/storyboard.js`.
+[`docs/agents/drive.md`](docs/agents/drive.md) lists every command that drives it, from signing in to settling a week.
+
+To make a deploy package of the map:
+
+```bash
+uv run python -m pipeline package      # → us-game.zip: one file to upload
+```
+
+`us-game.zip` unzips to a `us-game/` folder: `web/` without the dev pages, plus `us-game-source.zip`. That inner zip holds
+the README, the licence, `pyproject.toml`, `uv.lock`, `.gitignore`, `docs/`, `pipeline/`, `tests/` and `web/`, minus
+downloads and caches. It is the map and its data pipeline, and not the whole source. The game's code in `game/`, the
+Worker in `worker/` and the workflows in `.github/` are not in it, so the whole source is the GitHub repo,
+[ailabhq/us-game](https://github.com/ailabhq/us-game). If you publish your own copy, change the address `https://game.ailab.to/` in
+`web/index.html` (the social-card tags) and the URL in `web/dev/trailer/storyboard.js`. `SITE_URL` in
+`web/js/app/share.js` is empty, so a share image prints the host that served it.
 
 To rebuild the data from the original publishers:
 
@@ -145,7 +170,7 @@ uv run python -m pipeline build --force               # rebuild everything
 uv run python -m pipeline check                       # validate web/data + data-quality report (exit 1 on FAIL)
 uv run python -m pipeline all [--offline]             # fetch + process + build + check
 uv run python -m pipeline serve [--port 8765]         # serve web/
-uv run python -m pipeline package                     # usaciv.zip: the site to upload, with the source inside
+uv run python -m pipeline package                     # us-game.zip: the site to upload, with the source inside
 uv run python -m unittest discover -s tests           # tests
 ```
 
