@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CAPTION_H, IMG_H, IMG_W } from "../../app/share.js";
 import { CARD, SCENARIO_STAMP, cardText, drawCard, questionCardSpec, renderCard, scenarioCardSpec, turnCardSpec } from "./cards.js";
-import { AFTER_PRINT, WEEK_PLAYER as P, weekFiles } from "./testkit.js";
+import { AFTER_PRINT, BEFORE_PRINT, WEEK_PLAYER as P, weekFiles } from "./testkit.js";
 import { buildWeek } from "./week.js";
 
 const BOSTON = "EIA-BOSTON/2026-12-07";
@@ -76,6 +76,18 @@ test("a Void Question is marked void on the card and in the count", () => {
   const { texts } = draw(spec);
   assert.ok(texts().includes("void"), "the bar says void");
   assert.ok(texts().includes("1 of 3 settled \u00b7 1 void"));
+});
+
+test("a Question card whose Print is not in yet carries no Print, whatever the model holds", () => {
+  const week = buildWeek({ files: weekFiles(), meId: P.ada, now: BEFORE_PRINT });
+  const c = week.questions.find((x) => x.q.id === BOSTON);
+  assert.equal(c.status, "pending");
+  c.print = 3.5;
+  const spec = questionCardSpec(week, BOSTON, P.ada);
+  assert.equal(spec.print, null);
+  const seen = draw(spec).texts().join("|");
+  assert.ok(!seen.includes("3.500") && !seen.includes("Print $"), "no Print is drawn");
+  assert.ok(seen.includes("pending"), "the Points read pending");
 });
 
 test("a Turn card for a visitor with no Player reads the Baselines", () => {

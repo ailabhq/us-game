@@ -29,6 +29,13 @@ test("linkPath writes what parseRoute reads, for every shape", () => {
   assert.equal(linkPath({ turn: "2026-W50", question: "A B/2026-01" }), "/t/2026-W50/A%20B/2026-01", "each segment is encoded");
 });
 
+test("a segment is read back decoded, and an encoded slash does not make a player id a path", () => {
+  assert.equal(parseRoute("/r/%41da/2026-W50").player, "Ada");
+  assert.deepEqual(parseRoute("/t/2026-W50/EIA-OH%2F2026-12-07"), { kind: "t", turn: "2026-W50", player: null, question: Q });
+  assert.equal(parseRoute("/r/a%2Fb/2026-W50"), null);
+  assert.equal(linkPath({ turn: "2026-W50", player: "a b/c" }), "/r/a%20b%2Fc/2026-W50", "a player id is one encoded segment");
+});
+
 const PLAN = { open: "2026-W51", lockAt: Date.parse("2026-12-14T05:00:00Z"), questionIds: ["A/2026-12-14", "B/2026-12-14", "C/2026-12-14"] };
 const at = (iso) => ({ ...PLAN, now: Date.parse(iso) });
 

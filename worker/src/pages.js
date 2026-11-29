@@ -145,7 +145,7 @@ export function preview(link, files, at) {
   const scored = locked && files.scores;
   const shared = { model: { ...model, questions: slate }, scores: scored ? files.scores : null, league, turn: link.turn, question, at };
   if (link.kind === "r") {
-    if (!locked || !scored || !files.scores.players?.[link.player]) throw new HttpError(404, "not_found");
+    if (!locked || !scored || !Object.hasOwn(files.scores.players ?? {}, link.player)) throw new HttpError(404, "not_found");
     return link.question ? playerQuestion({ ...shared, player: link.player }) : playerTurn({ ...shared, player: link.player });
   }
   if (!locked) return beforeLock(shared);

@@ -125,6 +125,14 @@ describe("the app's page for a path link", () => {
     expect(og(html, "og:description")).toBe("2 of 3 settled. Top Player Bot +60 pts. Forecast the next Turn before it locks.");
   });
 
+  it("leaves an Excluded Player out of the Turn's top Player", async () => {
+    const files = weekFiles();
+    files.league.players.find((p) => p.id === P.bot).excluded = true;
+    const { html } = await get("/t/2026-W50", { files });
+    expect(og(html, "og:description")).not.toContain("Bot");
+    expect(og(html, "og:description")).toMatch(/Top Player Ada \+26 pts\./);
+  });
+
   it("reads league.json only for a link that names a Player, and no score file before the Lock", async () => {
     const seen = [];
     const read = async (path, now) => {
@@ -174,10 +182,21 @@ describe("a link before the Lock", () => {
 describe("paths that are not links", () => {
   it("answers 404 for an unknown Turn, Player or Question and for a malformed path", async () => {
     const paths = [
-      "/t/2026-W49", "/t/not-a-turn", "/t/", "/t", `/r/nobody/2026-W50`, `/r/${P.ada}/2026-W49`, `/r/${P.ada}`, "/r/",
+      "/t/2026-W49", "/t/not-a-turn", "/t/", "/t", `/r/nobody/2026-W50`, `/r/${P.ada}/2026-W49`, `/r/${P.ada}`, "/r/", "/r/constructor/2026-W50", "/r/__proto__/2026-W50", `/r/toString/2026-W50/${OH}`,
       "/t/2026-W50/EIA-NOPE/2026-12-07", "/t/2026-W50/%E0%A4%A", "/t/2026-W50/EIA-OH", `/r/${P.ada}/2026-W50/${OH}/extra`, "/t/2026-W50/..%2F..%2Fapi",
     ];
     for (const path of paths) expect((await get(path)).response.status, path).toBe(404);
+  });
+
+  it("never reads a file outside the Turn it names, whatever the path says", async () => {
+    for (const path of ["/t/2026-W50%2F..%2F2026-W49", "/t/2026-W50x", `/r/${P.ada}/2026-W50%2F..%2F..%2Fleague.json`, "/t/..%2F..%2Fapi%2Fsession"]) {
+      const seen = [];
+      const backing = assets(served());
+      const counting = { fetch: (request) => (seen.push(new URL(request.url).pathname), backing.fetch(request)) };
+      const request = new Request(origin + path, { headers: { "X-Dev-Now": at(AFTER_PRINT) } });
+      expect((await worker.fetch(request, { ...env, ASSETS: counting })).status, path).toBe(404);
+      expect(seen, path).toEqual([]);
+    }
   });
 
   it("serves HEAD and refuses a write", async () => {

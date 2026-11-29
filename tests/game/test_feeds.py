@@ -231,6 +231,14 @@ class TestAtom(unittest.TestCase):
         self.site.turn("2026-W51")
         self.assertEqual(entries(build(self.site, datetime(2026, 12, 7, 4, tzinfo=UTC))["feed.xml"]), [])
 
+    def test_the_feed_holds_the_last_eight_turns_that_have_a_packet(self):
+        turns = [f"2026-W{n}" for n in range(35, 52)]
+        for turn in turns:
+            self.site.turn(turn)
+        titles = [e["title"] for e in entries(build(self.site, datetime(2026, 12, 8, 12, tzinfo=UTC))["feed.xml"])]
+        self.assertEqual(len(titles), feeds.ENTRY_TURNS)
+        self.assertEqual(sorted(t.split()[1] for t in titles), turns[-feeds.ENTRY_TURNS:])
+
     def test_release_landed_reports_each_print_the_baselines_the_median_and_the_best_player(self):
         self.site.settled_week()
         landed = [e for e in entries(build(self.site)["feed.xml"]) if e["id"].endswith("#release-eia-2026-12-08")]
