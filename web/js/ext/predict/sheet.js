@@ -807,8 +807,10 @@ export function createSheet({
     onSession?.(); // may pin the week again for this visitor: while the session is unknown that redraws the loading screen
     st.sessionKnown = true;
     if (!st.open) return;
-    // Back from GitHub with no Player yet, the sheet is on Review: the first sign-in registers a name first.
-    if (st.screen.kind === "review" && session.signedIn && !session.player && !locked()) go({ kind: "signup" });
+    // The first answer is the visitor back from GitHub, on whatever screen the return link named: the name form opens there.
+    // A later answer opens it only from Review, so it never pulls a visitor off a Question they chose to read.
+    const nameless = session.signedIn && !session.player && !locked();
+    if (nameless && (first || st.screen.kind === "review")) go({ kind: "signup" });
     else if (st.screen.kind === "review") go(st.screen);
     else if (first && st.screen.kind === "week") go(st.screen, { focus: !!root?.contains(root.ownerDocument?.activeElement) });
     else syncStatus();
