@@ -933,12 +933,16 @@ page.goto(f"{base}/auth/dev?github_id=7101&created_at=2020-01-01T00:00:00Z&retur
 page.wait_for_selector("[data-pr=week]")
 # ... in a shell: prints poll, players export, settle, league build on the scratch data
 page.wait_for_function("""async () => (await (await fetch("data/game/turns/2026-W50/scores.json", {cache: "no-store"})).json()).questions.some((q) => q.status === "settled")""")
-with page.expect_response("**/turns/2026-W50/scores.json*"):
-    page.clock.fast_forward("26:00:00")                # past the Release: the due poll fires and reads the new files
-page.wait_for_selector("[data-pr=card][data-state=landed]")   # the answers arrive in real time, so wait for the page
+page.clock.fast_forward("26:00:00")                    # past the Release: the due poll fires and reads the new files
+for _ in range(5):                                     # the answers arrive in real time: wait for the page, and if the poll read nothing new, run the next one
+    try:
+        page.wait_for_selector("[data-pr=card][data-state=landed]", timeout=4000)
+        break
+    except Exception:
+        page.clock.run_for(61_000)
 ```
 
-`fast_forward` fires the poll that is due once and nothing after it, so the page has no second poll to wait for. A `run_for(61_000)` straight after it can run before that poll has answered and rescheduled, and the next poll is then not due yet. `wrangler dev` reloads after the files change, and for a moment it answers the page's revalidation of the old `scores.json` with 304. A poll that lands in that moment reads nothing new and the next one is a minute of page time away, so the snippet first waits until the Worker serves the settled file. That wait is real time and needs no clock.
+`fast_forward` fires the poll that is due once and nothing after it. A `run_for(61_000)` straight after it can run before that poll has answered and rescheduled, so the loop runs the next poll only after the page has had 4 seconds of real time to show the Print. `wrangler dev` reloads after the files change, and for a moment it can answer the page's revalidation of the old `scores.json` with 304. A poll that lands in that moment reads nothing new, and the next one is a minute of page time away, which the loop's `run_for` supplies. The wait before `fast_forward` is real time and needs no clock.
 
 Things that cost a lane time:
 
