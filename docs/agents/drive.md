@@ -944,3 +944,5 @@ gh api repos/ailabhq/us-game/actions/runners --jq '.runners[] | [.name, .status,
 ```
 
 `Runner name: 'john-usgame-1'` and the `GITHUB_TOKEN Permissions` block, `Contents: read` first, are in the `Set up job` part of the log. `gh run rerun <run-id>` reruns a run for its timing. The job's budget is a median of 5 minutes.
+
+Throwaway P19 lane 5 line. A docs-only change must start no ci run.
