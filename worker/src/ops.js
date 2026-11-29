@@ -1,10 +1,10 @@
 import { insertAgent } from "./agents.js";
 import { HttpError, iso, now, readJson } from "./http.js";
 import { parseName } from "./players.js";
-import { bearerToken, sha256 } from "./session.js";
+import { bearerToken } from "./session.js";
+import { sha256, turnPattern } from "./util.js";
 
 const questionIdPattern = /^(?!\.\.?\/)[A-Za-z0-9._-]+\/(?!\.\.?$)[A-Za-z0-9._-]+$/;
-const turnPattern = /^\d{4}-W\d{2}$/;
 const instantPattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?Z$/;
 
 async function requireOperator(request, env) {

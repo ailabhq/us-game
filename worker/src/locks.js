@@ -1,11 +1,10 @@
 import { canonicalDump } from "./canonical.js";
 import { HttpError, iso, now } from "./http.js";
 import { defaultCalendars, stampDigest } from "./ots.js";
-import { hex } from "./session.js";
+import { hex, sha256 } from "./util.js";
 
 const settleMs = 60000;
 const lockNamePattern = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})Z$/;
-const encoder = new TextEncoder();
 
 const lastVersionsAtLock = `
   SELECT f.player_id, f.question_id, f.version, f.low, f.median, f.high, f.model, f.rationale, f.server_time, f.receipt
@@ -72,7 +71,7 @@ export async function stampLocks(env, nowMs) {
     .bind(iso(nowMs - settleMs))
     .all();
   for (const { lock_at: lockAt } of results) {
-    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(await buildDump(env, lockAt))));
+    const digest = new Uint8Array(await sha256(await buildDump(env, lockAt)));
     const ots = await stampDigest(digest, calendars(env));
     await env.DB.prepare(
       "INSERT OR IGNORE INTO lock_stamps (lock_at, digest, pending_ots, stamped_at) VALUES (?, ?, ?, ?)",
