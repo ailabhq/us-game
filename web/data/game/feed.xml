@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+<title>Forecast game: Turns and Prints</title>
+<id>https://game.ailab.to/data/game/feed.xml</id>
+<link rel="self" type="application/atom+xml" href="https://game.ailab.to/data/game/feed.xml"/>
+<link rel="alternate" type="text/html" href="https://game.ailab.to/"/>
+<updated>2026-11-23T05:00:00Z</updated>
+<author><name>Forecast game</name></author>
+<entry>
+<id>https://game.ailab.to/t/2026-W49#opened</id>
+<title>Turn 2026-W49 opened: 10 Questions, locks Mon 30 Nov 00:00 ET</title>
+<updated>2026-11-23T05:00:00Z</updated>
+<link rel="alternate" type="text/html" href="https://game.ailab.to/t/2026-W49"/>
+<content type="text">Forecast 10 Questions before Mon 30 Nov 00:00 ET.
+1. Regular gasoline price in California, the week ending Mon 30 Nov 2026
+2. Regular gasoline price in Chicago metro, the week ending Mon 30 Nov 2026
+3. Regular gasoline price in Florida, the week ending Mon 30 Nov 2026
+4. Regular gasoline price in Ohio, the week ending Mon 30 Nov 2026
+5. Unemployment rate in Manchester metro, October 2026
+6. Unemployment rate in Knoxville metro, October 2026
+7. Unemployment rate in Blacksburg metro, October 2026
+8. Initial jobless claims in Arizona, the week ending Sat 28 Nov 2026
+9. Initial jobless claims in Colorado, the week ending Sat 28 Nov 2026
+10. Initial jobless claims in Oregon, the week ending Sat 28 Nov 2026</content>
+</entry>
+</feed>
