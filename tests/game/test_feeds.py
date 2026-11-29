@@ -352,6 +352,37 @@ class TestRun(unittest.TestCase):
         self.assertEqual(feeds.site_origin("https://game.example.com/"), "https://game.example.com")
         self.assertEqual(feeds.site_origin("http://127.0.0.1:9901"), "http://127.0.0.1:9901")
 
+    def test_the_site_refuses_every_character_that_would_land_raw_in_a_calendar_line(self):
+        for bad in ('https://a"b.example.com', "https://a<b.example.com", "https://a>b.example.com", "https://a b.example.com",
+                    "https://a\x01b.example.com", "https://a\nb.example.com", "https://a\tb.example.com", "https://a\rb.example.com",
+                    "https://a.example.com\n", " https://a.example.com", "https://a.example.com ", "https://a'b.example.com",
+                    "https://a;b.example.com", "https://a,b.example.com", "https://a\\b.example.com", "https://a\x7fb.example.com",
+                    "https://exa_mple.example.com", "https://-a.example.com", "https://a-.example.com", "https://a..example.com",
+                    "https://.example.com", "https://example.com.", "https://localhost", "https://example", "https://1.2.3.4",
+                    "https://[::1]", "https://example.com:0", "https://example.com:65536", "https://example.com:08080",
+                    "https://example.com:", "https://example.com:8a", "https://m\u00fcnchen.example.com", "https://%41.example.com",
+                    "https://" + "a" * 64 + ".example.com", "https://" + ".".join(["abc"] * 70),
+                    "ftp://example.com", "//example.com", "https:example.com", "https:///", "HTTPS", ""):
+            with self.assertRaises(feeds.Refused, msg=repr(bad)):
+                feeds.site_origin(bad)
+
+    def test_the_site_accepts_a_https_host_with_an_optional_port_and_the_two_loopback_names_with_a_port(self):
+        for text, want in (("https://game.ailab.to", "https://game.ailab.to"), ("https://game.ailab.to/", "https://game.ailab.to"),
+                           ("HTTPS://Game.Ailab.TO:8443", "https://game.ailab.to:8443"), ("https://xn--mnchen-3ya.example.com", "https://xn--mnchen-3ya.example.com"),
+                           ("https://a-1.b2.example.com:65535/", "https://a-1.b2.example.com:65535"),
+                           ("http://127.0.0.1:9800", "http://127.0.0.1:9800"), ("http://localhost:8787/", "http://localhost:8787")):
+            self.assertEqual(feeds.site_origin(text), want)
+        for bad in ("http://127.0.0.1", "http://localhost", "http://[::1]:8787", "http://127.0.0.2:8787", "http://game.ailab.to",
+                    "http://127.0.0.1:0", "http://localhost.example.com:8787", "http://127.0.0.1:8787/x"):
+            with self.assertRaises(feeds.Refused, msg=bad):
+                feeds.site_origin(bad)
+
+    def test_a_refused_site_writes_nothing(self):
+        before = sorted(p.name for p in self.site.data.iterdir())
+        with self.assertRaises(feeds.Refused):
+            feeds.run(self.site.data, 'https://a"b.example.com', AFTER_EIA)
+        self.assertEqual(sorted(p.name for p in self.site.data.iterdir()), before)
+
     def test_the_command_builds_with_the_site_it_is_given_and_never_a_default(self):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
