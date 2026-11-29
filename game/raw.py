@@ -27,7 +27,6 @@ from pathlib import Path
 from .ledger import instant_text
 from .model import Evidence
 
-REPO_URL = "https://github.com/ailabhq/us-game"
 DEFAULT_CONTACT = "contact@ailab.to"
 PAUSE_SECONDS = 1.0
 TIMEOUT_SECONDS = 60
@@ -49,7 +48,9 @@ Get = Callable[[str], Raw]
 
 
 def user_agent() -> str:
-    return f"us-game/0 (+{REPO_URL}; {os.environ.get('GAME_CONTACT_EMAIL') or DEFAULT_CONTACT})"
+    """`us-game/0 (<contact>)`. No `+URL` token: BLS's Akamai answers 403 to any User-Agent that carries `(+https://...`
+    and 200 to one that carries only a contact, from the same address (P22 egress probe)."""
+    return f"us-game/0 ({os.environ.get('GAME_CONTACT_EMAIL') or DEFAULT_CONTACT})"
 
 
 def file_name(url: str) -> str:

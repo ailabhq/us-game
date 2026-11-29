@@ -200,7 +200,7 @@ class LiveGetterTest(unittest.TestCase):
                 contextlib.redirect_stderr(io.StringIO()) as log:
             live = raw.Live(self.dir, pause=0)
             fetched = live(self.url)
-        self.assertEqual(_Recorder.seen, [f"us-game/0 (+{raw.REPO_URL}; ops@example.org)"])
+        self.assertEqual(_Recorder.seen, ["us-game/0 (ops@example.org)"])
         self.assertIn("24 bytes", log.getvalue())
         self.assertEqual(raw.offline(self.dir)(self.url), fetched)
 
@@ -208,6 +208,18 @@ class LiveGetterTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {}, clear=True), contextlib.redirect_stderr(io.StringIO()):
             raw.Live(self.dir, pause=0)(self.url)
         self.assertIn(raw.DEFAULT_CONTACT, _Recorder.seen[0])
+
+    def test_the_user_agent_is_a_contact_and_never_a_url_token(self):
+        # BLS's Akamai answers 403 to any User-Agent holding "(+https://" and 200 to a contact-only one (P22 probe).
+        with mock.patch.dict(os.environ, {"GAME_CONTACT_EMAIL": "ops@example.org"}):
+            self.assertEqual(raw.user_agent(), "us-game/0 (ops@example.org)")
+        for env in ({}, {"GAME_CONTACT_EMAIL": ""}):
+            with mock.patch.dict(os.environ, env, clear=True):
+                ua = raw.user_agent()
+            self.assertEqual(ua, f"us-game/0 ({raw.DEFAULT_CONTACT})")
+            self.assertIn("@", ua)
+            self.assertNotIn("(+", ua)
+            self.assertNotIn("http", ua)
 
     def test_a_dropped_connection_is_retried(self):
         _Recorder.drops = 2
