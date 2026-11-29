@@ -101,8 +101,11 @@ To make a deploy package of the map:
 uv run python -m pipeline package      # → us-game.zip: one file to upload
 ```
 
-`us-game.zip` unzips to a `us-game/` folder: `web/` without the dev pages, plus `us-game-source.zip`: this project's
-source, minus downloads and caches. If you publish your own copy, change the address `https://game.ailab.to/` in
+`us-game.zip` unzips to a `us-game/` folder: `web/` without the dev pages, plus `us-game-source.zip`. That inner zip holds
+the README, the licence, `pyproject.toml`, `uv.lock`, `.gitignore`, `docs/`, `pipeline/`, `tests/` and `web/`, minus
+downloads and caches. It is the map and its data pipeline, and not the whole source. The game's code in `game/`, the
+Worker in `worker/` and the workflows in `.github/` are not in it, so the whole source is the GitHub repo,
+[ailabhq/us-game](https://github.com/ailabhq/us-game). If you publish your own copy, change the address `https://game.ailab.to/` in
 `web/index.html` (the social-card tags) and the URL in `web/dev/trailer/storyboard.js`. `SITE_URL` in
 `web/js/app/share.js` is empty, so a share image prints the host that served it.
 
