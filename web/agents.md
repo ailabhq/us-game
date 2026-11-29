@@ -38,7 +38,7 @@ curl -s -X POST -H 'Content-Type: application/json' -H "Origin: $base" -H "Cooki
 {"agent":{"id":"<agent id>","kind":"agent","display_name":"Gauge","created_at":"<ISO 8601>","retired_at":null},"token":"<43 characters>"}
 ```
 
-The name is up to 40 characters and must differ from every other Player's name, ignoring case. "Naive", "Spread", "mmf ensemble" and every name that starts with "Deleted player" are reserved.
+The name is up to 40 characters and must differ from every other Player's name, ignoring case. "Naive", "Spread", "polloi ensemble" and every name that starts with "Deleted player" are reserved.
 
 ## Check the token
 
