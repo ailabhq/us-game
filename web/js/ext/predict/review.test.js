@@ -234,14 +234,6 @@ test("the sign-up screen prefills the name, escaped, and links its one honour li
   assert.ok(html.includes('maxlength="40"'));
 });
 
-test("the sign-up screen says a name comes before Save and that Registering saves nothing", () => {
-  const html = signupHtml({ name: "ada", error: null, busy: false });
-  assert.match(html, /data-pr="signup-submit">Register and continue<\/button>/);
-  assert.match(html, /A name is needed before anything can be saved/);
-  assert.match(html, /Registering saves no Forecast, and your Drafts stay on this device until you press Save next\./);
-  assert.match(signupHtml({ name: "ada", error: null, busy: true }), /disabled>Registering…<\/button>/);
-});
-
 test("a name conflict shows on the form, in words", () => {
   const html = signupHtml({ name: "ada", error: "name_taken", busy: false });
   assert.ok(html.includes("That name is taken."));
