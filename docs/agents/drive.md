@@ -352,6 +352,19 @@ A Lock is every Question that shares one `lock_at`. Its name is `lock_at` as `YY
 
 The stamp writes `lock_stamps`.
 
+## Open a path link on the Worker
+
+`/t/<turn>`, `/t/<turn>/<question>`, `/r/<player>/<turn>` and `/r/<player>/<turn>/<question>` are answered by the Worker, which serves the app's `index.html` with `<base href="/">` added to the head and the `og:title`, `og:description`, `twitter:title`, `twitter:description`, `og:url` and canonical link rewritten (#21, #24 item 18). `<question>` is a Question id with its `/`, such as `EIA-BOSTON/2026-12-07`, and `<player>` is a Player's id from `league.json`. `og:image` is the page's own static one. The text reads `data/game/turns/<turn>/packet.json`, `scores.json` and `league.json` from the assets, as the page does.
+
+```sh
+curl -s -H 'X-Dev-Now: 2026-12-09T05:00:00.000Z' "$base/r/$player/2026-W50" | grep -E 'og:(title|description)'
+```
+
+- **The clock** is the Worker's, so `X-Dev-Now` applies to a link the way it does to an API call. A browser cannot send it on its own, so a lane routes the page's own request: `page.route("**/r/**", lambda r: r.continue_(headers={**r.request.headers, "X-Dev-Now": "2026-12-09T05:00:00.000Z"}))`. Playwright's page clock does not reach the Worker.
+- **Before the Lock** `/t/<turn>` and `/t/<turn>/<question>` answer with a preview that names the Turn or the Question and its Lock, and holds no Print, no Points, no value and no Player. `/r/...` answers 404 `{"error":"not_found"}`, as do a Turn with no packet, a Question the Turn does not hold, and a Player `scores.json` does not list.
+- **After the Lock** `/r/<player>/<turn>` reads "Ada +142 pts on Turn 2026-W48 · Prince", with the Points of the Questions whose Release time has passed, and the Title from `league.json` (an Excluded Player reads "excluded", a deleted account "An anonymous Player"). A Question whose Release has not come reads "The Print is due Tue 8 Dec 10:00 ET." and no figure.
+- **The origin** of the canonical link and `og:url` is the request's own, so the same Worker answers for any host. `og:image` still names the static image of `index.html`.
+
 ## Serve pristine usaciv as the baseline
 
 Run these commands to serve the unchanged upstream site on port 8799:

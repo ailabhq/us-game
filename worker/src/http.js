@@ -76,13 +76,10 @@ function findRoute(routes, method, pathname) {
   return null;
 }
 
-export async function route(request, env, routes) {
-  const { pathname } = new URL(request.url);
-  const found = findRoute(routes, request.method, pathname);
+/** Run `handler`, turning an HttpError into its JSON answer and anything else into a 500 that logs the error. */
+export async function answering(handler) {
   try {
-    if (!found) throw new HttpError(404, "not_found");
-    checkCookieWrite(request);
-    return await found.handler(request, env, found.params);
+    return await handler();
   } catch (error) {
     if (error instanceof HttpError) {
       return Response.json({ error: error.code, ...error.extra }, { status: error.status });
@@ -90,4 +87,14 @@ export async function route(request, env, routes) {
     console.error(error);
     return Response.json({ error: "internal" }, { status: 500 });
   }
+}
+
+export function route(request, env, routes) {
+  const { pathname } = new URL(request.url);
+  const found = findRoute(routes, request.method, pathname);
+  return answering(async () => {
+    if (!found) throw new HttpError(404, "not_found");
+    checkCookieWrite(request);
+    return found.handler(request, env, found.params);
+  });
 }
