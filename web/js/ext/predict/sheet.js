@@ -134,7 +134,7 @@ export function createSheet({
     screen: { kind: "q", i: 0 }, session: NO_SESSION, saved: new Map(), open: false, rulesFrom: null, accountFrom: null,
     signupName, saving: false, saveErrors: new Map(), withdrawing: null, withdrawErrors: new Map(), withdrawn: new Set(),
     week: null, weekPlace: null, stateName: (s) => s, timeline: null, sessionKnown: false,
-    pinned: null, entry: null, remindOffer: false,
+    pinned: null, want: null, entry: null, remindOffer: false,
     result: null, record: null, index: null, listOpen: false, busy: null,
   };
   let root = null;
@@ -546,6 +546,8 @@ export function createSheet({
     if (focus) (body.querySelector(".pr-q") ?? root).focus({ preventScroll: true });
     body.scrollTop = 0;
     root.scrollTop = 0;
+    if (s.kind === "week") applyWant();
+    else st.want = null;
     onScreen?.();
   }
 
@@ -583,11 +585,17 @@ export function createSheet({
       onShare: share ? shareWeek : undefined,
       playTurn: pinned?.playTurn ?? null,
     });
-    if (pinned?.expand) {
-      const id = pinned.expand;
-      pinned.expand = null;
-      st.timeline.reveal(id, { expand: true });
-    }
+  }
+
+  /**
+   * The card a link or a map click asked for, {id, expand}, while the week was still loading. It is shown once, by the first
+   * draw of the timeline (after the scroll of `go`, which would undo it), and it is dropped when the visitor leaves the week.
+   */
+  function applyWant() {
+    const want = st.want;
+    if (!want || !st.timeline) return;
+    st.want = null;
+    if (weekOf()?.questions.some((c) => c.q.id === want.id)) st.timeline.reveal(want.id, { expand: want.expand });
   }
 
   /** The link and the card a Share button of the timeline stands for: {turn, player, question}, player null for a /t/ link. */
@@ -757,6 +765,7 @@ export function createSheet({
   function close() {
     if (!st.open) return;
     st.open = false;
+    st.want = null;
     unpin();
     share?.close(false);
     st.entry = null;
@@ -777,6 +786,7 @@ export function createSheet({
   function lostDock() {
     if (!st.open || root?.isConnected) return;
     st.open = false;
+    st.want = null;
     unpin();
     share?.close(false);
     st.entry = null;
@@ -793,9 +803,9 @@ export function createSheet({
   function setSession(session, forecasts) {
     const first = !st.sessionKnown;
     st.session = session;
-    st.sessionKnown = true;
     st.saved = new Map(forecasts.map((f) => [f.question, f]));
-    onSession?.();
+    onSession?.(); // may pin the week again for this visitor: while the session is unknown that redraws the loading screen
+    st.sessionKnown = true;
     if (!st.open) return;
     // Back from GitHub with no Player yet, the sheet is on Review: the first sign-in registers a name first.
     if (st.screen.kind === "review" && session.signedIn && !session.player && !locked()) go({ kind: "signup" });
@@ -830,9 +840,14 @@ export function createSheet({
     go,
     setSession,
     setWeek,
-    /** Scroll the Release-week card of a Question into view and mark it, as a click on its place on the map does. */
+    /**
+     * Scroll the Release-week card of a Question into view and mark it, as a click on its place on the map does. While the week
+     * still reads "Loading your Release week" the request waits for the first draw of the timeline.
+     */
     revealCard(id, { expand = false } = {}) {
-      if (st.open && st.screen.kind === "week") st.timeline?.reveal(id, { expand });
+      if (!st.open || st.screen.kind !== "week") return;
+      st.want = { id, expand };
+      applyWant();
     },
     /**
      * Show a Release week the sheet does not follow: a link to an older Turn, or to another Player's results. `pinned` is
@@ -844,10 +859,12 @@ export function createSheet({
       if (st.pinned && st.pinned.weekPlace !== pinned.weekPlace) st.pinned.weekPlace?.hide();
       st.pinned = pinned;
       st.stateName = pinned.stateName ?? st.stateName;
+      if (pinned.expand) st.want = { id: pinned.expand, expand: true };
       if (!st.open) return;
       if (st.screen.kind === "week" && st.timeline) {
         st.timeline.update(pinned.week);
         updateHeader();
+        applyWant();
       } else go({ kind: "week" });
     },
     get week() { return st.week; },

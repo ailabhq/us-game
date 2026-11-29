@@ -158,7 +158,7 @@ test("the week is read for the visitor again when the session arrives, and the Q
   r.shared.refreshSession();
   assert.equal(r.pins.length, 2);
   assert.equal(r.pins[1].week.meId, P.ada);
-  assert.equal(r.pins[1].expand, null, "a second pin does not open the Question again");
+  assert.equal(r.pins[1].expand, null, "a second pin asks for no Question: the sheet keeps the first request until it draws the card (share-links.dom.test.js)");
   assert.equal(r.pins[1].weekPlace, r.pins[0].weekPlace, "the places on the map are made once");
 });
 

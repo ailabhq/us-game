@@ -43,7 +43,7 @@ function fakeShare() {
 }
 
 /** The real sheet over a fake document, with the week of 2026-W50 on it. */
-function mount({ meId = null, now = AFTER_PRINT, files = weekFiles(), share = fakeShare(), remind = null, api = recordingApi(), unpinned } = {}) {
+function mount({ meId = null, now = AFTER_PRINT, files = weekFiles(), share = fakeShare(), remind = null, api = recordingApi(), unpinned, late = false, onSession } = {}) {
   const doc = createDocument();
   set("document", doc);
   set("location", { origin: ORIGIN, pathname: "/", search: "", hash: "" });
@@ -62,10 +62,10 @@ function mount({ meId = null, now = AFTER_PRINT, files = weekFiles(), share = fa
   const sheet = createSheet({
     app, model, drafts, place, coach: createCoach({ storage: recordingStorage() }), api,
     scenarios: { index: async () => null, results: createResults({ storage: recordingStorage() }) }, now: () => NOW,
-    share, remind, onUnpin: () => unpinned?.(),
+    share, remind, onUnpin: () => unpinned?.(), onSession: () => onSession?.(),
   });
   const build = (id = meId, over = {}) => buildWeek({ files, meId: id, now, stateName: (s) => s, ...over });
-  sheet.setSession(meId ? session(meId) : SIGNED_OUT, []);
+  if (!late) sheet.setSession(meId ? session(meId) : SIGNED_OUT, []);
   sheet.setWeek(build(meId), { weekPlace });
   const $ = (s) => dock.querySelector(s);
   const all = (s) => dock.querySelectorAll(s);
@@ -227,6 +227,69 @@ test("a pinned week can be asked to open before the sheet is", () => {
   m.sheet.open({ kind: "week" });
   assert.ok(m.$('[data-pr="week"]'));
   assert.equal(m.sheet.screen.kind, "week");
+});
+
+// A Question's link is asked for while the sheet still reads "Loading your Release week", before the session answers. The card
+// is asked for once and shows when the first render that has it comes, however many times the week is drawn around it.
+
+function cardOf(m, id) {
+  return m.all('[data-pr="card"]').find((c) => c.dataset.id === id);
+}
+
+function assertOpened(m, id, why) {
+  const card = cardOf(m, id);
+  assert.equal(card.getAttribute("aria-current"), "true", `${why}: the card is marked`);
+  assert.equal(card.querySelector('[data-pr="everyone"]').hidden, false, `${why}: Everyone's Forecasts is open`);
+  assert.ok(m.framed.includes(`week:${id}`), `${why}: the map flies to it`);
+}
+
+for (const [who, meId, sessionOf] of [["a signed-in Player", P.ada, session(P.ada)], ["a signed-out visitor", null, SIGNED_OUT]]) {
+  test(`a /t/ link to a Question opens its card for ${who} when the session answers after the route`, () => {
+    const m = mount({ meId, late: true });
+    m.sheet.open({ kind: "week" });
+    assert.ok(m.$('[data-pr="week-loading"]'), "the sheet is still loading the week");
+    m.sheet.revealCard(OHIO, { expand: true });
+    assert.equal(m.framed.length, 0, "nothing to frame yet");
+    m.sheet.setSession(sessionOf, []);
+    absent(m.$('[data-pr="week-loading"]'));
+    assertOpened(m, OHIO, "after the session");
+    assert.equal(m.all('[aria-current="true"]').length, 1, "and no other card is marked");
+  });
+
+  test(`a /r/ link to a Question opens its card for ${who} when the session republishes the week before the sheet draws it`, () => {
+    let m;
+    m = mount({ meId, late: true, onSession: () => pin(m, P.bea, { self: false, expand: null }) });
+    pin(m, P.bea, { self: false, expand: OHIO });
+    m.sheet.open({ kind: "week" });
+    assert.ok(m.$('[data-pr="week-loading"]'), "the sheet is still loading the week");
+    m.sheet.setSession(sessionOf, []);
+    absent(m.$('[data-pr="week-loading"]'));
+    assertOpened(m, OHIO, "after the session");
+    assert.equal(m.text('[data-pr="week-who"]').slice(0, 14), "Bea's results ");
+  });
+}
+
+test("the card a link asked for opens once: the visitor's own closing of it is not undone by a later draw", () => {
+  const m = mount({ meId: P.ada, late: true });
+  m.sheet.open({ kind: "week" });
+  m.sheet.revealCard(OHIO, { expand: true });
+  m.sheet.setSession(session(P.ada), []);
+  cardOf(m, OHIO).querySelector('[data-pr="everyone-toggle"]').click();
+  assert.equal(cardOf(m, OHIO).querySelector('[data-pr="everyone"]').hidden, true);
+  m.sheet.setWeek(m.build(P.ada), { weekPlace: m.weekPlace });
+  assert.equal(cardOf(m, OHIO).querySelector('[data-pr="everyone"]').hidden, true, "a newer week does not open it again");
+});
+
+test("a card asked for and not yet shown is dropped when the visitor leaves the week", () => {
+  const m = mount({ meId: P.ada, late: true });
+  m.sheet.open({ kind: "week" });
+  m.sheet.revealCard(OHIO, { expand: true });
+  m.sheet.go({ kind: "q", i: 0 });
+  m.sheet.setSession(session(P.ada), []);
+  m.sheet.go({ kind: "week" });
+  absent(m.$('[data-pr="card"][aria-current]'), "no card is marked");
+  assert.equal(cardOf(m, OHIO).querySelector('[data-pr="everyone"]').hidden, true);
+  assert.equal(m.framed.includes(`week:${OHIO}`), false);
 });
 
 // --- the strip on a deep-linked Question ----------------------------------------------------------------------------
