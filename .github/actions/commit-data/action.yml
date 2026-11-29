@@ -1,0 +1,33 @@
+name: Commit the game data and deploy it
+description: >-
+  Commits what a weekly-cycle job wrote under web/data/game to main as github-actions[bot], then starts deploy.yml on
+  main. A job that wrote nothing commits nothing and deploys nothing. The rules are in commit.sh.
+
+inputs:
+  mode:
+    description: "data, lock-commit or lock-upgrade. Only the last two may stage a path under turns/*/dump-*."
+    required: true
+  message:
+    description: The commit message's first line.
+    required: true
+  token:
+    description: >-
+      The job's GITHUB_TOKEN. It pushes to main with contents: write and starts deploy.yml with actions: write,
+      because a push made with it starts no workflow.
+    required: true
+
+outputs:
+  committed:
+    description: "true when a commit reached main, false when nothing changed."
+    value: ${{ steps.commit.outputs.committed }}
+
+runs:
+  using: composite
+  steps:
+    - id: commit
+      shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+        MESSAGE: ${{ inputs.message }}
+        GITHUB_TOKEN: ${{ inputs.token }}
+      run: bash "$GITHUB_ACTION_PATH/commit.sh"

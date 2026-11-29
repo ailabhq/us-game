@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+# Stages what a weekly-cycle job wrote under web/data/game, commits it as github-actions[bot], pushes it to main, and
+# starts a deploy of it. A job that wrote nothing commits nothing and deploys nothing.
+#
+# Env: MODE (data | lock-commit | lock-upgrade), MESSAGE, GITHUB_TOKEN. GITHUB_OUTPUT, GITHUB_API_URL,
+# GITHUB_REPOSITORY, GITHUB_RUN_ID and GITHUB_SERVER_URL come from the runner.
+#
+# The rules (#22):
+#   - Only web/data/game is staged. A change anywhere else fails the job, because no game command writes there.
+#   - A path matching turns/*/dump-* is never staged, with two exceptions that sit in MODE:
+#       lock-commit   a NEW turns/<turn>/dump-<lock>.json or .json.ots, which `lock commit` writes once and never replaces
+#       lock-upgrade  a MODIFIED turns/<turn>/dump-<lock>.json.ots, which `lock upgrade` rewrites with its Bitcoin proof
+#     Any other change to a dump path, a modified dump included, fails the job and stages nothing.
+#   - If main moved during the job, one `git pull --rebase` and one more push. A second failure fails the job. Never a
+#     force push.
+set -euo pipefail
+
+mode=${MODE:?MODE is not set}
+message=${MESSAGE:?MESSAGE is not set}
+data=web/data/game
+output=${GITHUB_OUTPUT:-/dev/stdout}
+
+case "$mode" in
+data | lock-commit | lock-upgrade) ;;
+*)
+	echo "::error::MODE must be data, lock-commit or lock-upgrade, not '$mode'"
+	exit 1
+	;;
+esac
+
+export GIT_AUTHOR_NAME='github-actions[bot]' GIT_COMMITTER_NAME='github-actions[bot]'
+export GIT_AUTHOR_EMAIL='41898282+github-actions[bot]@users.noreply.github.com'
+export GIT_COMMITTER_EMAIL='41898282+github-actions[bot]@users.noreply.github.com'
+
+stray=() refused=() allowed=()
+dump_new='^web/data/game/turns/[^/]+/dump-[^/]+\.json(\.ots)?$'
+dump_ots='^web/data/game/turns/[^/]+/dump-[^/]+\.json\.ots$'
+dump_any='^web/data/game/turns/[^/]+/dump-'
+
+while IFS= read -r -d '' entry; do
+	code=${entry:0:2}
+	path=${entry:3}
+	if [[ $path != "$data"/* ]]; then
+		stray+=("$entry")
+	elif [[ $path =~ $dump_any ]]; then
+		if [[ $mode == lock-commit && $code == '??' && $path =~ $dump_new ]]; then
+			allowed+=("$path")
+		elif [[ $mode == lock-upgrade && $code == ' M' && $path =~ $dump_ots ]]; then
+			allowed+=("$path")
+		else
+			refused+=("$entry")
+		fi
+	fi
+done < <(git status --porcelain=v1 -z --untracked-files=all)
+
+if ((${#stray[@]})); then
+	echo "::error::a command changed files outside $data: ${stray[*]}"
+	exit 1
+fi
+if ((${#refused[@]})); then
+	echo "::error::mode $mode may not stage these dump paths, and nothing was staged: ${refused[*]}"
+	exit 1
+fi
+
+git add -A -- "$data" ":(exclude,glob)$data/turns/*/dump-*"
+if ((${#allowed[@]})); then
+	git add -- "${allowed[@]}"
+fi
+
+# What is staged must be the data, plus exactly the dump paths this mode allows.
+staged_dumps=$(git diff --cached --name-only -z -- "$data/turns" | tr '\0' '\n' | grep -E "$dump_any" || true)
+expected_dumps=$(printf '%s\n' "${allowed[@]+"${allowed[@]}"}" | sed '/^$/d')
+if [[ "$(printf '%s\n' "$staged_dumps" | sort)" != "$(printf '%s\n' "$expected_dumps" | sort)" ]]; then
+	echo "::error::the staged dump paths differ from the allowed ones"
+	echo "staged:"
+	echo "$staged_dumps"
+	echo "allowed:"
+	echo "$expected_dumps"
+	exit 1
+fi
+
+if git diff --cached --quiet; then
+	echo "Nothing changed under $data: no commit, no deploy."
+	echo "committed=false" >>"$output"
+	exit 0
+fi
+
+git diff --cached --stat | tail -5
+git commit -q -m "$message" -m "Run: ${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-}/actions/runs/${GITHUB_RUN_ID:-0}"
+sha=$(git rev-parse HEAD)
+
+if ! git push origin HEAD:main; then
+	echo "::warning::the push was refused, so main moved or refused it; rebasing once and pushing again"
+	if ! git pull --rebase origin main; then
+		git rebase --abort || true
+		echo "::error::the rebase onto main failed, so $sha is not on main. Nothing was forced. Run this workflow again."
+		exit 1
+	fi
+	if ! git push origin HEAD:main; then
+		echo "::error::the second push was refused too, so the data is not on main. Nothing was forced. Run this workflow again."
+		exit 1
+	fi
+	sha=$(git rev-parse HEAD)
+fi
+echo "Pushed $sha to main."
+echo "committed=true" >>"$output"
+
+# A push made with GITHUB_TOKEN starts no workflow, so deploy.yml's push trigger never sees this commit. A
+# workflow_dispatch made with GITHUB_TOKEN does start one (needs actions: write).
+echo "Starting deploy.yml on main."
+curl --fail-with-body --silent --show-error --max-time 60 -X POST \
+	-H "Authorization: Bearer ${GITHUB_TOKEN:?GITHUB_TOKEN is not set}" \
+	-H "Accept: application/vnd.github+json" \
+	-H "X-GitHub-Api-Version: 2022-11-28" \
+	-d '{"ref":"main"}' \
+	"${GITHUB_API_URL:-https://api.github.com}/repos/${GITHUB_REPOSITORY:?}/actions/workflows/deploy.yml/dispatches" ||
+	{
+		echo "::error::$sha is on main but the deploy was not started. Run: gh workflow run deploy.yml -R ${GITHUB_REPOSITORY} --ref main"
+		exit 1
+	}
+echo "deploy.yml dispatched."

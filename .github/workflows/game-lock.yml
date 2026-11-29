@@ -1,0 +1,97 @@
+name: game-lock
+
+# Two jobs on two crons.
+#
+# commit   Mondays every 20 minutes from 04:00 to 12:40 UTC: `lock commit` copies each passed Lock's dump and .ots from
+#          the Worker, then `turn baselines` writes the Turn's Naive and Spread. The Lock is Monday 00:00 ET, which is
+#          05:00 UTC in winter (EST) and 04:00 UTC in summer (EDT). The Worker stamps it from 04:00 to 06:55 UTC, so
+#          the runs at 05:00, 05:20, 05:40 and 06:00 UTC in winter and at 04:00, 04:20, 04:40 and 05:00 UTC in summer
+#          fall in the first hour after it. A Lock the Worker has not stamped yet is reported as waiting, and the next
+#          run takes it.
+# upgrade  Every hour at :35: `lock upgrade` replaces a pending .ots with its Bitcoin attestation. With no pending
+#          .ots, it changes nothing.
+#
+# Nothing here runs until the repo variable GAME_LIVE is 1. The jobs run only on main of ailabhq/us-game, from the
+# schedule or by hand, and no pull request starts them. They share the concurrency group game-writer with the other
+# two game workflows, so one job writes to main at a time, and no run is cancelled by another. GitHub keeps one pending
+# run per group, so a run that waits while another waits is dropped, and the next cron run does its work. By hand,
+# pick the job: `gh workflow run game-lock.yml -f job=commit` or `-f job=upgrade`.
+on:
+  schedule:
+    - cron: "*/20 4-12 * * 1"
+    - cron: "35 * * * *"
+  workflow_dispatch:
+    inputs:
+      job:
+        description: Which job to run
+        type: choice
+        options:
+          - commit
+          - upgrade
+        default: commit
+
+permissions:
+  contents: read
+
+concurrency:
+  group: game-writer
+  cancel-in-progress: false
+
+jobs:
+  commit:
+    if: >-
+      github.repository == 'ailabhq/us-game' && github.ref == 'refs/heads/main' && vars.GAME_LIVE == '1' &&
+      (github.event.schedule == '*/20 4-12 * * 1' || (github.event_name == 'workflow_dispatch' && inputs.job == 'commit'))
+    runs-on: [self-hosted, usgame]
+    timeout-minutes: 15
+    # contents: write pushes the data commit. actions: write starts deploy.yml, because a push made with GITHUB_TOKEN
+    # starts no workflow.
+    permissions:
+      contents: write
+      actions: write
+    env:
+      GAME_CONTACT_EMAIL: ${{ vars.GAME_CONTACT_EMAIL }}
+      WORKER_ORIGIN: ${{ secrets.WORKER_ORIGIN }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Copy each passed Lock's dump and .ots
+        run: python3 -m game lock commit
+      - name: Write the Turn's Baselines
+        run: python3 -m game turn baselines
+      - name: Commit and deploy
+        uses: ./.github/actions/commit-data
+        with:
+          mode: lock-commit
+          message: "game: commit the Lock proofs and Baselines"
+          token: ${{ github.token }}
+
+  upgrade:
+    if: >-
+      github.repository == 'ailabhq/us-game' && github.ref == 'refs/heads/main' && vars.GAME_LIVE == '1' &&
+      (github.event.schedule == '35 * * * *' || (github.event_name == 'workflow_dispatch' && inputs.job == 'upgrade'))
+    runs-on: [self-hosted, usgame]
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: write
+    env:
+      GAME_CONTACT_EMAIL: ${{ vars.GAME_CONTACT_EMAIL }}
+    steps:
+      - uses: actions/checkout@v5
+      # `lock upgrade` handles each Lock and each calendar on its own and exits 1 after it has tried them all when a
+      # calendar failed. What it wrote is good, so the commit comes first and the job fails afterwards.
+      - name: Upgrade the pending .ots files
+        id: upgrade
+        continue-on-error: true
+        run: python3 -m game lock upgrade
+      - name: Commit and deploy
+        uses: ./.github/actions/commit-data
+        with:
+          mode: lock-upgrade
+          message: "game: upgrade Lock proofs to Bitcoin attestations"
+          token: ${{ github.token }}
+      - name: Fail the job when an upgrade failed
+        if: steps.upgrade.outcome == 'failure'
+        run: |
+          echo "::error::lock upgrade exited 1; its log is in the step above"
+          exit 1

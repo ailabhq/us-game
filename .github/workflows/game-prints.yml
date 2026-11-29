@@ -1,0 +1,63 @@
+name: game-prints
+
+# Records the first Prints once a Release is due, settles the Turns, and rebuilds the League and the feeds.
+#
+# Every 15 minutes from 12:00 to 16:52 UTC, which is 07:00 to 11:52 ET in winter (EST) and 08:00 to 12:52 ET in summer
+# (EDT). Census releases at 08:00 ET, DOL at 08:30, BLS at 10:00 and EIA at 10:00 on the Tuesday after a holiday, so
+# those land inside it. EIA's usual Monday release, at 17:00 ET, lands in the hourly run that follows it. Every hour at
+# :07 in the other hours, for that one, a late Print, a delayed Release and a new Player's account. At :07 inside the
+# window there is one run, not two, because the second cron leaves those hours out.
+# `prints poll` fetches only a source that has a Question waiting for its Print and whose Release time has come, then
+# refreshes the open Turn. A run with nothing due changes nothing, so it commits nothing and deploys nothing.
+#
+# Nothing here runs until the repo variable GAME_LIVE is 1. The job runs only on main of ailabhq/us-game, from the
+# schedule or by hand, and no pull request starts it. It shares the concurrency group game-writer with the other two
+# game workflows, so one job writes to main at a time, and no run is cancelled by another. GitHub keeps one pending run
+# per group, so a run that waits while another waits is dropped, and the next cron run does its work.
+on:
+  schedule:
+    - cron: "7,22,37,52 12-16 * * *"
+    - cron: "7 0-11,17-23 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: game-writer
+  cancel-in-progress: false
+
+jobs:
+  prints:
+    if: github.repository == 'ailabhq/us-game' && github.ref == 'refs/heads/main' && vars.GAME_LIVE == '1'
+    runs-on: [self-hosted, usgame]
+    timeout-minutes: 15
+    # contents: write pushes the data commit. actions: write starts deploy.yml, because a push made with GITHUB_TOKEN
+    # starts no workflow.
+    permissions:
+      contents: write
+      actions: write
+    env:
+      GAME_CONTACT_EMAIL: ${{ vars.GAME_CONTACT_EMAIL }}
+      WORKER_ORIGIN: ${{ secrets.WORKER_ORIGIN }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Record the Prints that are due
+        run: python3 -m game prints poll
+      # settle reads players.json for retirements and deletions, and exits 1 without it once a Turn has locked.
+      - name: Export the Players
+        run: python3 -m game players export
+        env:
+          OPS_TOKEN: ${{ secrets.OPS_TOKEN }}
+      - name: Settle the Turns
+        run: python3 -m game settle
+      - name: Build the League
+        run: python3 -m game league build
+      - name: Build the reminder feeds
+        run: python3 -m game feeds build --site "$WORKER_ORIGIN"
+      - name: Commit and deploy
+        uses: ./.github/actions/commit-data
+        with:
+          mode: data
+          message: "game: record Prints, settle and rebuild the League"
+          token: ${{ github.token }}

@@ -1,0 +1,52 @@
+name: game-turn
+
+# Opens the next Turn once the Monday 00:00 ET Lock has passed, sends its Questions to the Worker and rebuilds the
+# reminder feeds. Mondays 04:05, 05:05 and 06:05 UTC cover 00:05 and 01:05 ET in winter (EST, UTC-5) and 00:05, 01:05
+# and 02:05 ET in summer (EDT, UTC-4), so one of them lands just after the Lock in either. A run before the Lock, or
+# after the Turn opened, finds the Turn open and changes nothing.
+#
+# Nothing here runs until the repo variable GAME_LIVE is 1. The job runs only on main of ailabhq/us-game, from the
+# schedule or by hand, and no pull request starts it. It shares the concurrency group game-writer with the other two
+# game workflows, so one job writes to main at a time, and no run is cancelled by another. GitHub keeps one pending run
+# per group, so a run that waits while another waits is dropped, and the next cron run does its work.
+on:
+  schedule:
+    - cron: "5 4-6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: game-writer
+  cancel-in-progress: false
+
+jobs:
+  turn:
+    if: github.repository == 'ailabhq/us-game' && github.ref == 'refs/heads/main' && vars.GAME_LIVE == '1'
+    runs-on: [self-hosted, usgame]
+    timeout-minutes: 15
+    # contents: write pushes the data commit. actions: write starts deploy.yml, because a push made with GITHUB_TOKEN
+    # starts no workflow.
+    permissions:
+      contents: write
+      actions: write
+    env:
+      GAME_CONTACT_EMAIL: ${{ vars.GAME_CONTACT_EMAIL }}
+      WORKER_ORIGIN: ${{ secrets.WORKER_ORIGIN }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Open the next Turn
+        run: python3 -m game turn open
+      - name: Send its Questions to the Worker
+        run: python3 -m game questions sync
+        env:
+          OPS_TOKEN: ${{ secrets.OPS_TOKEN }}
+      - name: Build the reminder feeds
+        run: python3 -m game feeds build --site "$WORKER_ORIGIN"
+      - name: Commit and deploy
+        uses: ./.github/actions/commit-data
+        with:
+          mode: data
+          message: "game: open the next Turn"
+          token: ${{ github.token }}
