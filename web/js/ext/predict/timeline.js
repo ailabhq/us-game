@@ -153,10 +153,35 @@ export function mountTimeline({ body, week, place, stateName = (s) => s, canPlay
   let current = week;
   const card = (id) => current.questions.find((c) => c.q.id === id);
 
+  /** What names the focused control across a repaint: its tag, its hook, the card it sits on and the League filter it is. */
+  function focusKey() {
+    const doc = body.ownerDocument;
+    const el = doc?.activeElement;
+    if (!el || el === body || !body.contains(el)) return null;
+    return { tag: el.tagName, pr: el.dataset.pr ?? null, filter: el.dataset.filter ?? null, card: el.closest('[data-pr="card"]')?.dataset.id ?? null };
+  }
+
+  const control = (pr, card, filter = null) =>
+    [...body.querySelectorAll(`[data-pr="${pr}"]`)].find((el) => (el.closest('[data-pr="card"]')?.dataset.id ?? null) === card && (el.dataset.filter ?? null) === filter) ?? null;
+
+  /** The control to refocus: the same one, else the one that took its place when it left (a "more" button with nothing more). */
+  function focusTarget(key) {
+    if (key.pr) {
+      const same = control(key.pr, key.card, key.filter);
+      if (same) return same;
+      if (key.pr === "everyone-more") return control("everyone-toggle", key.card);
+      if (key.pr === "league-more") return control("league-filter", null, ui.filter);
+      return null;
+    }
+    return key.tag === "H2" ? body.querySelector("h2") : null;
+  }
+
   function paint() {
     const top = scroller.scrollTop;
+    const key = focusKey();
     body.innerHTML = weekHtml(current, ui, { stateName, canPlay });
     scroller.scrollTop = top;
+    if (key) focusTarget(key)?.focus({ preventScroll: true });
   }
 
   function reveal(id) {

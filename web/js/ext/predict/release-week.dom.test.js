@@ -260,3 +260,66 @@ test("the hash names Release week", () => {
   assert.equal(screenToHash({ kind: "week" }), "week");
   assert.deepEqual(screenFromHash("week", 10), { kind: "week" });
 });
+
+/** `n` more Players, each with a Forecast and a Score on Boston, so the League and Boston's Everyone's Forecasts run to a second page. */
+function crowd(files, n) {
+  for (let k = 0; k < n; k++) {
+    const id = `99999999-${String(k).padStart(4, "0")}`;
+    files.league.players.push({ ...files.league.players[2], id, name: `Crowd ${k}`, rank: 4 + k, governs: [] });
+    files.dump.forecasts.push({ ...files.dump.forecasts[0], player: id });
+    files.scores.players[id] = { n: 1, points: k, skips: [], forecasts: { "EIA-BOSTON/2026-12-07": { low: 2.9, median: 3.0, high: 3.1, score: 0.1, points: k } } };
+  }
+  return files;
+}
+
+/** A visitor on `el` with the keyboard: Enter or Space on a button is a click, on the element that has focus. */
+const operate = (el) => {
+  el.focus();
+  el.click();
+};
+const focusOn = (m, pr, extra = {}) => {
+  const el = m.doc.activeElement;
+  return Boolean(el?.isConnected && el.dataset.pr === pr && Object.entries(extra).every(([k, v]) => el.dataset[k] === v));
+};
+
+test("Enter on the Everyone toggle, a League filter, or a Show more leaves focus on that control after the repaint", () => {
+  const m = mount({ meId: P.ada, files: crowd(weekFiles(), 60) });
+  m.sheet.open({ kind: "week" });
+  const boston = () => m.all('[data-pr="card"]')[0];
+  operate(boston().querySelector('[data-pr="everyone-toggle"]'));
+  assert.ok(focusOn(m, "everyone-toggle"), "the toggle that opened the list keeps focus");
+  assert.equal(m.doc.activeElement.closest('[data-pr="card"]').dataset.id, "EIA-BOSTON/2026-12-07");
+  operate(boston().querySelector('[data-pr="everyone-more"]'));
+  assert.ok(focusOn(m, "everyone-more"), "Show more keeps focus on the button that is still there");
+  operate(boston().querySelector('[data-pr="everyone-more"]'));
+  assert.equal(boston().querySelector('[data-pr="everyone-more"]'), null, "the last page has no more button");
+  assert.ok(focusOn(m, "everyone-toggle"), "and focus falls back to the card's toggle, not the page");
+  operate(boston().querySelector('[data-pr="everyone-toggle"]'));
+  assert.ok(focusOn(m, "everyone-toggle"), "closing keeps focus too");
+  operate(m.$('[data-pr="league-filter"][data-filter="human"]'));
+  assert.ok(focusOn(m, "league-filter", { filter: "human" }), "the League filter keeps focus, on the same filter");
+  operate(m.$('[data-pr="league-more"]'));
+  assert.ok(focusOn(m, "league-more"), "the League's Show more keeps focus");
+  operate(m.$('[data-pr="league-more"]'));
+  assert.equal(m.$('[data-pr="league-more"]'), null);
+  assert.ok(focusOn(m, "league-filter", { filter: "human" }), "when the League has no more pages, focus goes to its filter");
+});
+
+test("a newer week redrawn under the focus keeps focus on the control, and a click elsewhere takes none", () => {
+  const m = mount({ meId: P.ada, now: BEFORE_PRINT });
+  m.sheet.setWeek(m.build(P.ada, BEFORE_PRINT));
+  m.sheet.open({ kind: "week" });
+  const toggle = m.all('[data-pr="card"]')[1].querySelector('[data-pr="everyone-toggle"]');
+  toggle.focus();
+  m.sheet.setWeek(m.build(P.ada, AFTER_PRINT));
+  assert.ok(focusOn(m, "everyone-toggle"), "a Print landing repaints the sheet and the toggle keeps focus");
+  assert.equal(m.doc.activeElement.closest('[data-pr="card"]').dataset.id, "EIA-OH/2026-12-07", "on the same card");
+  m.$("h2").focus();
+  m.sheet.setWeek(m.build(P.ada, AFTER_PRINT));
+  assert.ok(m.doc.activeElement.isConnected && m.doc.activeElement === m.$("h2"), "the heading the sheet focused on opening keeps focus when the minute's poll redraws");
+  const outside = m.doc.createElement("input");
+  m.doc.body.appendChild(outside);
+  outside.focus();
+  m.sheet.setWeek(m.build(P.ada, AFTER_PRINT));
+  assert.equal(m.doc.activeElement, outside, "focus that was outside the sheet is left where it was");
+});
