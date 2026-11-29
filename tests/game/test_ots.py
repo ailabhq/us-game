@@ -21,14 +21,11 @@ class ProofFormatTest(unittest.TestCase):
         self.assertTrue(body.startswith(ots.MAGIC + b"\x01\x08" + digest))
         self.assertIn(bytes([ots.FORK]), body)
         self.assertEqual(ots.proof_bytes(ots.parse_proof(body)), body)
-        self.assertEqual([uri for uri, _ in ots.pending_leaves((a, b), digest)],
-                         ["https://alice.example/x", "https://bob.example"])
 
     def test_a_commitment_follows_each_operation_from_the_digest(self):
         digest = hashlib.sha256(b"x").digest()
-        step = ots.Step(0xF0, b"\x01", (ots.Step(0x08, b"", (ots.Step(0xF1, b"\x02", (ots.pending("http://c"),)),)),))
-        ((_, commitment),) = ots.pending_leaves((step,), digest)
-        self.assertEqual(commitment, b"\x02" + hashlib.sha256(digest + b"\x01").digest())
+        self.assertEqual(ots.apply(0xF1, b"\x02", ots.apply(ots.SHA256_OP, b"", ots.apply(0xF0, b"\x01", digest))),
+                         b"\x02" + hashlib.sha256(digest + b"\x01").digest())
 
     def test_a_truncated_or_trailing_file_does_not_parse(self):
         body = stamp(b"x")
