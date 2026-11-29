@@ -5,7 +5,7 @@ name: game-lock
 # commit   Mondays every 20 minutes from 04:00 to 12:40 UTC: `lock commit` copies each passed Lock's dump and .ots from
 #          the Worker, then `turn baselines` writes the Turn's Naive and Spread. The Lock is Monday 00:00 ET, which is
 #          05:00 UTC in winter (EST) and 04:00 UTC in summer (EDT). The Worker stamps it from 04:00 to 06:55 UTC, so
-#          the runs at 05:00, 05:20, 05:40 and 06:00 UTC in winter and at 04:00, 04:20, 04:40 and 05:00 UTC in summer
+#          the runs at 05:00, 05:20 and 05:40 UTC in winter and at 04:00, 04:20 and 04:40 UTC in summer
 #          fall in the first hour after it. A Lock the Worker has not stamped yet is reported as waiting, and the next
 #          run takes it.
 # upgrade  Every hour at :35: `lock upgrade` replaces a pending .ots with its Bitcoin attestation. With no pending
