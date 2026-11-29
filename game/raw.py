@@ -19,7 +19,7 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from functools import cached_property
@@ -39,6 +39,8 @@ class Raw:
     url: str
     body: bytes
     fetched_at: datetime
+    # The Last-Modified of the reply that carried `body`, when the server sent one. A saved page has none.
+    last_modified: datetime | None = field(default=None, compare=False)
 
     @cached_property
     def evidence(self) -> Evidence:
@@ -79,21 +81,22 @@ class Live:
         started = time.monotonic()
         for wait in (*self.retry_waits, None):
             try:
-                body = self._read(url)
+                body, modified = self._read(url)
                 break
             except Exception as exc:
                 if wait is None or not _transient(exc):
                     raise
                 print(f"GET {url}: {exc}; retrying in {wait:g} s", file=sys.stderr)
                 time.sleep(wait)
-        raw = Raw(url, body, datetime.now(UTC))
+        raw = Raw(url, body, datetime.now(UTC), modified)
         self.requests += 1
         print(f"GET {url}: {len(body)} bytes in {time.monotonic() - started:.2f} s", file=sys.stderr)
         save(self.save_to, raw)
         return raw
 
     def head(self, url: str) -> datetime | None:
-        """`url`'s Last-Modified from a HEAD request, which carries no body, or None when the reply has no such header.
+        """`url`'s Last-Modified from a HEAD request, which carries no body, or None when the reply has no such header or
+        one that cannot be read.
         A request that fails raises, and is not retried: the caller falls back to the GET, which is."""
         if self.requests:
             time.sleep(self.pause)
@@ -103,16 +106,24 @@ class Live:
             stamp = response.headers.get("Last-Modified")
         self.requests += 1
         print(f"HEAD {url}: Last-Modified {stamp} in {time.monotonic() - started:.2f} s", file=sys.stderr)
-        if not stamp:
-            return None
-        modified = parsedate_to_datetime(stamp)
-        return modified.astimezone(UTC) if modified.tzinfo else modified.replace(tzinfo=UTC)
+        return _http_instant(stamp)
 
     @staticmethod
-    def _read(url: str) -> bytes:
+    def _read(url: str) -> tuple[bytes, datetime | None]:
         request = urllib.request.Request(url, headers={"User-Agent": user_agent()})
         with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
-            return response.read()
+            return response.read(), _http_instant(response.headers.get("Last-Modified"))
+
+
+def _http_instant(stamp: str | None) -> datetime | None:
+    """An HTTP date header as a UTC instant, or None when it is missing or cannot be read."""
+    if not stamp:
+        return None
+    try:
+        modified = parsedate_to_datetime(stamp)
+    except (TypeError, ValueError):
+        return None
+    return modified.astimezone(UTC) if modified.tzinfo else modified.replace(tzinfo=UTC)
 
 
 def save(directory: Path, raw: Raw) -> None:

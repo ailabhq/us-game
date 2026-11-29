@@ -39,6 +39,7 @@ def http_date(t: datetime) -> str:
 class _Bls(http.server.BaseHTTPRequestHandler):
     seen: list[tuple[str, str, str]] = []
     modified: str | None = http_date(RELEASE)
+    get_modified: str | None = "same"  # the GET's Last-Modified: "same" as the HEAD's, None, or another date
     head_status = 200
 
     def do_HEAD(self):
@@ -56,8 +57,9 @@ class _Bls(http.server.BaseHTTPRequestHandler):
         self.seen.append(("GET", self.path, self.headers["User-Agent"]))
         body = b"FAKE,2026-11,1.0,flat\n"[:21]
         self.send_response(200)
-        if self.modified:
-            self.send_header("Last-Modified", self.modified)
+        stamp = self.modified if self.get_modified == "same" else self.get_modified
+        if stamp:
+            self.send_header("Last-Modified", stamp)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -72,7 +74,7 @@ class FlatGateTest(unittest.TestCase):
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
-        _Bls.seen, _Bls.modified, _Bls.head_status = [], http_date(RELEASE), 200
+        _Bls.seen, _Bls.modified, _Bls.get_modified, _Bls.head_status = [], http_date(RELEASE), "same", 200
         self.prefix = f"http://127.0.0.1:{self.server.server_port}/pub/time.series/"
         self.url = f"{self.prefix}sm/{NAME}"
         self.tmp = Path(tempfile.mkdtemp())
@@ -143,7 +145,7 @@ class FlatGateTest(unittest.TestCase):
         self.assertEqual(self.methods(), ["HEAD", "GET"])
         self.assertEqual(gate.fetched, {NAME: raw.instant_text(RELEASE + timedelta(hours=1))})
 
-    def test_a_head_that_fails_falls_back_to_the_get_and_notes_no_version(self):
+    def test_a_head_that_fails_falls_back_to_the_get_and_notes_the_version_the_get_carried(self):
         for status in (403, 500):
             with self.subTest(status=status):
                 _Bls.seen.clear()
@@ -152,8 +154,22 @@ class FlatGateTest(unittest.TestCase):
                 page, log = self.get(gate)
                 self.assertIsInstance(page, raw.Raw)
                 self.assertEqual(self.methods(), ["HEAD", "GET"])
-                self.assertEqual(gate.fetched, {})
+                self.assertEqual(gate.fetched, {NAME: raw.instant_text(RELEASE)})
                 self.assertIn("downloading the file instead", log)
+
+    def test_the_version_noted_is_the_one_the_get_served_not_the_one_the_head_named(self):
+        newer = RELEASE + timedelta(minutes=20)
+        _Bls.modified, _Bls.get_modified = http_date(newer), http_date(RELEASE)
+        gate = self.gate({NAME: raw.instant_text(RELEASE - timedelta(days=30))})
+        page, _ = self.get(gate)
+        self.assertEqual(page.last_modified, RELEASE)
+        self.assertEqual(gate.fetched, {NAME: raw.instant_text(RELEASE)})
+        result, _ = self.get(self.gate({NAME: gate.fetched[NAME]}))
+        self.assertIsInstance(result, raw.Raw, "the HEAD still names a newer version, so the next run downloads it")
+        _Bls.get_modified = None
+        gate = self.gate()
+        self.get(gate)
+        self.assertEqual(gate.fetched, {}, "a GET with no Last-Modified notes no version, whatever the HEAD said")
 
     def test_a_reply_with_no_last_modified_is_downloaded_and_notes_no_version(self):
         _Bls.modified = None
@@ -181,6 +197,7 @@ class FakeLive:
 
     def __init__(self, modified: datetime, fetched: datetime):
         self.modified, self.fetched = modified, fetched
+        self.served = None  # the Last-Modified the GET carries; None means the HEAD's
         self.heads, self.gets, self.head_error = [], [], None
 
     def head(self, url):
@@ -191,7 +208,7 @@ class FakeLive:
 
     def __call__(self, url):
         self.gets.append(url)
-        return raw.Raw(url, b"<flat>3.1</flat>", self.fetched)
+        return raw.Raw(url, b"<flat>3.1</flat>", self.fetched, self.served or self.modified)
 
 
 class PollTest(Scenario):
@@ -272,13 +289,28 @@ class PollTest(Scenario):
         self.assertEqual(json.loads(self.state_file.read_text()), {NAME: raw.instant_text(self.live.modified)})
         self.assertNotEqual(self.snapshots(), [])
 
-    def test_a_failed_head_downloads_the_file_and_keeps_no_version(self):
+    def test_a_failed_head_downloads_the_file_and_keeps_the_version_the_get_carried(self):
         self.live.head_error = ConnectionResetError("reset")
         code, out, err = self.poll()
         self.assertEqual((code, len(self.live.gets)), (0, 1))
         self.assertIn("downloading the file instead", err)
         self.assertNotEqual(self.snapshots(), [])
-        self.assertFalse(self.state_file.exists())
+        self.assertEqual(json.loads(self.state_file.read_text()), {NAME: raw.instant_text(self.release)})
+
+    def test_a_head_naming_a_version_the_get_did_not_serve_does_not_hide_its_print(self):
+        """Two edges disagree: the HEAD names the republished file, the GET serves the old one without the Print. The
+        run keeps the old version, so the next run, whose GET serves the new file, records the Print."""
+        self.live.modified, self.live.served = self.release + timedelta(minutes=20), self.release
+        self.produces = False
+        code, _, _ = self.poll()
+        self.assertEqual((code, self.snapshots()), (0, []))
+        self.assertEqual(json.loads(self.state_file.read_text()), {NAME: raw.instant_text(self.release)})
+        self.live.served, self.produces = None, True
+        code, out, _ = self.poll()
+        self.assertEqual(code, 0)
+        self.assertNotIn("waiting:", out)
+        self.assertEqual(len(self.live.gets), 2)
+        self.assertNotEqual(self.snapshots(), [])
 
     def test_a_source_that_fails_after_the_download_keeps_no_version_so_the_next_run_downloads_it_again(self):
         def broken(now, get):
@@ -312,14 +344,20 @@ class PollTest(Scenario):
         self.assertNotEqual(self.snapshots(), [])
         self.assertFalse(self.state_file.exists())
 
-    def test_a_state_file_that_is_not_flat_file_names_and_instants_is_refused(self):
-        for bad in ("[]", '{"sm.data.0.Current": 5}', '{"sm.data.0.Current": "yesterday"}', "{"):
+    def test_a_state_file_that_cannot_be_read_is_ignored_with_a_warning_and_replaced(self):
+        """fetch-state.json only saves downloads. A broken one must cost one download, never stop every source."""
+        for bad in (b"[]", b'{"sm.data.0.Current": 5}', b'{"sm.data.0.Current": "yesterday"}', b"{", b"", b"null",
+                    b"\xff\xfe\x00binary"):
             with self.subTest(bad=bad):
-                self.state_file.write_text(bad)
+                self.live.gets.clear()
+                for q in self.snapshots():
+                    settlement.print_path(self.data, "2026-W50", q).unlink()
+                self.state_file.write_bytes(bad)
                 code, _, err = self.poll()
-                self.assertEqual(code, 1)
-                self.assertIn("prints poll:", err)
-                self.assertEqual(self.live.gets, [])
+                self.assertEqual(code, 0, err)
+                self.assertIn("prints poll: ignoring", err)
+                self.assertEqual(self.live.gets, [FLAT])
+                self.assertEqual(json.loads(self.state_file.read_text()), {NAME: raw.instant_text(self.release)})
 
 
 if __name__ == "__main__":

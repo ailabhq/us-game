@@ -465,15 +465,21 @@ def cmd_lock_upgrade(args) -> int:
 
 
 def _fetch_state(data: Path) -> dict[str, str]:
-    """fetch-state.json: each BLS flat file's name and the Last-Modified of the version a `prints poll` last downloaded."""
+    """fetch-state.json: each BLS flat file's name and the Last-Modified of the version a `prints poll` last downloaded.
+    The file only saves downloads, so one that cannot be read as that is ignored with a warning rather than refused: the
+    worst case is one more download of each flat file that is due, and the run writes a good file in its place."""
     path = data / FETCH_STATE
     if not path.exists():
         return {}
-    doc = settlement.read_json(path)
-    if not isinstance(doc, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in doc.items()):
-        raise settlement.Refused(f"{path}: not an object of flat file names and Last-Modified instants")
-    for stamp in doc.values():
-        settlement.instant_of(stamp, f"{path} Last-Modified")
+    try:
+        doc = settlement.read_json(path)
+        if not isinstance(doc, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in doc.items()):
+            raise ValueError("not an object of flat file names and Last-Modified instants")
+        for stamp in doc.values():
+            settlement.instant_of(stamp, "Last-Modified")
+    except (settlement.Refused, OSError, ValueError) as exc:
+        print(f"prints poll: ignoring {path}: {exc}; each flat file that is due is downloaded again", file=sys.stderr)
+        return {}
     return doc
 
 

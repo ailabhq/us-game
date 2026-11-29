@@ -114,7 +114,9 @@ class FlatGate:
 
     `state` maps a flat file's name to the Last-Modified text of the version that was downloaded. `fetched` collects
     the versions this run downloaded, for the caller to keep once the source finished, and `waiting` the files it
-    skipped, for the caller to report."""
+    skipped, for the caller to report. The version kept is the GET reply's own Last-Modified, not the HEAD's: two
+    replies can come from edges that hold different versions, and keeping the HEAD's would mark a version as read that
+    this run never downloaded, so a Print it holds would wait for the next republication."""
 
     def __init__(self, inner: Get, state: Mapping[str, str], not_before: datetime, prefix: str = FLAT_PREFIX) -> None:
         self.inner, self.state, self.not_before, self.prefix = inner, state, not_before, prefix
@@ -137,8 +139,8 @@ class FlatGate:
                 self.waiting[name] = NotRepublished(url, modified)
                 raise self.waiting[name]
         page = self.inner(url)
-        if modified is not None:
-            self.fetched[name] = stamp
+        if page.last_modified is not None:
+            self.fetched[name] = instant_text(page.last_modified)
         return page
 
 
