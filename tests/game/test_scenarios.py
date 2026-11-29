@@ -10,9 +10,10 @@ from datetime import date, datetime
 from pathlib import Path
 
 from game import baselines as bl
-from game import scenarios, turns
+from game import scenarios
 from game.__main__ import main
 from game.clock import ET, lock_at, turn_id
+from game.common import instant_ms
 from game.ledger import LEDGER_DIR, Ledger, path_for
 from game.sources import dol_claims, eia
 
@@ -92,9 +93,9 @@ class PacketTest(unittest.TestCase):
                         release = {"id": due.id, "at": due.at}
                     else:
                         release = {"id": first.release_id, "at": first.first_seen_at}
-                    self.assertEqual(q["release"], {"id": release["id"], "at": turns.instant(release["at"])})
+                    self.assertEqual(q["release"], {"id": release["id"], "at": instant_ms(release["at"])})
                     self.assertEqual(turn_id(release["at"]), doc["turn"])
-                    self.assertEqual(q["print"]["first_seen_at"], turns.instant(first.first_seen_at))
+                    self.assertEqual(q["print"]["first_seen_at"], instant_ms(first.first_seen_at))
 
     def test_every_print_is_the_ledgers_first_print(self):
         seen = 0

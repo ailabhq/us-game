@@ -19,10 +19,10 @@ import urllib.parse
 import urllib.request
 from datetime import datetime
 
-from . import raw
+from . import players, raw
 from .clock import lock_at
+from .common import instant_ms
 from .raw import user_agent
-from .turns import instant
 
 TIMEOUT_SECONDS = 60
 
@@ -55,7 +55,7 @@ class Worker:
     def _call(self, method: str, path: str, *, operator: bool, body: dict | None = None) -> bytes:
         headers = {"User-Agent": user_agent()}
         if self.now is not None:
-            headers["X-Dev-Now"] = instant(self.now)
+            headers["X-Dev-Now"] = instant_ms(self.now)
         if operator:
             headers["Authorization"] = f"Bearer {self.token}"
         data = None
@@ -113,21 +113,9 @@ def _changed(doc) -> list[str]:
 
 
 def _players(doc) -> dict:
-    """The shape `settle` reads: a `players` list whose rows have a text `id` and, when set, a
-    `retired_at` and `deleted_at` that are instants with a time zone."""
-    if not isinstance(doc, dict) or not isinstance(doc.get("players"), list):
-        raise ValueError(f'the Worker answered {_shown(doc)}, not {{"players": [...]}}')
-    for row in doc["players"]:
-        if not isinstance(row, dict) or not isinstance(row.get("id"), str):
-            raise ValueError(f"the Worker listed a Player that is not an object with a text id: {_shown(row)}")
-        for key in ("retired_at", "deleted_at"):
-            if row.get(key) is not None:
-                try:
-                    ok = datetime.fromisoformat(row[key]).tzinfo is not None
-                except (TypeError, ValueError):
-                    ok = False
-                if not ok:
-                    raise ValueError(f"the Worker gave Player {row['id']} a {key} of {row[key]!r}, not an instant with a time zone")
+    """`players export`'s check of the Worker's answer, before anything is written: the shape every reader of players.json
+    takes."""
+    players.parse(doc, "the Worker's players")
     return doc
 
 
@@ -142,5 +130,5 @@ def questions_payload(packet: dict) -> list[dict]:
     out = []
     for q in packet["questions"]:
         turn = q.get("moved_to", packet["turn"])
-        out.append({"id": q["id"], "turn": turn, "lock_at": instant(lock_at(turn))})
+        out.append({"id": q["id"], "turn": turn, "lock_at": instant_ms(lock_at(turn))})
     return sorted(out, key=lambda q: q["id"])

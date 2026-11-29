@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import gzip
 import hashlib
-import json
 import os
 import re
 import urllib.error
@@ -30,6 +29,7 @@ from pathlib import Path
 
 from . import raw
 from .clock import lock_at
+from .common import instant_exact, write_bytes, write_json, write_new
 from .model import Print
 from .ots import (
     Attestation,
@@ -45,6 +45,7 @@ from .ots import (
 )
 from .settlement import (
     Refused,
+    check_dump,
     dump_path,
     lock_name,
     ots_path,
@@ -52,10 +53,7 @@ from .settlement import (
     packets,
     print_path,
     turn_dir,
-    write_bytes,
-    write_json,
 )
-from .turns import instant
 
 MAX_REPLY = 1 << 16
 CALENDAR_TIMEOUT = 30
@@ -169,14 +167,14 @@ def _commit(data: Path, worker, turn: str) -> LockResult | None:
     have_dump, have_ots = dump_file.exists(), ots_file.exists()
     try:
         if have_dump and have_ots:
-            check_pair(turn, dump_file.read_bytes(), ots_file.read_bytes())
+            check_dump(turn, dump_file.read_bytes(), ots_file.read_bytes())
             return None
         dump = dump_file.read_bytes() if have_dump else worker.lock_dump(name)
         ots = ots_file.read_bytes() if have_ots else (worker.lock_ots(name) if dump is not None else None)
         if dump is None or ots is None:
             missing = "dump" if dump is None else ".ots"
             return LockResult(turn, name, "waiting", f"the Worker serves no {missing} for it yet")
-        check_pair(turn, dump, ots)
+        check_dump(turn, dump, ots)
         if not have_ots:
             _create(ots_file, ots)
         if not have_dump:
@@ -189,42 +187,11 @@ def _commit(data: Path, worker, turn: str) -> LockResult | None:
     return LockResult(turn, name, "committed", sha)
 
 
-def check_pair(turn: str, dump: bytes, ots: bytes) -> None:
-    """Refuses a dump that is not the dump of `turn`'s Lock, an `.ots` that does not parse or runs
-    past the reference client's size limits, and a dump whose sha256 is not the `.ots` digest."""
-    try:
-        doc = json.loads(dump)
-    except json.JSONDecodeError as exc:
-        raise Refused(f"the dump of {turn} is not JSON: {exc}") from exc
-    if not isinstance(doc, dict) or doc.get("lock_at") != instant(lock_at(turn)):
-        raise Refused(f"the dump is not the dump of {turn}'s Lock {instant(lock_at(turn))}")
-    try:
-        proof = parse_proof(ots)
-        check_timestamp(proof.timestamp, proof.digest)
-    except ValueError as exc:
-        raise Refused(f"the .ots of {turn} is not a valid proof: {exc}") from exc
-    digest = hashlib.sha256(dump).digest()
-    if digest != proof.digest:
-        raise Refused(f"the dump's sha256 {digest.hex()} differs from the digest {proof.digest.hex()} "
-                      f"inside its .ots, so neither is written or replaced")
-
-
 def _create(path: Path, body: bytes) -> None:
-    """Writes a file that does not exist: the bytes go to a temporary file in the same folder,
-    which is linked to `path` only when they are all on disk. A crash or a full disk leaves no
-    truncated file at `path`, and a file already there is never replaced (ADR 0001)."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
     try:
-        with tmp.open("wb") as f:
-            f.write(body)
-            f.flush()
-            os.fsync(f.fileno())
-        os.link(tmp, path)
+        write_new(path, body)
     except FileExistsError as exc:
         raise Refused(f"{path} exists; a committed file is never rewritten") from exc
-    finally:
-        tmp.unlink(missing_ok=True)
 
 
 def upgrade_locks(data: Path, fetch: Fetch = calendar_fetch) -> list[LockResult]:
@@ -319,7 +286,7 @@ def snapshot(data: Path, turn: str, question: str, p: Print, bodies: dict[str, b
         "question": question,
         "release": p.release_id,
         "url": p.evidence.url,
-        "fetched_at": instant(p.evidence.fetched_at),
+        "fetched_at": instant_exact(p.evidence.fetched_at),
         "sha256": sha,
         "fetched_sha256": p.evidence.sha256,
     }

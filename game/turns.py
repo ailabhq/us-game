@@ -15,11 +15,9 @@ Files under the data folder, default web/data/game:
 
 from __future__ import annotations
 
-import json
-import os
 from collections.abc import Callable, Container, Iterable, Mapping
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from functools import cache
 from pathlib import Path
 from types import ModuleType
@@ -27,6 +25,7 @@ from types import ModuleType
 from . import baselines as bl
 from . import draw
 from .clock import ET, lock_at, turn_id
+from .common import instant_ms, parse_instant, read_json, write_json
 from .ledger import Ledger, path_for, series_json
 from .model import Month, Period, Release, Series
 from .raw import Get
@@ -83,12 +82,6 @@ def _step(turn: str, days: int) -> str:
     return f"{year}-W{week:02d}"
 
 
-def instant(t: datetime) -> str:
-    """ISO 8601 UTC with milliseconds. The Worker compares these as text, so every one has this form."""
-    t = t.astimezone(UTC)
-    return f"{t:%Y-%m-%dT%H:%M:%S}.{t.microsecond // 1000:03d}Z"
-
-
 def calendar(
     scheduled: Callable[[datetime], Iterable[Iterable[Release]]], now: datetime, postponed: Mapping[str, Postponement],
     written: Mapping[str, frozenset[Question]],
@@ -108,7 +101,7 @@ def calendar(
             found, mine = then, mine | _questions(then)
         if not mine:
             raise Refused(f"postponements.json: no written packet lists Release {p.release}, and no source schedules "
-                          f"it as of now or as of its announcement at {instant(p.announced_at)}")
+                          f"it as of now or as of its announcement at {instant_ms(p.announced_at)}")
         series = set(found.series) if found else set()
         for rid, r in list(merged.items()):
             if rid != p.release and _questions(r) & mine:
@@ -164,11 +157,11 @@ def open(turn: str, now: datetime, inputs: Inputs) -> tuple[dict, bool]:
         written = _written(inputs.data)
         releases = calendar(scheduled, now, postponed, written)
         packet = _draw_packet(turn, now, releases, inputs, _featured(inputs.data, turn), postponed, written, recorded)
-        _write(path, packet)
+        write_json(path, packet)
     else:
-        packet = _read(path)
-    _write(inputs.data / "current.json", {"open": turn, "previous": previous_turn(turn)})
-    _write(inputs.data / "series.json", {sid: series_json(s) for sid, s in sorted(inputs.series.items())})
+        packet = read_json(path)
+    write_json(inputs.data / "current.json", {"open": turn, "previous": previous_turn(turn)})
+    write_json(inputs.data / "series.json", {sid: series_json(s) for sid, s in sorted(inputs.series.items())})
     return packet, drawn
 
 
@@ -204,8 +197,8 @@ def _draw_packet(
     for release_id, (holder, kept) in carried.items():
         if any("moved_to" not in q for q in kept):
             raise Refused(f"{holder}'s packet does not mark the Questions of Release {release_id} moved; run turn "
-                          f"baselines --now {instant(lock_at(holder))} first")
-        moved = {"id": release_id, "at": instant(postponed[release_id].at)}
+                          f"baselines --now {instant_ms(lock_at(holder))} first")
+        moved = {"id": release_id, "at": instant_ms(postponed[release_id].at)}
         for q in kept:
             s = ledgers.series(series[q["series"]["id"]])
             if s.discontinued is not None:
@@ -218,8 +211,8 @@ def _draw_packet(
             questions.append({**built, "carried_from": q.get("carried_from", holder)})
     return {
         "turn": turn,
-        "lock_at": instant(lock_at(turn)),
-        "as_of": instant(now),
+        "lock_at": instant_ms(lock_at(turn)),
+        "as_of": instant_ms(now),
         "seed": slate.seed,
         "featured": [{"series": s.featured, "replaces": s.replaces} for s in slate.swaps],
         "releases": [
@@ -237,7 +230,7 @@ def refresh(turn: str, now: datetime, inputs: Inputs) -> bool:
     `now`, and marks Questions whose Release moved out of the Turn. `scale` never changes. Returns
     whether the packet changed; `as_of` moves only then."""
     if now >= lock_at(turn):
-        raise Refused(f"{turn} locked at {instant(lock_at(turn))}; turn refresh no longer runs on it")
+        raise Refused(f"{turn} locked at {instant_ms(lock_at(turn))}; turn refresh no longer runs on it")
     path, packet = _packet(inputs.data, turn)
     scheduled = inputs.scheduled()
     postponed, recorded = _checked_postponements(inputs, scheduled, now)
@@ -260,7 +253,7 @@ def refresh(turn: str, now: datetime, inputs: Inputs) -> bool:
         questions.append(built)
     if questions == packet["questions"]:
         return False
-    _write(path, {**packet, "as_of": instant(now), "questions": questions})
+    write_json(path, {**packet, "as_of": instant_ms(now), "questions": questions})
     return True
 
 
@@ -291,10 +284,10 @@ def baselines(turn: str, inputs: Inputs) -> dict:
         except bl.Ineligible as exc:
             raise Refused(f"{q['id']}: no Baselines at lock: {exc}") from exc
         out.append({"id": q["id"], **_baselines_json(b, s.decimals), "scale": q["scale"]})
-    doc = {"turn": turn, "lock_at": instant(locked), "questions": out}
+    doc = {"turn": turn, "lock_at": instant_ms(locked), "questions": out}
     if questions != packet["questions"]:
-        _write(path, {**packet, "questions": questions})
-    _write(inputs.data / "turns" / turn / "baselines.json", doc)
+        write_json(path, {**packet, "questions": questions})
+    write_json(inputs.data / "turns" / turn / "baselines.json", doc)
     return doc
 
 
@@ -302,7 +295,7 @@ def _packet(data: Path, turn: str) -> tuple[Path, dict]:
     path = data / "turns" / turn / "packet.json"
     if not path.exists():
         raise Refused(f"{turn} has no packet; run turn open first")
-    return path, _read(path)
+    return path, read_json(path)
 
 
 def _discontinued(s: Series) -> str:
@@ -332,11 +325,11 @@ def _checked_postponements(
 def _check_settled(data: Path, every: Mapping[str, Postponement]) -> None:
     for path in sorted((data / "turns").glob("*/baselines.json")):
         turn = path.parent.name
-        settled = {q["id"] for q in _read(path)["questions"]}
-        for q in _read(path.with_name("packet.json"))["questions"]:
+        settled = {q["id"] for q in read_json(path)["questions"]}
+        for q in read_json(path.with_name("packet.json"))["questions"]:
             rid = q["release"]["id"]
             if q["id"] in settled and _moved_to(rid, turn, every):
-                lock = instant(lock_at(turn))
+                lock = instant_ms(lock_at(turn))
                 raise Refused(f"postponements.json: {turn}'s Baselines settled the Questions of Release {rid} at its "
                               f"Lock {lock}, so a delay announced before then would settle them twice; set its "
                               f"announced_at to {lock} or later")
@@ -344,7 +337,7 @@ def _check_settled(data: Path, every: Mapping[str, Postponement]) -> None:
 
 def _written(data: Path) -> dict[str, frozenset[Question]]:
     """Each Release a written packet lists, by id, with its (Series, period) pairs."""
-    return {rid: pairs for path in sorted((data / "turns").glob("*/packet.json")) for rid, pairs in _pairs(_read(path)).items()}
+    return {rid: pairs for path in sorted((data / "turns").glob("*/packet.json")) for rid, pairs in _pairs(read_json(path)).items()}
 
 
 def _pairs(packet: dict) -> dict[str, frozenset[Question]]:
@@ -355,7 +348,7 @@ def _postponements(data: Path) -> dict[str, Postponement]:
     path = data / "postponements.json"
     if not path.exists():
         return {}
-    entries = _read(path)
+    entries = read_json(path)
     keys = {"release", "at", "announced_at"}
     if not isinstance(entries, list) or not all(
         isinstance(d, dict) and set(d) == keys and all(isinstance(v, str) for v in d.values()) for d in entries
@@ -363,7 +356,7 @@ def _postponements(data: Path) -> dict[str, Postponement]:
         raise ValueError(f"{path}: expected a list of {{\"release\", \"at\", \"announced_at\"}} objects with text values")
     found = {}
     for d in entries:
-        p = Postponement(d["release"], _instant(d["at"]), _instant(d["announced_at"]))
+        p = Postponement(d["release"], parse_instant(d["at"], str(path)), parse_instant(d["announced_at"], str(path)))
         if p.release in found:
             raise ValueError(f"{path}: Release {p.release} is postponed twice; keep its latest date only")
         found[p.release] = p
@@ -374,7 +367,7 @@ def _featured(data: Path, turn: str) -> list[str]:
     path = data / "featured" / f"{turn}.json"
     if not path.exists():
         return []
-    doc = _read(path)
+    doc = read_json(path)
     if not (isinstance(doc, dict) and set(doc) == {"featured"} and isinstance(doc["featured"], list)
             and all(isinstance(sid, str) for sid in doc["featured"])):
         raise Refused(f'{path}: expected {{"featured": [<series id>, ...]}}')
@@ -438,7 +431,7 @@ def _baselines_json(b: bl.Baselines, decimals: int) -> dict:
 
 
 def _release_json(r: Release) -> dict:
-    return {"id": r.id, "at": instant(r.at)}
+    return {"id": r.id, "at": instant_ms(r.at)}
 
 
 def _moved_to(release_id: str, holder: str, postponed: Mapping[str, Postponement]) -> str | None:
@@ -461,7 +454,7 @@ def _held(turn: str, data: Path, postponed: Mapping[str, Postponement]) -> dict[
         if turn_id(p.at) != turn:
             continue
         for path in packets:
-            if questions := [q for q in _read(path)["questions"] if q["release"]["id"] == release_id]:
+            if questions := [q for q in read_json(path)["questions"] if q["release"]["id"] == release_id]:
                 out[release_id] = (path.parent.name, questions)
                 break
     return out
@@ -490,28 +483,3 @@ def current(declared: Series, header: Series | None) -> Series:
     if declared.discontinued is not None or header is None or header.discontinued is None:
         return declared
     return replace(declared, discontinued=header.discontinued)
-
-
-def _instant(text: str) -> datetime:
-    t = datetime.fromisoformat(text)
-    if t.tzinfo is None:
-        raise ValueError(f"instant {text!r} needs a time zone")
-    return t
-
-
-def _read(path: Path):
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
-        raise ValueError(f"{path}: not JSON: {exc}") from exc
-
-
-def _write(path: Path, doc) -> None:
-    """Compact JSON, because the browser and every Agent download the packet."""
-    text = json.dumps(doc, separators=(",", ":"), ensure_ascii=False) + "\n"
-    if path.exists() and path.read_text(encoding="utf-8") == text:
-        return
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, path)

@@ -27,7 +27,7 @@ from http.client import HTTPException
 from pathlib import Path
 
 from ..clock import ET
-from ..ledger import instant_text
+from ..common import instant_exact
 from ..model import Month, Release
 from ..raw import Get, Raw, user_agent
 
@@ -96,7 +96,7 @@ class NotRepublished(Exception):
 
     def __init__(self, url: str, last_modified: datetime) -> None:
         self.name, self.last_modified = url.rsplit("/", 1)[-1], last_modified
-        super().__init__(f"waiting: {self.name} not republished since {instant_text(last_modified)}")
+        super().__init__(f"waiting: {self.name} not republished since {instant_exact(last_modified)}")
 
 
 class FlatGate:
@@ -134,13 +134,13 @@ class FlatGate:
             print(f"HEAD {url}: {exc}; downloading the file instead", file=sys.stderr)
             modified = None
         if modified is not None:
-            stamp = instant_text(modified)
+            stamp = instant_exact(modified)
             if modified < self.not_before or self.state.get(name) == stamp:
                 self.waiting[name] = NotRepublished(url, modified)
                 raise self.waiting[name]
         page = self.inner(url)
         if page.last_modified is not None:
-            self.fetched[name] = instant_text(page.last_modified)
+            self.fetched[name] = instant_exact(page.last_modified)
         return page
 
 

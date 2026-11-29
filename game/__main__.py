@@ -73,7 +73,6 @@ from __future__ import annotations
 import argparse
 import math
 import sys
-from collections.abc import Iterable
 from dataclasses import replace
 from datetime import UTC, datetime
 from http.client import HTTPException
@@ -83,8 +82,9 @@ from types import ModuleType
 from . import feeds, league, ledger, proofs, raw, scenarios, settlement, turns, worker_client
 from .baselines import WINDOW, Baselines, Ineligible, baselines, printed
 from .clock import ET, lock_at, turn_id
+from .common import instant_exact, instant_ms, parse_instant, read_json, write_json
 from .ledger import Conflict, Ledger
-from .model import Forecast, Period, Print, Series, Week
+from .model import Forecast, Period, Print, Week
 from .scoring import settle
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -96,12 +96,9 @@ UPCOMING = 5
 
 def _instant(text: str) -> datetime:
     try:
-        t = datetime.fromisoformat(text)
+        return parse_instant(text).astimezone(UTC)
     except ValueError as exc:
-        raise argparse.ArgumentTypeError(f"{text!r} is not an ISO instant") from exc
-    if t.tzinfo is None:
-        raise argparse.ArgumentTypeError(f"{text!r} needs a time zone, such as 2026-12-07T05:00Z")
-    return t.astimezone(UTC)
+        raise argparse.ArgumentTypeError(str(exc)) from exc
 
 
 def _finite(text: str) -> float:
@@ -149,7 +146,7 @@ def cmd_baselines(args) -> int:
     _, led = _load(args.ledger, args.series_id)
     s = led.series
     print(f"series: {s.id} ({s.adjustment}, {s.cadence}, {s.unit}, decimals {s.decimals})")
-    print(f"as of: {args.now.isoformat().replace('+00:00', 'Z')}")
+    print(f"as of: {instant_exact(args.now)}")
     try:
         values, b = _next_question(led, args.now)
     except Ineligible as exc:
@@ -234,15 +231,14 @@ def _getter(args, source: str) -> raw.Get:
     return raw.Live((args.raw or LIVE_RAW_DIR) / source)
 
 
-def _record_all(
-    directory: Path, declared: Iterable[Series], prints: list[Print], voids_to_discontinue: int | None = None
-) -> tuple[list[tuple[Path, Ledger]], int, list[str]]:
-    """Records the Prints in memory. Returns the ledgers to save, the number of new Prints, and the
+def _record_all(directory: Path, mod: ModuleType, prints: list[Print]) -> tuple[list[tuple[Path, Ledger]], int, list[str]]:
+    """Records the Prints of source `mod` in memory. Returns the ledgers to save, the number of new Prints, and the
     errata candidates: Prints whose reading differs from the one the ledger holds, which stays.
 
-    With `voids_to_discontinue`, a Series whose latest that many Prints are Voids is discontinued
+    With the source's `VOIDS_TO_DISCONTINUE`, a Series whose latest that many Prints are Voids is discontinued
     and takes no further Void. Its next value lifts the flag. A reason the source declares wins."""
-    by_id = {s.id: s for s in declared}
+    by_id = {s.id: s for s in mod.SERIES}
+    voids_to_discontinue = getattr(mod, "VOIDS_TO_DISCONTINUE", None)
     opened: dict[str, Ledger] = {}
     changed: set[str] = set()
     new, candidates = 0, []
@@ -300,9 +296,7 @@ def _collect(args, step: str) -> int:
         prints = getattr(mod, step)(args.now, _getter(args, args.source))
         if step == "fetch_latest":
             prints = [_seen_since_the_last_lock(p, args.now) for p in prints]
-        changed, new, candidates = _record_all(
-            args.ledger, mod.SERIES, prints, getattr(mod, "VOIDS_TO_DISCONTINUE", None)
-        )
+        changed, new, candidates = _record_all(args.ledger, mod, prints)
     except (OSError, HTTPException, ValueError) as exc:
         sys.exit(f"{args.source} {args.command}: {exc}")
     for path, led in changed:
@@ -329,13 +323,13 @@ def cmd_schedule(args) -> int:
     except (OSError, HTTPException, ValueError) as exc:
         sys.exit(f"{args.source} schedule: {exc}")
     upcoming = sorted((r for r in releases if r.at >= args.now), key=lambda r: r.at)[:UPCOMING]
-    now = ledger.instant_text(args.now)
+    now = instant_exact(args.now)
     if not upcoming:
         print(f"{args.source}: no Release scheduled at or after {now}")
         return 1
     print(f"{args.source}: next Releases at or after {now}")
     for r in upcoming:
-        print(f"{r.id}: {r.at.astimezone(ET):%a %d %b %Y %H:%M} ET ({ledger.instant_text(r.at)})")
+        print(f"{r.id}: {r.at.astimezone(ET):%a %d %b %Y %H:%M} ET ({instant_exact(r.at)})")
     return 0
 
 
@@ -363,7 +357,7 @@ TURN_ERRORS = (turns.Refused, OSError, HTTPException, ValueError)
 
 
 def _when(t: str) -> str:
-    return f"{datetime.fromisoformat(t).astimezone(ET):%a %d %b %Y %H:%M} ET"
+    return f"{parse_instant(t).astimezone(ET):%a %d %b %Y %H:%M} ET"
 
 
 def cmd_turn_open(args) -> int:
@@ -394,7 +388,7 @@ def cmd_turn_refresh(args) -> int:
         changed = turns.refresh(turn, args.now, _turn_inputs(args))
     except TURN_ERRORS as exc:
         sys.exit(f"turn refresh {turn}: {exc}")
-    print(f"{turn}: " + (f"packet rebuilt as of {turns.instant(args.now)}" if changed else "no new Print; packet unchanged"))
+    print(f"{turn}: " + (f"packet rebuilt as of {instant_ms(args.now)}" if changed else "no new Print; packet unchanged"))
     return 0
 
 
@@ -432,7 +426,7 @@ def cmd_questions_sync(args) -> int:
     if not path.exists():
         sys.exit(f"questions sync {turn}: {turn} has no packet; run turn open first")
     try:
-        payload = worker_client.questions_payload(settlement.read_json(path))
+        payload = worker_client.questions_payload(read_json(path))
         changed = _worker(args, True).sync_questions(payload)
     except WORKER_ERRORS as exc:
         sys.exit(f"questions sync {turn}: {exc}")
@@ -472,11 +466,11 @@ def _fetch_state(data: Path) -> dict[str, str]:
     if not path.exists():
         return {}
     try:
-        doc = settlement.read_json(path)
+        doc = read_json(path)
         if not isinstance(doc, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in doc.items()):
             raise ValueError("not an object of flat file names and Last-Modified instants")
         for stamp in doc.values():
-            settlement.instant_of(stamp, "Last-Modified")
+            parse_instant(stamp, "Last-Modified")
     except (settlement.Refused, OSError, ValueError) as exc:
         print(f"prints poll: ignoring {path}: {exc}; each flat file that is due is downloaded again", file=sys.stderr)
         return {}
@@ -505,7 +499,7 @@ def cmd_prints_poll(args) -> int:
         pages = proofs.Recorder(gate)
         try:
             prints = [_seen_since_the_last_lock(p, args.now) for p in mod.fetch_latest(args.now, pages)]
-            changed, new, candidates = _record_all(args.ledger, mod.SERIES, prints)
+            changed, new, candidates = _record_all(args.ledger, mod, prints)
             held = {led.series.id: led for _, led in changed}
             answers = [
                 (p, d) for p in prints
@@ -536,7 +530,7 @@ def cmd_prints_poll(args) -> int:
     if state != loaded:
         # What this run downloaded is kept even when the turn refresh below fails, and the job commits it.
         try:
-            settlement.write_json(args.data / FETCH_STATE, state)
+            write_json(args.data / FETCH_STATE, state)
         except OSError as exc:
             print(f"prints poll: {args.data / FETCH_STATE}: {exc}", file=sys.stderr)
             failed = True
@@ -582,7 +576,7 @@ def cmd_players_export(args) -> int:
         doc = _worker(args, True).players()
     except WORKER_ERRORS as exc:
         sys.exit(f"players export: {exc}")
-    written = settlement.write_json(args.data / "players.json", doc)
+    written = write_json(args.data / "players.json", doc)
     print(f"players.json: {len(doc['players'])} Players, {'written' if written else 'unchanged'}")
     return 0
 

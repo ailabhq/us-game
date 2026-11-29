@@ -20,6 +20,8 @@ from unittest import mock
 
 from game import __main__ as game_main
 from game import raw, settlement, turns
+from game.common import instant_exact
+from game.ledger import Ledger, path_for
 from game.model import Print, Week
 from game.sources import _bls
 
@@ -126,44 +128,44 @@ class FlatGateTest(unittest.TestCase):
                 page, _ = self.get(gate)
                 self.assertEqual(page.body, b"FAKE,2026-11,1.0,flat\n"[:21])
                 self.assertEqual(self.methods(), ["HEAD", "GET"])
-                self.assertEqual(gate.fetched, {NAME: raw.instant_text(modified)})
+                self.assertEqual(gate.fetched, {NAME: instant_exact(modified)})
                 self.assertEqual(gate.waiting, {})
 
     def test_the_version_an_earlier_run_downloaded_is_not_downloaded_again(self):
-        state = {NAME: raw.instant_text(RELEASE)}
+        state = {NAME: instant_exact(RELEASE)}
         for _ in range(3):
             result, _ = self.get(self.gate(state))
             self.assertIsInstance(result, _bls.NotRepublished)
         self.assertEqual(self.methods(), ["HEAD"] * 3)
 
     def test_a_new_last_modified_downloads_it_again(self):
-        state = {NAME: raw.instant_text(RELEASE)}
+        state = {NAME: instant_exact(RELEASE)}
         _Bls.modified = http_date(RELEASE + timedelta(hours=1))
         gate = self.gate(state)
         page, _ = self.get(gate)
         self.assertIsInstance(page, raw.Raw)
         self.assertEqual(self.methods(), ["HEAD", "GET"])
-        self.assertEqual(gate.fetched, {NAME: raw.instant_text(RELEASE + timedelta(hours=1))})
+        self.assertEqual(gate.fetched, {NAME: instant_exact(RELEASE + timedelta(hours=1))})
 
     def test_a_head_that_fails_falls_back_to_the_get_and_notes_the_version_the_get_carried(self):
         for status in (403, 500):
             with self.subTest(status=status):
                 _Bls.seen.clear()
                 _Bls.head_status = status
-                gate = self.gate({NAME: raw.instant_text(RELEASE)})
+                gate = self.gate({NAME: instant_exact(RELEASE)})
                 page, log = self.get(gate)
                 self.assertIsInstance(page, raw.Raw)
                 self.assertEqual(self.methods(), ["HEAD", "GET"])
-                self.assertEqual(gate.fetched, {NAME: raw.instant_text(RELEASE)})
+                self.assertEqual(gate.fetched, {NAME: instant_exact(RELEASE)})
                 self.assertIn("downloading the file instead", log)
 
     def test_the_version_noted_is_the_one_the_get_served_not_the_one_the_head_named(self):
         newer = RELEASE + timedelta(minutes=20)
         _Bls.modified, _Bls.get_modified = http_date(newer), http_date(RELEASE)
-        gate = self.gate({NAME: raw.instant_text(RELEASE - timedelta(days=30))})
+        gate = self.gate({NAME: instant_exact(RELEASE - timedelta(days=30))})
         page, _ = self.get(gate)
         self.assertEqual(page.last_modified, RELEASE)
-        self.assertEqual(gate.fetched, {NAME: raw.instant_text(RELEASE)})
+        self.assertEqual(gate.fetched, {NAME: instant_exact(RELEASE)})
         result, _ = self.get(self.gate({NAME: gate.fetched[NAME]}))
         self.assertIsInstance(result, raw.Raw, "the HEAD still names a newer version, so the next run downloads it")
         _Bls.get_modified = None
@@ -173,7 +175,7 @@ class FlatGateTest(unittest.TestCase):
 
     def test_a_reply_with_no_last_modified_is_downloaded_and_notes_no_version(self):
         _Bls.modified = None
-        gate = self.gate({NAME: raw.instant_text(RELEASE)})
+        gate = self.gate({NAME: instant_exact(RELEASE)})
         page, _ = self.get(gate)
         self.assertIsInstance(page, raw.Raw)
         self.assertEqual((self.methods(), gate.fetched), (["HEAD", "GET"], {}))
@@ -187,7 +189,7 @@ class FlatGateTest(unittest.TestCase):
 
     def test_a_getter_with_no_head_is_passed_through_as_an_offline_run_is(self):
         pages = {self.url: raw.Raw(self.url, b"saved", datetime(2026, 12, 4, 16, tzinfo=UTC))}
-        gate = self.gate({NAME: raw.instant_text(RELEASE)}, inner=lambda url: pages[url])
+        gate = self.gate({NAME: instant_exact(RELEASE)}, inner=lambda url: pages[url])
         self.assertEqual(gate(self.url).body, b"saved")
         self.assertEqual((gate.fetched, gate.waiting, _Bls.seen), ({}, {}, []))
 
@@ -258,7 +260,7 @@ class PollTest(Scenario):
         self.live.modified = self.release - timedelta(days=3)
         code, out, err = self.poll()
         self.assertEqual(code, 0, err)
-        self.assertIn(f"waiting: {NAME} not republished since {raw.instant_text(self.live.modified)}", out)
+        self.assertIn(f"waiting: {NAME} not republished since {instant_exact(self.live.modified)}", out)
         self.assertEqual((self.live.heads, self.live.gets), ([FLAT], []))
         self.assertEqual(self.snapshots(), [])
         self.assertFalse(self.state_file.exists())
@@ -268,7 +270,7 @@ class PollTest(Scenario):
         self.assertEqual(code, 0, err)
         self.assertEqual((self.live.heads, self.live.gets), ([FLAT], [FLAT]))
         self.assertEqual(len(self.snapshots()), len([q for q in self.ids if q.startswith("GAS")]))
-        self.assertEqual(json.loads(self.state_file.read_text()), {NAME: raw.instant_text(self.release)})
+        self.assertEqual(json.loads(self.state_file.read_text()), {NAME: instant_exact(self.release)})
         self.assertNotIn("waiting:", out)
 
     def test_a_print_still_absent_is_not_downloaded_again_until_last_modified_changes(self):
@@ -276,17 +278,17 @@ class PollTest(Scenario):
         code, out, _ = self.poll()
         self.assertEqual((code, len(self.live.gets)), (0, 1))
         self.assertIn("0 new Prints, 0 snapshots written", out)
-        self.assertEqual(json.loads(self.state_file.read_text()), {NAME: raw.instant_text(self.release)})
+        self.assertEqual(json.loads(self.state_file.read_text()), {NAME: instant_exact(self.release)})
         for _ in range(2):
             code, out, _ = self.poll()
             self.assertEqual(code, 0)
-            self.assertIn(f"waiting: {NAME} not republished since {raw.instant_text(self.release)}", out)
+            self.assertIn(f"waiting: {NAME} not republished since {instant_exact(self.release)}", out)
         self.assertEqual((len(self.live.heads), len(self.live.gets)), (3, 1))
         self.live.modified = self.release + timedelta(hours=2)
         self.produces = True
         code, out, _ = self.poll()
         self.assertEqual((code, len(self.live.gets)), (0, 2))
-        self.assertEqual(json.loads(self.state_file.read_text()), {NAME: raw.instant_text(self.live.modified)})
+        self.assertEqual(json.loads(self.state_file.read_text()), {NAME: instant_exact(self.live.modified)})
         self.assertNotEqual(self.snapshots(), [])
 
     def test_a_failed_head_downloads_the_file_and_keeps_the_version_the_get_carried(self):
@@ -295,7 +297,7 @@ class PollTest(Scenario):
         self.assertEqual((code, len(self.live.gets)), (0, 1))
         self.assertIn("downloading the file instead", err)
         self.assertNotEqual(self.snapshots(), [])
-        self.assertEqual(json.loads(self.state_file.read_text()), {NAME: raw.instant_text(self.release)})
+        self.assertEqual(json.loads(self.state_file.read_text()), {NAME: instant_exact(self.release)})
 
     def test_a_head_naming_a_version_the_get_did_not_serve_does_not_hide_its_print(self):
         """Two edges disagree: the HEAD names the republished file, the GET serves the old one without the Print. The
@@ -304,7 +306,7 @@ class PollTest(Scenario):
         self.produces = False
         code, _, _ = self.poll()
         self.assertEqual((code, self.snapshots()), (0, []))
-        self.assertEqual(json.loads(self.state_file.read_text()), {NAME: raw.instant_text(self.release)})
+        self.assertEqual(json.loads(self.state_file.read_text()), {NAME: instant_exact(self.release)})
         self.live.served, self.produces = None, True
         code, out, _ = self.poll()
         self.assertEqual(code, 0)
@@ -329,7 +331,7 @@ class PollTest(Scenario):
             code, _, err = self.poll()
         self.assertEqual(code, 1)
         self.assertIn("turn refresh 2026-W51: refresh failed", err)
-        self.assertEqual(json.loads(self.state_file.read_text()), {NAME: raw.instant_text(self.release)})
+        self.assertEqual(json.loads(self.state_file.read_text()), {NAME: instant_exact(self.release)})
 
     def test_an_offline_run_never_asks_for_a_version_and_writes_no_state(self):
         raw_dir = self.tmp / "raw"
@@ -357,7 +359,22 @@ class PollTest(Scenario):
                 self.assertEqual(code, 0, err)
                 self.assertIn("prints poll: ignoring", err)
                 self.assertEqual(self.live.gets, [FLAT])
-                self.assertEqual(json.loads(self.state_file.read_text()), {NAME: raw.instant_text(self.release)})
+                self.assertEqual(json.loads(self.state_file.read_text()), {NAME: instant_exact(self.release)})
+
+    def test_a_source_with_voids_to_discontinue_is_discontinued_by_a_poll_as_by_a_fetch(self):
+        gas = self.sources["gas"]
+        gas.VOIDS_TO_DISCONTINUE = 1
+
+        def voids(now, get):
+            page = get(FLAT)
+            return [Print(sid, Week(date(2026, 12, 7)), None, "not in the file", "gas-2026-12-08", min(page.fetched_at, now),
+                          page.evidence) for sid in GAS]
+
+        gas.fetch_latest = voids
+        code, _, err = self.poll()
+        self.assertEqual(code, 0, err)
+        for sid in GAS:
+            self.assertEqual(Ledger.load(path_for(self.ledger, sid)).series.discontinued, "not listed after 2026-11-23")
 
 
 if __name__ == "__main__":

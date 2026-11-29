@@ -27,19 +27,19 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-import os
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
 from . import baselines as bl
+from . import players
 from .clock import lock_at, turn_id
+from .common import instant_ms, parse_instant, read_json, write_json
 from .ledger import Ledger, path_for
 from .model import Forecast, Period
-from .ots import parse_proof
+from .ots import check_timestamp, parse_proof
 from .scoring import settle as score
-from .turns import instant
 
 
 class Refused(Exception):
@@ -55,7 +55,7 @@ def turn_dir(data: Path, turn: str) -> Path:
 
 
 def dump_path(data: Path, turn: str) -> Path:
-    return turn_dir(data, turn) / f"dump-{lock_name(turn)}.json"
+    return turn_dir(data, turn) / dump_name(turn)
 
 
 def ots_path(data: Path, turn: str) -> Path:
@@ -71,36 +71,8 @@ def scores_path(data: Path, turn: str) -> Path:
     return turn_dir(data, turn) / "scores.json"
 
 
-def read_json(path: Path):
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
-        raise ValueError(f"{path}: not JSON: {exc}") from exc
-
-
-def write_bytes(path: Path, body: bytes) -> bool:
-    """Writes only when the bytes changed. Returns whether it wrote."""
-    if path.exists() and path.read_bytes() == body:
-        return False
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_bytes(body)
-    os.replace(tmp, path)
-    return True
-
-
-def write_json(path: Path, doc) -> bool:
-    return write_bytes(path, (json.dumps(doc, separators=(",", ":"), ensure_ascii=False) + "\n").encode("utf-8"))
-
-
-def instant_of(text, where: str) -> datetime:
-    try:
-        t = datetime.fromisoformat(text)
-    except (TypeError, ValueError) as exc:
-        raise Refused(f"{where}: {text!r} is not an ISO instant") from exc
-    if t.tzinfo is None:
-        raise Refused(f"{where}: {text!r} needs a time zone")
-    return t
+def dump_name(turn: str) -> str:
+    return f"dump-{lock_name(turn)}.json"
 
 
 def packets(data: Path) -> dict[str, dict]:
@@ -177,47 +149,43 @@ def _unique(path: Path, found: Mapping, question: str) -> None:
 
 
 def read_players(data: Path) -> dict[str, datetime]:
-    """When each Player stopped being active at Locks: the earlier of retirement and deletion.
-    A Player who retired would collect skips for a Lock they never saw if this were read as empty,
-    so a missing players.json is refused."""
-    path = data / "players.json"
-    if not path.exists():
-        raise Refused(f"{path} is missing; run players export before settle, or retired and deleted Players "
-                      "would collect skips")
-    doc = read_json(path)
-    if not isinstance(doc, dict) or not isinstance(doc.get("players"), list):
-        raise Refused(f'{path}: expected {{"players": [...]}}')
-    ended = {}
-    for row in doc["players"]:
-        stops = [instant_of(row[k], f"{path}: {row['id']} {k}") for k in ("retired_at", "deleted_at") if row.get(k)]
-        if stops:
-            ended[row["id"]] = min(stops)
-    return ended
+    """When each Player stopped being active at Locks: the earlier of retirement and deletion. A missing players.json is
+    refused: read as empty, a Player who retired would collect skips for a Lock they never saw."""
+    rows = players.read(data, before="settle")
+    return {r.id: min(stops) for r in rows.values() if (stops := [t for t in (r.retired_at, r.deleted_at) if t])}
 
 
 def read_dump(data: Path, turn: str) -> dict | None:
-    """The committed dump of `turn`'s Lock, checked against the digest inside its `.ots`: a dump
-    edited after it was committed, or committed with no `.ots`, is refused."""
+    """The committed dump of `turn`'s Lock, checked against its `.ots`: a dump edited after it was committed, or committed
+    with no `.ots`, is refused."""
     path = dump_path(data, turn)
     if not path.exists():
         return None
-    body = path.read_bytes()
     stamp = ots_path(data, turn)
     if not stamp.exists():
         raise Refused(f"{path} has no {stamp.name}; run lock commit to fetch it")
+    return check_dump(turn, path.read_bytes(), stamp.read_bytes())
+
+
+def check_dump(turn: str, body: bytes, stamp: bytes) -> dict:
+    """The one check of a Lock dump against its `.ots`, for `lock commit` and `settle` alike. Refuses an `.ots` that does
+    not parse or runs past the reference client's size limits, a dump whose sha256 is not the digest inside the `.ots`
+    (it is not the dump that was stamped), and a dump that is not the JSON dump of `turn`'s Lock."""
+    name = dump_name(turn)
     try:
-        proof = parse_proof(stamp.read_bytes())
+        proof = parse_proof(stamp)
+        check_timestamp(proof.timestamp, proof.digest)
     except ValueError as exc:
-        raise Refused(f"{stamp}: not a valid .ots: {exc}") from exc
+        raise Refused(f"{name}.ots: not a valid .ots: {exc}") from exc
     if (digest := hashlib.sha256(body).digest()) != proof.digest:
-        raise Refused(f"{path}: its sha256 {digest.hex()} differs from the digest {proof.digest.hex()} inside "
-                      f"{stamp.name}, so it is not the dump that was stamped")
+        raise Refused(f"{name}: its sha256 {digest.hex()} differs from the digest {proof.digest.hex()} inside "
+                      f"{name}.ots, so it is not the dump that was stamped")
     try:
         dump = json.loads(body)
     except json.JSONDecodeError as exc:
-        raise Refused(f"{path}: not JSON: {exc}") from exc
-    if not isinstance(dump, dict) or dump.get("lock_at") != instant(lock_at(turn)):
-        raise Refused(f"{path}: not the dump of {turn}'s Lock {instant(lock_at(turn))}")
+        raise Refused(f"{name}: not JSON: {exc}") from exc
+    if not isinstance(dump, dict) or dump.get("lock_at") != instant_ms(lock_at(turn)):
+        raise Refused(f"{name}: not the dump of {turn}'s Lock {instant_ms(lock_at(turn))}")
     return dump
 
 
@@ -233,7 +201,7 @@ def read_snapshot(data: Path, turn: str, question: str) -> dict | None:
         ok = isinstance(snap["void"], str)
     if not ok:
         raise Refused(f"{path}: not the snapshot of {question}")
-    instant_of(snap.get("fetched_at"), f"{path} fetched_at")
+    parse_instant(snap.get("fetched_at"), f"{path} fetched_at")
     return snap
 
 
@@ -249,7 +217,7 @@ def pending_prints(data: Path, now: datetime) -> list[dict]:
         for q in packet["questions"]:
             if owner.get(q["id"]) != turn or q["id"] in voids or print_path(data, turn, q["id"]).exists():
                 continue
-            release_at = instant_of(q["release"]["at"], q["id"])
+            release_at = parse_instant(q["release"]["at"], q["id"])
             if release_at <= now:
                 out.append({"turn": turn, "question": q["id"], "series": q["series"]["id"], "period": q["period"],
                             "source": q["series"]["source"], "release_at": release_at})
@@ -309,13 +277,13 @@ def verify_print(question: str, snap: dict, led: Ledger, lock: datetime, period:
     if first.evidence is None:
         raise Refused(f"{question}: the ledger's first Print cites no evidence, so it cannot settle; "
                       "record the agency's correction in errata.json")
-    fetched = min(first.evidence.fetched_at, instant_of(snap["fetched_at"], question))
+    fetched = min(first.evidence.fetched_at, parse_instant(snap["fetched_at"], question))
     if fetched <= lock:
-        raise Refused(f"{question}: its page was fetched at {instant(fetched)}, before the Lock {instant(lock)}, "
+        raise Refused(f"{question}: its page was fetched at {instant_ms(fetched)}, before the Lock {instant_ms(lock)}, "
                       "so the Print was out when the Question was asked")
     if first.first_seen_at < lock_at(turn_id(first.evidence.fetched_at)):
-        raise Refused(f"{question}: the ledger says the Print was first seen at {instant(first.first_seen_at)}, but its "
-                      f"evidence was fetched at {instant(first.evidence.fetched_at)}, after a Lock that passed in between")
+        raise Refused(f"{question}: the ledger says the Print was first seen at {instant_ms(first.first_seen_at)}, but its "
+                      f"evidence was fetched at {instant_ms(first.evidence.fetched_at)}, after a Lock that passed in between")
 
 
 def _reading(value: float | None, void: str | None) -> str:
@@ -349,7 +317,7 @@ def _late_print(led: Ledger, file_period: str | None, ledger_period: Period) -> 
     if file_period is None or (file_p := led.series.cadence.period(file_period)) == ledger_period:
         return ""
     sid, p = led.series.id, max(file_p, ledger_period)
-    seen = instant(led.versions[p][0].first_seen_at)
+    seen = instant_ms(led.versions[p][0].first_seen_at)
     if p == ledger_period:
         return (f"; {sid} {p} has first_seen_at {seen}, at or before the Lock, so the ledger rebuilds the Baselines "
                 f"from it, but baselines.json was written from {file_p}")
@@ -476,7 +444,7 @@ def score_turn(ctx: Context, turn: str, slate: list[dict], baselines: dict, dump
                 row["n"] += 1
                 row["points"] += r.points
             row["forecasts"][qid] = entry
-    return {"turn": turn, "lock_at": instant(lock), "questions": questions, "players": dict(sorted(players.items()))}
+    return {"turn": turn, "lock_at": instant_ms(lock), "questions": questions, "players": dict(sorted(players.items()))}
 
 
 def _active(ctx: Context, pid: str, lock: datetime) -> bool:
@@ -491,13 +459,13 @@ def _outcome(ctx: Context, turn: str, q: dict, base: Mapping[str, dict], lock: d
     waits for the Release time, so a file written early settles nothing early."""
     qid = q["id"]
     if qid not in base:
-        raise Refused(f"{turn}: baselines.json lacks {qid}; run turn baselines --now {instant(lock)}")
+        raise Refused(f"{turn}: baselines.json lacks {qid}; run turn baselines --now {instant_ms(lock)}")
     entry = base[qid]
     snap = read_snapshot(ctx.data, turn, qid)
-    if snap is not None and instant_of(snap["fetched_at"], f"{qid} fetched_at") > ctx.now:
+    if snap is not None and parse_instant(snap["fetched_at"], f"{qid} fetched_at") > ctx.now:
         snap = None
     void = ctx.voids.get(qid)
-    if void is not None and instant_of(q["release"]["at"], qid) > ctx.now:
+    if void is not None and parse_instant(q["release"]["at"], qid) > ctx.now:
         void = None
     erratum = ctx.errata.get(qid) if snap is not None else None
     outcome = resolve(entry, snap, void, erratum)

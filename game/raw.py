@@ -25,7 +25,7 @@ from email.utils import parsedate_to_datetime
 from functools import cached_property
 from pathlib import Path
 
-from .ledger import instant_text
+from .common import instant_exact, parse_instant
 from .model import Evidence
 
 DEFAULT_CONTACT = "contact@ailab.to"
@@ -130,7 +130,7 @@ def save(directory: Path, raw: Raw) -> None:
     directory.mkdir(parents=True, exist_ok=True)
     name = file_name(raw.url)
     (directory / name).write_bytes(raw.body)
-    meta = {"url": raw.url, "fetched_at": instant_text(raw.fetched_at)}
+    meta = {"url": raw.url, "fetched_at": instant_exact(raw.fetched_at)}
     (directory / f"{name}.meta.json").write_text(json.dumps(meta) + "\n", encoding="utf-8")
 
 
@@ -141,7 +141,7 @@ def offline(directory: Path) -> Get:
         if not path.exists() or not meta_path.exists():
             raise FileNotFoundError(f"no saved page for {url} in {directory}")
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
-        return Raw(url, path.read_bytes(), datetime.fromisoformat(meta["fetched_at"]))
+        return Raw(url, path.read_bytes(), parse_instant(meta["fetched_at"], str(meta_path)))
 
     return get
 

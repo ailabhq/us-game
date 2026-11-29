@@ -5,6 +5,7 @@ import unittest
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 from game.__main__ import _record_all
 from game.model import Adjustment, Cadence, Month, Place, Print, Series
@@ -30,7 +31,8 @@ class VoidsToDiscontinueTest(unittest.TestCase):
         self.dir = Path(self.enterContext(tempfile.TemporaryDirectory()))
 
     def record(self, prints, n, declared=SERIES):
-        changed, new, _ = _record_all(self.dir, [declared], prints, n)
+        source = SimpleNamespace(SERIES=[declared], **({} if n is None else {"VOIDS_TO_DISCONTINUE": n}))
+        changed, new, _ = _record_all(self.dir, source, prints)
         for path, led in changed:
             led.save(path)
         return changed, new

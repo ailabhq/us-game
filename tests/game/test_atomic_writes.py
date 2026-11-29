@@ -15,6 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 from game import feeds, league, settlement, turns
+from game.common import write_json
 
 from . import test_league
 from .test_feeds import AFTER_EIA, SITE, Site
@@ -121,7 +122,7 @@ class FeedsBuildTest(AtomicCase):
 class PlayersExportTest(AtomicCase):
     def test_players_json_is_written_whole_or_not_at_all(self):
         doc = {"players": [{"id": "ada-1111", "display_name": "Ada"}]}
-        _, after = self.check(lambda root: None, lambda root: settlement.write_json(root / "players.json", doc))
+        _, after = self.check(lambda root: None, lambda root: write_json(root / "players.json", doc))
         self.assertEqual(json.loads(after["players.json"]), doc)
 
 
