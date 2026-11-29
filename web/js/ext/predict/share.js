@@ -129,6 +129,13 @@ export function createShare({ doc = document, nav = globalThis.navigator, win = 
     doc.addEventListener("pointerdown", (e) => {
       if (!pop.hidden && !pop.contains(e.target) && !anchor?.contains?.(e.target)) close(false);
     });
+    // Tab leaves the popover for the page: it closes, and Escape, which the popover no longer hears, closes it from where focus is.
+    doc.addEventListener("focusin", (e) => {
+      if (!pop.hidden && !pop.contains(e.target) && !anchor?.contains?.(e.target)) close(false);
+    });
+    doc.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !pop.hidden && !pop.contains(e.target)) close();
+    });
   }
 
   function place() {

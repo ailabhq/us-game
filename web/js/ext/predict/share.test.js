@@ -134,6 +134,32 @@ test("Escape and a press outside close the popover, and a press inside does not"
   assert.equal(r.share.isOpen, false);
 });
 
+test("Tab to another control closes the popover without taking focus back, and Escape from there closes it too", () => {
+  const r = rig();
+  const other = r.doc.createElement("button");
+  r.doc.body.appendChild(other);
+  r.anchor.focus();
+  r.open();
+  const item = r.$('[data-pr="share-copy"]');
+  item.dispatchEvent({ type: "focusin" });
+  assert.equal(r.share.isOpen, true, "focus moving inside the popover keeps it open");
+  r.anchor.dispatchEvent({ type: "focusin" });
+  assert.equal(r.share.isOpen, true, "and so does focus on the button that opened it");
+  other.focus();
+  other.dispatchEvent({ type: "focusin" });
+  assert.equal(r.share.isOpen, false, "focus left the popover for the page");
+  assert.equal(r.anchor.getAttribute("aria-expanded"), "false");
+  assert.equal(r.doc.activeElement, other, "the visitor's focus is where they put it");
+  r.anchor.focus();
+  r.open();
+  other.focus();
+  other.press("Escape");
+  assert.equal(r.share.isOpen, false, "Escape closes it from wherever focus is");
+  assert.equal(r.doc.activeElement, r.anchor, "and focus goes back to the button that opened it");
+  other.press("Escape");
+  assert.equal(r.share.isOpen, false, "an Escape with nothing open does nothing");
+});
+
 test("the card's title is text in the popover, never markup", () => {
   const r = rig();
   r.open({ ...r.target, title: '<img src=x onerror="window.__xss=1"> & "q"' });
