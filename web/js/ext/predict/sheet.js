@@ -35,10 +35,15 @@ const NO_SESSION = { player: null, signedIn: false, hasSavedForecast: false };
 const SURVIVES_LOCK = new Set(["signup", "refusal", "agents", "delete", "week"]);
 const ACCOUNT_SCREENS = new Set(["agents", "delete"]);
 
-/** Ids of the Turn's Questions that hold a Draft or a saved Forecast. */
-export function answeredIds(model, drafts, saved) {
-  const held = new Set([...drafts.ids(), ...saved.keys()]);
-  return new Set(model.questions.filter((q) => held.has(q.id)).map((q) => q.id));
+/** The Turn's Questions that hold a Draft, and those that hold only a saved Forecast. A Draft over a saved Forecast is not saved as shown, so it counts once, as a Draft. */
+export function questionCounts(model, drafts, saved) {
+  const drafted = new Set(drafts.ids());
+  const counts = { drafts: 0, saved: 0 };
+  for (const q of model.questions) {
+    if (drafted.has(q.id)) counts.drafts++;
+    else if (saved.has(q.id)) counts.saved++;
+  }
+  return counts;
 }
 
 /** The account line under the Lock line. After the Lock the Drafts are gone, so it stops saying they are kept. */

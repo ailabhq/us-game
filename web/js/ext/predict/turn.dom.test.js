@@ -296,13 +296,44 @@ test("the Turn chip in the top bar stays with a Scenario in the dock, counting d
   const m = await boot({ scenario: "warmup-2019" });
   assert.equal(m.title(), "Warm-up 2019");
   assert.ok(m.chip.button, "the chip is mounted");
-  assert.equal(m.chip.button.querySelector(".lbl").textContent, "Turn 2026-W49 · locks in 1d 17h · 0/3");
+  assert.equal(m.chip.button.querySelector(".lbl").textContent, "Turn 2026-W49 · locks in 1d 17h · 0 saved");
   assert.equal(m.chip.button.getAttribute("data-state"), "open");
   assert.equal(m.chip.button.getAttribute("aria-pressed"), "false", "the Turn is not the sheet in the dock");
   assert.equal(m.$('[data-pr="chip"]'), null);
   assert.doesNotMatch(m.$('[data-pr="sheet"]').textContent, /locks in|Locks/);
   m.chip.press();
   assert.equal(m.title(), "Turn 2026-W49", "and pressing it opens the Turn in place of the Scenario");
+});
+
+const FORECAST = (question, median, version) => ({ question, low: median - 0.1, median, high: median + 0.1, version, receipt: `r${version}00` });
+const chipTexts = (m) => ({
+  full: m.chip.button.querySelector(".lbl").textContent,
+  short: m.chip.button.querySelector(".pr-short").textContent,
+  name: m.chip.button.getAttribute("aria-label"),
+});
+
+test("the Turn chip counts Drafts and saved Forecasts apart: a Draft over a saved Forecast is a Draft, and Save turns Drafts into saved", async () => {
+  const saved = [FORECAST("EIA-CA/2027-01-25", 3.1, 1), FORECAST("EIA-FL/2027-01-25", 3.2, 1)];
+  const custom = (path) => {
+    if (path === "/api/forecasts?turn=2026-W49") return () => ({ ok: true, status: 200, json: async () => ({ forecasts: saved }) });
+    if (path.startsWith("/api/forecasts/")) return () => ({ ok: true, status: 200, json: async () => ({ version: 2, receipt: "ab12cd" }) });
+    return SIGNED_IN[path] ?? null;
+  };
+  const m = await boot({ custom });
+  const turn = "Turn 2026-W49 · locks in 1d 17h · ";
+  assert.deepEqual(chipTexts(m), { full: `${turn}2 saved`, short: "2 saved", name: `${turn}2 saved` }, "two saved, no Drafts, and the total is gone");
+
+  m.rt.applyHash("1");
+  typeIn(m, "3.5");
+  assert.equal(chipTexts(m).full, `${turn}1 draft · 1 saved`, "a Draft over a saved Forecast is not saved as shown");
+  m.rt.applyHash("3");
+  typeIn(m, "3.6");
+  assert.deepEqual(chipTexts(m), { full: `${turn}2 drafts · 1 saved`, short: "2 drafts · 1 saved", name: `${turn}2 drafts · 1 saved` });
+
+  m.rt.applyHash("review");
+  m.$('[data-pr="save"]').click();
+  await settle();
+  assert.equal(chipTexts(m).full, `${turn}3 saved`, "once saved, no Drafts are left and all three are saved");
 });
 
 // --- a link whose files do not load -----------------------------------------------------------------------------

@@ -17,15 +17,17 @@ test("the countdown text", () => {
   assert.equal(countdown(-5_000), "0s", "never negative");
 });
 
-test("before the Lock the chip reads Turn, countdown and Drafts out of the Questions", () => {
-  const base = { turn: "2026-W49", lockAt: LOCK, total: 10 };
-  assert.equal(chipText({ ...base, now: LOCK - (2 * D + 4 * H), count: 7 }), "Turn 2026-W49 · locks in 2d 4h · 7/10");
-  assert.equal(chipText({ ...base, now: LOCK - 90 * M, count: 0 }), "Turn 2026-W49 · locks in 1h 30m · 0/10");
-  assert.equal(chipText({ ...base, now: LOCK - 5 * M, count: 10 }), "Turn 2026-W49 · locks in 5m 0s · 10/10");
+test("before the Lock the chip reads Turn, countdown, Drafts and saved Forecasts, counted apart", () => {
+  const base = { turn: "2026-W49", lockAt: LOCK };
+  assert.equal(chipText({ ...base, now: LOCK - (2 * D + 4 * H), drafts: 3, saved: 0 }), "Turn 2026-W49 · locks in 2d 4h · 3 drafts · 0 saved");
+  assert.equal(chipText({ ...base, now: LOCK - 90 * M, drafts: 0, saved: 0 }), "Turn 2026-W49 · locks in 1h 30m · 0 saved");
+  assert.equal(chipText({ ...base, now: LOCK - 90 * M, drafts: 1, saved: 0 }), "Turn 2026-W49 · locks in 1h 30m · 1 draft · 0 saved");
+  assert.equal(chipText({ ...base, now: LOCK - 90 * M, drafts: 8, saved: 2 }), "Turn 2026-W49 · locks in 1h 30m · 8 drafts · 2 saved");
+  assert.equal(chipText({ ...base, now: LOCK - 5 * M, drafts: 0, saved: 10 }), "Turn 2026-W49 · locks in 5m 0s · 10 saved");
 });
 
 test("at the Lock the chip says locked and stops counting", () => {
-  const base = { turn: "2026-W49", lockAt: LOCK, total: 10, count: 7 };
+  const base = { turn: "2026-W49", lockAt: LOCK, drafts: 2, saved: 5 };
   assert.equal(chipText({ ...base, now: LOCK }), "Turn 2026-W49 · locked");
   assert.equal(chipText({ ...base, now: LOCK + D }), "Turn 2026-W49 · locked");
 });
@@ -67,50 +69,59 @@ function harness(start) {
 test("the chip moves hidden, open, locked and back to open for the next Turn", () => {
   const h = harness(LOCK - 2 * M);
   assert.equal(h.chip.state, "hidden");
-  h.chip.set({ turn: "2026-W49", lockAt: LOCK, count: 3, total: 10 });
+  h.chip.set({ turn: "2026-W49", lockAt: LOCK, drafts: 3, saved: 0 });
   assert.equal(h.chip.state, "open");
-  assert.equal(h.chip.text, "Turn 2026-W49 · locks in 2m 0s · 3/10");
+  assert.equal(h.chip.text, "Turn 2026-W49 · locks in 2m 0s · 3 drafts · 0 saved");
   h.advance(30_000);
-  assert.equal(h.chip.text, "Turn 2026-W49 · locks in 1m 30s · 3/10", "it ticks by itself");
-  h.chip.setCount(4);
-  assert.equal(h.chip.text, "Turn 2026-W49 · locks in 1m 30s · 4/10", "a new Draft shows at once");
+  assert.equal(h.chip.text, "Turn 2026-W49 · locks in 1m 30s · 3 drafts · 0 saved", "it ticks by itself");
+  h.chip.setCounts({ drafts: 4, saved: 0 });
+  assert.equal(h.chip.text, "Turn 2026-W49 · locks in 1m 30s · 4 drafts · 0 saved", "a new Draft shows at once");
   h.advance(90_000 + 10);
   assert.equal(h.chip.state, "locked");
   assert.equal(h.chip.text, "Turn 2026-W49 · locked");
   assert.equal(h.timers.size, 0, "a locked chip sets no timer");
   const next = LOCK + 7 * D;
-  h.chip.set({ turn: "2026-W50", lockAt: next, count: 0, total: 10 });
+  h.chip.set({ turn: "2026-W50", lockAt: next, drafts: 0, saved: 0 });
   assert.equal(h.chip.state, "open");
-  assert.equal(h.chip.text, "Turn 2026-W50 · locks in 6d 23h · 0/10");
+  assert.equal(h.chip.text, "Turn 2026-W50 · locks in 6d 23h · 0 saved");
 });
 
-test("an unchanged count paints nothing", () => {
+test("a Draft that becomes saved repaints the chip though the answered total stays the same", () => {
   const h = harness(LOCK - 2 * D);
-  h.chip.set({ turn: "2026-W49", lockAt: LOCK, count: 3, total: 10 });
+  h.chip.set({ turn: "2026-W49", lockAt: LOCK, drafts: 3, saved: 0 });
+  h.chip.setCounts({ drafts: 2, saved: 1 });
+  assert.equal(h.chip.text, "Turn 2026-W49 · locks in 2d 0h · 2 drafts · 1 saved");
+  h.chip.setCounts({ drafts: 0, saved: 3 });
+  assert.equal(h.chip.text, "Turn 2026-W49 · locks in 2d 0h · 3 saved");
+});
+
+test("unchanged counts paint nothing", () => {
+  const h = harness(LOCK - 2 * D);
+  h.chip.set({ turn: "2026-W49", lockAt: LOCK, drafts: 3, saved: 1 });
   const n = h.draws.length;
-  h.chip.setCount(3);
+  h.chip.setCounts({ drafts: 3, saved: 1 });
   assert.equal(h.draws.length, n);
 });
 
-test("the short text carries the countdown and the count, and the full text is the chip's accessible name", () => {
-  const base = { turn: "2026-W49", lockAt: LOCK, total: 10 };
-  assert.equal(chipShort({ ...base, now: LOCK - (2 * D + 4 * H), count: 7 }), "2d 4h · 7/10");
-  assert.equal(chipShort({ ...base, now: LOCK - 90 * M, count: 0 }), "1h 30m · 0/10");
-  assert.equal(chipShort({ ...base, now: LOCK, count: 7 }), "locked");
+test("the short text is the counts without the countdown, and the full text is the chip's accessible name", () => {
+  const base = { turn: "2026-W49", lockAt: LOCK };
+  assert.equal(chipShort({ ...base, now: LOCK - (2 * D + 4 * H), drafts: 3, saved: 0 }), "3 drafts · 0 saved");
+  assert.equal(chipShort({ ...base, now: LOCK - 90 * M, drafts: 0, saved: 0 }), "0 saved");
+  assert.equal(chipShort({ ...base, now: LOCK - 90 * M, drafts: 1, saved: 0 }), "1 draft · 0 saved");
+  assert.equal(chipShort({ ...base, now: LOCK - 90 * M, drafts: 8, saved: 2 }), "8 drafts · 2 saved");
+  assert.equal(chipShort({ ...base, now: LOCK - 90 * M, drafts: 0, saved: 10 }), "10 saved");
+  assert.equal(chipShort({ ...base, now: LOCK, drafts: 3, saved: 1 }), "locked");
 
   const h = harness(LOCK - 2 * D);
-  h.chip.set({ turn: "2026-W49", lockAt: LOCK, count: 3, total: 10 });
-  assert.equal(h.chip.short, "2d 0h · 3/10");
-  const drew = h.draws.at(-1);
-  assert.deepEqual(drew, { text: "Turn 2026-W49 · locks in 2d 0h · 3/10", state: "open", short: "2d 0h · 3/10" });
-  assert.ok(drew.text.includes("locks in 2d 0h") && drew.text.endsWith("3/10"), "countdown and count are in the name");
+  h.chip.set({ turn: "2026-W49", lockAt: LOCK, drafts: 3, saved: 0 });
+  assert.deepEqual(h.draws.at(-1), { text: "Turn 2026-W49 · locks in 2d 0h · 3 drafts · 0 saved", state: "open", short: "3 drafts · 0 saved" });
 });
 
 const NEXT_LOCK = LOCK + 7 * D;
 
 test("after the Lock a Player with a Forecast in the locked Turn reads Release week and their Points", () => {
   const h = harness(LOCK + 2 * H);
-  h.chip.set({ turn: "2026-W50", lockAt: NEXT_LOCK, count: 0, total: 10, week: { points: 312.4 } });
+  h.chip.set({ turn: "2026-W50", lockAt: NEXT_LOCK, drafts: 0, saved: 0, week: { points: 312.4 } });
   assert.equal(h.chip.state, "week");
   assert.equal(h.chip.text, "Release week \u00b7 +312 pts");
   assert.equal(h.chip.short, "Week \u00b7 +312 pts");
@@ -124,21 +135,21 @@ test("after the Lock a Player with a Forecast in the locked Turn reads Release w
   assert.equal(h.draws.length, n, "the same Points paint nothing");
 });
 
-test("after the Lock everyone else sees the open Turn's countdown and count", () => {
+test("after the Lock everyone else sees the open Turn's countdown and counts", () => {
   const h = harness(LOCK + 2 * H);
-  h.chip.set({ turn: "2026-W50", lockAt: NEXT_LOCK, count: 4, total: 10, week: null });
+  h.chip.set({ turn: "2026-W50", lockAt: NEXT_LOCK, drafts: 4, saved: 0, week: null });
   assert.equal(h.chip.state, "open");
-  assert.equal(h.chip.text, "Turn 2026-W50 \u00b7 locks in 6d 22h \u00b7 4/10");
-  assert.equal(h.chip.short, "6d 22h \u00b7 4/10");
-  h.chip.setCount(5);
-  assert.equal(h.chip.text, "Turn 2026-W50 \u00b7 locks in 6d 22h \u00b7 5/10");
+  assert.equal(h.chip.text, "Turn 2026-W50 \u00b7 locks in 6d 22h \u00b7 4 drafts \u00b7 0 saved");
+  assert.equal(h.chip.short, "4 drafts \u00b7 0 saved");
+  h.chip.setCounts({ drafts: 3, saved: 2 });
+  assert.equal(h.chip.text, "Turn 2026-W50 \u00b7 locks in 6d 22h \u00b7 3 drafts \u00b7 2 saved");
   h.chip.setWeek(null);
   assert.equal(h.chip.state, "open", "no Forecast in the locked Turn, no change");
 });
 
 test("a Turn that has locked with no next Turn yet reads locked, and a Release week outranks it", () => {
   const h = harness(LOCK + 2 * H);
-  h.chip.set({ turn: "2026-W49", lockAt: LOCK, count: 4, total: 10 });
+  h.chip.set({ turn: "2026-W49", lockAt: LOCK, drafts: 4, saved: 0 });
   assert.equal(h.chip.state, "locked");
   assert.equal(h.chip.text, "Turn 2026-W49 \u00b7 locked");
   h.chip.setWeek({ points: 88 });
@@ -157,7 +168,7 @@ test("a chip in week state still wakes at the Lock, so the next Turn is looked f
     now: () => t,
     timers: { set: (fn, ms) => (timers.set(id, { fn, at: t + ms }), id++), clear: (k) => timers.delete(k) },
   });
-  chip.set({ turn: "2026-W50", lockAt: NEXT_LOCK, count: 0, total: 10, week: { points: 5 } });
+  chip.set({ turn: "2026-W50", lockAt: NEXT_LOCK, drafts: 0, saved: 0, week: { points: 5 } });
   assert.deepEqual(seen.at(-1), { state: "week", locked: false });
   t = NEXT_LOCK + 10;
   [...timers.values()][0].fn();

@@ -1,7 +1,7 @@
 // The Turn chip in the top bar, as a state machine: hidden (no Turn has opened) -> open (counting down to the Lock)
 // -> locked. `set` with a later Turn takes a locked chip back to open. A Player with a Forecast in the locked Turn sees
 // "week" instead of either, their Release-week Points (#15, #20 point 7); everyone else keeps the open Turn's countdown.
-// The text is a pure function of the Turn, the clock, the count and the week, so `chipText` is what the tests read.
+// The text is a pure function of the Turn, the clock, the counts and the week, so `chipText` is what the tests read.
 import { pointsText } from "./results.js";
 
 const MIN = 60_000;
@@ -20,20 +20,27 @@ export function countdown(ms) {
   return `${s % 60}s`;
 }
 
-/**
- * Drafts and saved Forecasts count once per Question. `week` is {points} for a Player with a Forecast in the locked Turn,
- * and then the chip reads "Release week · +312 pts" in place of the Turn.
- */
-export function chipText({ turn, lockAt, now, count, total, week }) {
-  if (week) return `Release week \u00b7 ${pointsText(week.points)}`;
-  if (now >= lockAt) return `Turn ${turn} \u00b7 locked`;
-  return `Turn ${turn} \u00b7 locks in ${countdown(lockAt - now)} \u00b7 ${count}/${total}`;
+/** "0 saved", "1 draft · 0 saved", "8 drafts · 2 saved", "10 saved": Drafts are left out at 0. */
+function countsText({ drafts, saved }) {
+  const savedText = `${saved} saved`;
+  if (!drafts) return savedText;
+  return `${drafts} ${drafts === 1 ? "draft" : "drafts"} \u00b7 ${savedText}`;
 }
 
-/** The chip on a bar too narrow for the whole text: "Week · +312 pts", the countdown and the count, or just "locked". */
-export function chipShort({ lockAt, now, count, total, week }) {
+/**
+ * `drafts` and `saved` count Questions that hold a Draft, and Questions that hold only a saved Forecast. `week` is {points}
+ * for a Player with a Forecast in the locked Turn, and then the chip reads "Release week · +312 pts" in place of the Turn.
+ */
+export function chipText({ turn, lockAt, now, drafts, saved, week }) {
+  if (week) return `Release week \u00b7 ${pointsText(week.points)}`;
+  if (now >= lockAt) return `Turn ${turn} \u00b7 locked`;
+  return `Turn ${turn} \u00b7 locks in ${countdown(lockAt - now)} \u00b7 ${countsText({ drafts, saved })}`;
+}
+
+/** The chip on a bar too narrow for the whole text: "Week · +312 pts", the counts alone (the sheet carries the countdown), or just "locked". */
+export function chipShort({ lockAt, now, drafts, saved, week }) {
   if (week) return `Week \u00b7 ${pointsText(week.points)}`;
-  return now >= lockAt ? "locked" : `${countdown(lockAt - now)} \u00b7 ${count}/${total}`;
+  return now >= lockAt ? "locked" : countsText({ drafts, saved });
 }
 
 /** Milliseconds until the text next changes: on the hour above a day, the minute above an hour, then the second. */
@@ -68,14 +75,14 @@ export function createChip({ render, now = Date.now, timers = { set: (...a) => s
     get state() { return chip.state; },
     get text() { return chip.text; },
     get short() { return chip.short; },
-    /** Show a Turn: {turn, lockAt, count, total, week}, where `week` is {points} or null. */
+    /** Show a Turn: {turn, lockAt, drafts, saved, week}, where `week` is {points} or null. */
     set(next) {
       turn = next;
       paint();
     },
-    setCount(count) {
-      if (!turn || turn.count === count) return;
-      turn = { ...turn, count };
+    setCounts({ drafts, saved }) {
+      if (!turn || (turn.drafts === drafts && turn.saved === saved)) return;
+      turn = { ...turn, drafts, saved };
       paint();
     },
     /** The Points of the viewer's Release week changed, or the viewer has none: {points} or null. */

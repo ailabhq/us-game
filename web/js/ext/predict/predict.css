@@ -1,20 +1,20 @@
 /* Prediction game (web/js/ext/predict): the Turn chip and the Turn sheet. The extension links this file itself. */
 
 /* ---------- the Turn chip: it carries its own text, so the core rule that hides extension labels does not apply ---------- */
-/* The whole text is about 250px wide. A bar that cannot spare it shows the short text instead (the countdown and the
-   count), which is about 120px. The button's accessible name stays the whole text either way. */
+/* The whole text is about 340px wide with Drafts and saved counts. A bar under 1760px cannot spare it and shows the short
+   text instead (the counts, without the countdown), which is about 140px. The button's accessible name stays the whole text either way. */
 #pr-chip { font-variant-numeric: tabular-nums; white-space: nowrap; }
 #pr-chip .lbl { display: inline !important; }
 #pr-chip .pr-short { display: none; }
-@media (max-width: 1500px) {
+@media (max-width: 1760px) {
   #pr-chip .lbl { display: none !important; }
   #pr-chip .pr-short { display: inline !important; }
 }
 
-/* The chip is a button usaciv's bar never carried, about 130px with "Week · +367 pts" and more with a 4 or 5 digit total.
-   The core hides the brand text at 1320px and below, so from 1321px the bar was short by up to 40px and scrolled, and a 5
-   digit total scrolled it from 1001px to 1004px. The search field, which has room to give, shrinks before the bar does. */
-@media (min-width: 1001px) and (max-width: 1400px) {
+/* The chip is a button usaciv's bar never carried, about 130px with "Week · +367 pts" and 140px with "10 drafts · 0 saved".
+   The core hides the brand text at 1320px and below, so from 1321px the bar was short by up to 40px and scrolled. The search
+   field, which has room to give, shrinks before the bar does. */
+@media (min-width: 1001px) {
   body:has(#pr-chip) .search { min-width: 100px; }
 }
 
