@@ -131,7 +131,12 @@ export function createSharedWeek({ data, sheet, makePlace, stateName, playTurn, 
       stop();
       const mine = { turn, player, question, files: null, week: null, place: null };
       cur = mine;
-      const files = await data.load(turn);
+      let files = null;
+      try {
+        files = await data.load(turn);
+      } catch (err) {
+        console.warn("predict: could not read the linked Release week", err); // a failing read is a week with no files: the visitor lands on the map
+      }
       if (cur !== mine) return false;
       if (!files) {
         cur = null;

@@ -32,11 +32,13 @@ function gate() {
 }
 
 /** Serves the Turn, the Scenario index and the committed packets. A packet with a gate waits for it. */
-function serve(gates = {}) {
+function serve(gates = {}, custom = null) {
   const requested = [];
   set("fetch", async (url) => {
     const path = String(url);
     requested.push(path);
+    const own = custom?.(path);
+    if (own) return own();
     const file = path.replace(/^data\/game\//, "");
     const status = path.startsWith("data/game/") ? (await gates[file]?.promise) ?? 200 : 404;
     let body = null;
@@ -51,18 +53,19 @@ function serve(gates = {}) {
   return requested;
 }
 
-/** The runtime over a fresh page. `scenario` is what the URL named, as index.js leaves it in `pending`. */
-async function boot({ gates, scenario = null, storage = recordingStorage() } = {}) {
+/** The runtime over a fresh page. `scenario` is what the URL named, as index.js leaves it in `pending`; `path` is the page's path and `landing` says it was opened with no link to another view. `custom(path)` answers a request itself. */
+async function boot({ gates, scenario = null, storage = recordingStorage(), path = "/", landing = false, custom = null } = {}) {
   mock.timers.reset();
   mock.timers.enable({ apis: ["Date", "setTimeout"], now: NOW });
   const doc = createDocument();
   doc.head = { appendChild: (link) => (queueMicrotask(() => link.onload?.()), link) };
   set("document", doc);
-  set("location", { pathname: "/", search: "", hash: "" });
-  set("history", { state: null, pushState() {}, replaceState() {} });
+  const replaced = [];
+  set("location", { pathname: path, search: "", hash: "" });
+  set("history", { state: null, pushState() {}, replaceState: (...a) => replaced.push(a) });
   set("localStorage", storage);
   set("sessionStorage", recordingStorage());
-  const requested = serve(gates);
+  const requested = serve(gates, custom);
   const dock = doc.createElement("div");
   doc.body.appendChild(dock);
   const docked = [];
@@ -91,12 +94,12 @@ async function boot({ gates, scenario = null, storage = recordingStorage() } = {
       },
     },
   };
-  const pending = { want: null, landing: false, scenario, signin: null };
+  const pending = { want: null, landing, scenario, signin: null, path };
   const rt = createTurnRuntime(app, pending);
   await rt.run();
   await settle();
   return {
-    rt, doc, dock, app, chip, docked, requested, storage, drawn,
+    rt, doc, dock, app, chip, docked, requested, storage, drawn, replaced,
     $: (selector) => dock.querySelector(selector),
     all: (selector) => dock.querySelectorAll(selector),
     title: () => dock.querySelector('[data-pr="turn"]')?.textContent ?? null,
@@ -301,3 +304,24 @@ test("the Turn chip in the top bar stays with a Scenario in the dock, counting d
   m.chip.press();
   assert.equal(m.title(), "Turn 2026-W49", "and pressing it opens the Turn in place of the Scenario");
 });
+
+// --- a link whose files do not load -----------------------------------------------------------------------------
+
+const SIGNED_IN = {
+  "/api/session": () => ({ ok: true, status: 200, json: async () => ({ player: { id: "p1", kind: "human", display_name: "Ada" } }) }),
+  "/api/forecasts?turn=2026-W49": () => ({ ok: true, status: 200, json: async () => ({ forecasts: [] }) }),
+};
+
+for (const [what, failure] of [
+  ["a network error", () => { throw new TypeError("Failed to fetch"); }],
+  ["a 500", () => ({ ok: false, status: 500, json: async () => null })],
+]) {
+  test(`a link to a Release week whose files fail to load with ${what} lands on the open Turn and keeps the session`, async () => {
+    console.warn = () => {};
+    const custom = (path) => SIGNED_IN[path] ?? (path.startsWith("data/game/turns/2026-W48/") ? failure : null);
+    const m = await boot({ path: "/r/p1/2026-W48", landing: true, custom });
+    assert.equal(m.title(), "Turn 2026-W49", "the sheet opened on the open Turn");
+    assert.match(m.$('[data-pr="sheet"]').textContent, /Signed in as Ada/, "and the session was read");
+    assert.deepEqual(m.replaced.at(-1), [null, "", "/"], "the address went back to the map's own");
+  });
+}

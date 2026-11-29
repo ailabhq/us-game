@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createSharedWeek, leaveRoute, linkPath, parseRoute, planRoute } from "./routes.js";
+import { createWeekData, lockName } from "./week.js";
 import { AFTER_PRINT, WEEK_LOCK, WEEK_PLAYER as P, weekFiles } from "./testkit.js";
 
 const Q = "EIA-OH/2026-12-07";
@@ -125,6 +126,28 @@ test("a Turn with no files shows nothing, and says so", async () => {
   const broken = pinRig({ files: { ...weekFiles(), scores: { questions: "nope" } } });
   assert.equal(await broken.shared.show({ turn: "2026-W50", player: null, question: null }), false);
   assert.deepEqual(broken.pins, []);
+});
+
+test("a read that fails reads as a Turn with no files: nothing shown, nothing thrown", async () => {
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    const refused = pinRig({ load: async () => { throw new TypeError("Failed to fetch"); } });
+    assert.equal(await refused.shared.show({ turn: "2026-W50", player: P.ada, question: Q }), false);
+    assert.deepEqual(refused.pins, []);
+    assert.equal(refused.queue.length, 0, "nothing is scheduled for a week that never showed");
+    const files = weekFiles();
+    const served = {
+      "turns/2026-W50/packet.json": files.packet,
+      [`turns/2026-W50/dump-${lockName(Date.parse(files.packet.lock_at))}.json`]: files.dump,
+    };
+    const { load } = createWeekData({ fetchFn: async (url) => (url in served ? Response.json(served[url]) : new Response("boom", { status: 500 })), root: "" });
+    const fiveHundred = pinRig({ load });
+    assert.equal(await fiveHundred.shared.show({ turn: "2026-W50", player: null, question: null }), false, "a 500 on scores.json");
+    assert.deepEqual(fiveHundred.pins, []);
+  } finally {
+    console.warn = warn;
+  }
 });
 
 test("the week is read for the visitor again when the session arrives, and the Question is opened once", async () => {
