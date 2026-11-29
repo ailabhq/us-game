@@ -223,7 +223,8 @@
   "c3cb26ec78a7458d24ff6fa57d0aadc10188fd22faff014fefc28a7340200dfd": {"url": "https://www.bls.gov/news.release/archives/laus_06232026.htm", "fetched_at": "2026-08-19T19:30:06Z"},
   "4b1f80a5d60c80ee5103276b4b8918331a4660b94caf6b7598a00c509e5cf16d": {"url": "https://www.bls.gov/news.release/archives/laus_09182026.htm", "fetched_at": "2026-09-21T13:17:38Z"},
   "9d7afaad46b69f97b4fb741bca74888bd2877657f1c2cbe9eb93af31ce0440ae": {"url": "https://www.bls.gov/news.release/archives/laus_10202026.htm", "fetched_at": "2026-10-26T10:39:02Z"},
-  "e5d8a7494ad76476d846e07a3e9d88867e37ace701c747cea4e304605a7af48f": {"url": "https://www.bls.gov/news.release/archives/laus_08212026.htm", "fetched_at": "2026-11-27T17:44:39Z"}
+  "e5d8a7494ad76476d846e07a3e9d88867e37ace701c747cea4e304605a7af48f": {"url": "https://www.bls.gov/news.release/archives/laus_08212026.htm", "fetched_at": "2026-11-27T17:44:39Z"},
+  "64a77b75f6414e4ef908ce2312fb8c2bd3dd56442cd1c18be523539e304272a5": {"url": "https://www.bls.gov/news.release/archives/laus_11202026.htm", "fetched_at": "2026-11-29T14:30:01.525670Z"}
  },
  "prints": [
   {"period": "2007-12", "value": 2816.8, "release": "bls-state-2007-12", "first_seen_at": "2008-01-18T15:00:00Z", "evidence": "1f7e12fa1b92a4f09d0f60e81694817c9c8a4fd02df8685c01ee2b29b2c4a7a0"},
@@ -451,5 +452,6 @@
   {"period": "2026-06", "value": 3385.3, "release": "bls-state-2026-06", "first_seen_at": "2026-07-21T14:00:00Z", "evidence": "c972090efb0c71ba4f831e3cbaaf1608e17148d8c0e5081c578b03b38a533bde"},
   {"period": "2026-07", "value": 3385.1, "release": "bls-state-2026-07", "first_seen_at": "2026-08-21T14:00:00Z", "evidence": "e5d8a7494ad76476d846e07a3e9d88867e37ace701c747cea4e304605a7af48f"},
   {"period": "2026-08", "value": 3384.3, "release": "bls-state-2026-08", "first_seen_at": "2026-09-18T14:00:00Z", "evidence": "4b1f80a5d60c80ee5103276b4b8918331a4660b94caf6b7598a00c509e5cf16d"},
-  {"period": "2026-09", "value": 3388.2, "release": "bls-state-2026-09", "first_seen_at": "2026-10-20T14:00:00Z", "evidence": "9d7afaad46b69f97b4fb741bca74888bd2877657f1c2cbe9eb93af31ce0440ae"}
+  {"period": "2026-09", "value": 3388.2, "release": "bls-state-2026-09", "first_seen_at": "2026-10-20T14:00:00Z", "evidence": "9d7afaad46b69f97b4fb741bca74888bd2877657f1c2cbe9eb93af31ce0440ae"},
+  {"period": "2026-10", "value": 3389.2, "release": "bls-state-2026-10", "first_seen_at": "2026-11-29T14:30:01.525670Z", "evidence": "64a77b75f6414e4ef908ce2312fb8c2bd3dd56442cd1c18be523539e304272a5"}
  ]}

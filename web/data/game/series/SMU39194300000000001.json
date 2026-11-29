@@ -222,7 +222,9 @@
   "c9d9b1d953f8ab44a0d330b050e1c4b08dd9b8d9e3f7c52624a9cb3458835828": {"url": "https://www.bls.gov/news.release/archives/metro_07292026.htm", "fetched_at": "2026-08-19T19:29:43Z"},
   "31911db58d036bdea323e9dc8e71bf742aaebf3f4fd6996679126c97dbfb820c": {"url": "https://www.bls.gov/news.release/archives/metro_09022026.htm", "fetched_at": "2026-09-11T06:32:05Z"},
   "15bc2e7cbc0d27bbd1db1f53b4c57a14bdd66de68d59bf4c194677353cf7c957": {"url": "https://www.bls.gov/news.release/archives/metro_04052023.htm", "fetched_at": "2026-09-28T20:26:36Z"},
-  "45b35eccff3d85c10d8aa2b372cc110e5c083594b71fcd585ef857086c2f76c0": {"url": "https://www.bls.gov/news.release/archives/metro_09302026.htm", "fetched_at": "2026-10-11T08:59:06Z"}
+  "45b35eccff3d85c10d8aa2b372cc110e5c083594b71fcd585ef857086c2f76c0": {"url": "https://www.bls.gov/news.release/archives/metro_09302026.htm", "fetched_at": "2026-10-11T08:59:06Z"},
+  "f024fe6f4c01f31dc9f2d4122b4ba6e5c4c3fd03bd7e285fb748a8461408e7d9": {"url": "https://www.bls.gov/news.release/archives/metro_10282026.htm", "fetched_at": "2026-11-29T14:30:05.909915Z"},
+  "0675cae3ec200b5c4d9c000387e3a376d6fef6e0c3f769dd9c3cf9bbfea73bf9": {"url": "https://download.bls.gov/pub/time.series/sm/sm.data.0.Current", "fetched_at": "2026-11-29T14:30:12.951311Z"}
  },
  "prints": [
   {"period": "2007-12", "value": 409.6, "release": "bls-state-2007-12", "first_seen_at": "2008-01-29T15:00:00Z", "evidence": "6cf4c1890c0fe8b8f83d2e9ed53a2a4bd3360c8b580e191f5611d133e1a8fca7"},
@@ -449,5 +451,7 @@
   {"period": "2026-05", "value": 400.6, "release": "bls-state-2026-05", "first_seen_at": "2026-06-23T14:00:00Z", "evidence": "0a3d792f373c675e666e97b0588574e3987513a6592edb57d1f031916e049c34"},
   {"period": "2026-06", "value": 403.9, "release": "bls-state-2026-06", "first_seen_at": "2026-07-21T14:00:00Z", "evidence": "c9d9b1d953f8ab44a0d330b050e1c4b08dd9b8d9e3f7c52624a9cb3458835828"},
   {"period": "2026-07", "value": 403.9, "release": "bls-state-2026-07", "first_seen_at": "2026-08-21T14:00:00Z", "evidence": "31911db58d036bdea323e9dc8e71bf742aaebf3f4fd6996679126c97dbfb820c"},
-  {"period": "2026-08", "value": 401.8, "release": "bls-state-2026-08", "first_seen_at": "2026-09-18T14:00:00Z", "evidence": "45b35eccff3d85c10d8aa2b372cc110e5c083594b71fcd585ef857086c2f76c0"}
+  {"period": "2026-08", "value": 401.8, "release": "bls-state-2026-08", "first_seen_at": "2026-09-18T14:00:00Z", "evidence": "45b35eccff3d85c10d8aa2b372cc110e5c083594b71fcd585ef857086c2f76c0"},
+  {"period": "2026-09", "value": 402.2, "release": "bls-state-2026-09", "first_seen_at": "2026-11-29T14:30:05.909915Z", "evidence": "f024fe6f4c01f31dc9f2d4122b4ba6e5c4c3fd03bd7e285fb748a8461408e7d9"},
+  {"period": "2026-10", "value": 404.6, "release": "bls-state-2026-10", "first_seen_at": "2026-11-29T14:30:12.951311Z", "evidence": "0675cae3ec200b5c4d9c000387e3a376d6fef6e0c3f769dd9c3cf9bbfea73bf9"}
  ]}
