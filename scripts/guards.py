@@ -349,7 +349,7 @@ def main() -> int:
             print(line)
         failed |= bool(fails)
         allowed, _ = budgets(baseline, rule)
-        print(f"{'FAIL' if fails else 'ok  '} {rule:<17} {len(allowed)} baseline entries, {len(warns)} stale, {timings[rule]:.1f}s")
+        print(f"  {'failed' if fails else 'ok    '} {rule:<17} {len(allowed)} baseline entries, {len(warns)} stale, {timings[rule]:.1f}s")
     print(f"guards {'failed' if failed else 'passed'} in {time.monotonic() - started:.1f}s")
     return 1 if failed else 0
 
