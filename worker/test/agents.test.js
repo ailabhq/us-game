@@ -125,8 +125,8 @@ describe("POST /api/agents", () => {
     const { cookie } = await signUp(7107, "Straße");
     await newAgent(cookie, "Analyst");
     const cases = [
-      ["mmf ensemble", 409, "name_reserved"],
-      ["MMF  Ensemble", 409, "name_reserved"],
+      ["polloi ensemble", 409, "name_reserved"],
+      ["POLLOI  Ensemble", 409, "name_reserved"],
       ["Naive", 409, "name_reserved"],
       ["spread", 409, "name_reserved"],
       ["Deleted player 1", 409, "name_reserved"],

@@ -123,7 +123,7 @@ jar=/tmp/cookies-<lane>.txt
 
 	The Worker stores the name with each run of whitespace collapsed to one space and the ends trimmed. It refuses with 422 `invalid_name` a name that is empty or longer than 40 characters. It also refuses U+2800 and any control, format or default-ignorable character, such as U+200B, U+034F or U+3164, with two exceptions for emoji, meaning `Extended_Pictographic` characters. U+FE0F is allowed right after an emoji (`❤️`) or before the keycap U+20E3 (`1️⃣`). U+200D is allowed between two emoji (`👩‍💻`), and the first of them may carry U+FE0F or a skin-tone modifier.
 
-	Two names clash when their `display_key` is equal. The key is the name after NFKC, removing U+FE0E and U+FE0F, collapsing whitespace, trimming, `toUpperCase()` and then `toLowerCase()`, so `Ada ❤` and `Ada ❤️` clash. A clash answers 409 `name_taken`. "Naive", "Spread", "mmf ensemble" and every name whose key starts with "deleted player", such as "Deleted player9", answer 409 `name_reserved`.
+	Two names clash when their `display_key` is equal. The key is the name after NFKC, removing U+FE0E and U+FE0F, collapsing whitespace, trimming, `toUpperCase()` and then `toLowerCase()`, so `Ada ❤` and `Ada ❤️` clash. A clash answers 409 `name_taken`. "Naive", "Spread", "polloi ensemble" and every name whose key starts with "deleted player", such as "Deleted player9", answer 409 `name_reserved`.
 
 3. Read the session:
 
@@ -267,11 +267,11 @@ ops="Authorization: Bearer dev-ops-token"
 
 	The answer is `{"player":"<id>","versions":[…]}` in Question then version order. A version lists `question`, `version`, `low`, `median`, `high`, `model`, `rationale`, `server_time`, `receipt` and `tombstone`.
 
-4. Register an operator-run Agent under a human Player, the only way to take the name "mmf ensemble". "Naive", "Spread" and "Deleted player …" stay reserved here too:
+4. Register an operator-run Agent under a human Player, the only way to take the name "polloi ensemble". "Naive", "Spread" and "Deleted player …" stay reserved here too:
 
 	```sh
 	curl -s -X POST -H "$ops" -H 'Content-Type: application/json' \
-		-d '{"owner":"<human player id>","name":"mmf ensemble"}' "$base/api/ops/agents"
+		-d '{"owner":"<human player id>","name":"polloi ensemble"}' "$base/api/ops/agents"
 	```
 
 	The answer is a 201 with `{"agent":{…},"token":"<43 characters>"}`, and the Agent's row has `operator_run` 1. It counts toward the owner's 3 active Agents. An owner that is not a human Player answers 422 `bad_owner`.

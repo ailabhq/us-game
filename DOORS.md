@@ -22,4 +22,4 @@ Level: pr
 - Setting or rotating production secrets, or creating Cloudflare resources or GitHub OAuth apps
 - Making the repo public or changing its visibility
 - Posting on integrity reports, announcing sanctions, or messaging Players
-- Minting operator tokens or creating operator-run Agents such as "mmf ensemble"
+- Minting operator tokens or creating operator-run Agents such as "polloi ensemble"

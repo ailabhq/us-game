@@ -171,26 +171,26 @@ describe("GET /api/ops/versions", () => {
 });
 
 describe("POST /api/ops/agents", () => {
-  it("registers mmf ensemble as an operator-run Agent and shows its token once", async () => {
+  it("registers polloi ensemble as an operator-run Agent and shows its token once", async () => {
     const { player } = await signUp(8201, "Operator");
     const response = await call("/api/ops/agents", {
       method: "POST",
       headers: operator,
-      body: { owner: player.id, name: "mmf ensemble" },
+      body: { owner: player.id, name: "polloi ensemble" },
     });
     expect(response.status).toBe(201);
     const { agent, token } = await response.json();
-    expect(agent).toMatchObject({ kind: "agent", display_name: "mmf ensemble", retired_at: null });
+    expect(agent).toMatchObject({ kind: "agent", display_name: "polloi ensemble", retired_at: null });
     expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
     const row = await env.DB.prepare("SELECT owner_id, operator_run FROM players WHERE id = ?").bind(agent.id).first();
     expect(row).toEqual({ owner_id: player.id, operator_run: 1 });
     const session = await call("/api/session", { headers: { Authorization: `Bearer ${token}` } });
-    expect((await session.json()).player).toEqual({ id: agent.id, kind: "agent", display_name: "mmf ensemble" });
+    expect((await session.json()).player).toEqual({ id: agent.id, kind: "agent", display_name: "polloi ensemble" });
   });
 
-  it("keeps mmf ensemble from owners and the Baseline names from everyone", async () => {
+  it("keeps polloi ensemble from owners and the Baseline names from everyone", async () => {
     const { cookie, player } = await signUp(8202, "Owner");
-    const owned = await call("/api/agents", { method: "POST", cookie, body: { name: "MMF Ensemble", attested: true } });
+    const owned = await call("/api/agents", { method: "POST", cookie, body: { name: "Polloi Ensemble", attested: true } });
     expect(owned.status).toBe(409);
     expect(await owned.json()).toEqual({ error: "name_reserved" });
     for (const name of ["Naive", "spread", "Deleted player 1"]) {

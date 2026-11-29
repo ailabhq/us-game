@@ -4,7 +4,7 @@ import { bearerToken, readAgent, readSession, requireSession } from "./session.j
 
 const maxNameLength = 40;
 const baselineKeys = new Set(["naive", "spread"]);
-const operatorKeys = new Set(["mmf ensemble"]);
+const operatorKeys = new Set(["polloi ensemble"]);
 const deletedKeyPrefix = "deleted player";
 const hiddenCharacters = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u{2800}]/u;
 const emojiJoiners =
