@@ -182,6 +182,17 @@ test("a name, an owner, a model and a rationale from the dump never become marku
   assert.ok(m.dock.textContent.includes(X), "the text is there, as text");
 });
 
+test("a league.json of {} still opens Release week and its League block, under every filter", () => {
+  const files = { ...weekFiles(), league: {} };
+  const m = mount({ meId: P.ada, files });
+  m.sheet.open({ kind: "week" });
+  assert.equal(m.all('[data-pr="card"]').length > 0, true);
+  for (const f of ["all", "human", "agent"]) {
+    m.$(`[data-filter="${f}"]`).click();
+    assert.ok(m.$('[data-pr="league-empty"]'), `an empty League reads as empty under ${f}`);
+  }
+});
+
 test("a hostile Player name stays text in the League, the changes, the Everyone's rows and a Governor's tooltip, under every filter", () => {
   const files = weekFiles();
   files.league.players = files.league.players.map((p) => ({ ...p, name: `${X}${p.name}`, governs: p.id === P.bea ? ["OH"] : [] }));

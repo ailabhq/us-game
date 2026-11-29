@@ -187,6 +187,15 @@ test("a League or changes file that is missing leaves the week readable", async 
   assert.equal(w.questions.length, 3);
 });
 
+test("a league.json with missing parts reads as an empty League and leaves the week readable", () => {
+  for (const league of [{}, { players: null }, { players: [], baselines: "x" }, { players: [], governors: null }]) {
+    const files = { ...weekFiles(), league };
+    const w = buildWeek({ files, meId: P.ada, now: AFTER_PRINT });
+    assert.deepEqual([w.league.players, w.league.baselines, w.league.governors], [[], [], {}], JSON.stringify(league));
+    assert.equal(w.questions.length, 3);
+  }
+});
+
 test("a Turn whose files have not appeared costs one request a call: the packet, then the dump, then scores.json", async () => {
   const f = weekFiles();
   const served = {};

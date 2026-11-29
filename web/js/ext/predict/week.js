@@ -93,7 +93,16 @@ export function createWeekData({ fetchFn = (...a) => globalThis.fetch(...a), roo
   };
 }
 
-const rankRows = (league) => new Map((league?.players ?? []).map((p) => [p.id, p]));
+const rankRows = (league) => new Map((Array.isArray(league?.players) ? league.players : []).map((p) => [p.id, p]));
+
+/** league.json as the views read it: a file that is missing, or lacks a part, reads as an empty League, never a throw. */
+const leagueOf = (league) => ({
+  through: null,
+  ...(league && typeof league === "object" ? league : {}),
+  players: Array.isArray(league?.players) ? league.players : [],
+  baselines: Array.isArray(league?.baselines) ? league.baselines : [],
+  governors: league?.governors && typeof league.governors === "object" ? league.governors : {},
+});
 
 /** What a Player's name, kind and badges are, from their League row, or a stand-in for one the League does not list yet. */
 function whoIs(id, byId) {
@@ -201,7 +210,7 @@ export function buildWeek({ files, meId = null, now, stateName = (s) => s }) {
 
   return {
     turn: model.turn, lockAt: model.lockAt, meId, questions, releases, summary, me,
-    league: files.league ?? { players: [], baselines: [], governors: {}, through: null },
+    league: leagueOf(files.league),
     changes: changeLines(files.changes, byId, meId, stateName),
     byId,
   };
