@@ -366,12 +366,23 @@ class TestRun(unittest.TestCase):
             with self.assertRaises(feeds.Refused, msg=repr(bad)):
                 feeds.site_origin(bad)
 
+    def test_the_site_refuses_a_host_that_only_matches_a_letter_when_case_is_folded_in_unicode(self):
+        # Without re.ASCII, IGNORECASE lets U+017F (long s) match s, U+212A (Kelvin sign) match k and U+0131 (dotless i) match i.
+        for bad in ("https://\u017f.example.com", "https://exam\u017fple.example.com", "https://\u212a.example.com",
+                    "https://example.\u212aom", "https://\u0131.example.com", "https://example.c\u0131m", "http\u017f://example.com",
+                    "http://127.0.0.1:\u0661\u0662", "https://example.com:\u0668\u0660"):
+            with self.assertRaises(feeds.Refused, msg=repr(bad)):
+                feeds.site_origin(bad)
+
     def test_the_site_accepts_a_https_host_with_an_optional_port_and_the_two_loopback_names_with_a_port(self):
         for text, want in (("https://game.ailab.to", "https://game.ailab.to"), ("https://game.ailab.to/", "https://game.ailab.to"),
                            ("HTTPS://Game.Ailab.TO:8443", "https://game.ailab.to:8443"), ("https://xn--mnchen-3ya.example.com", "https://xn--mnchen-3ya.example.com"),
                            ("https://a-1.b2.example.com:65535/", "https://a-1.b2.example.com:65535"),
                            ("http://127.0.0.1:9800", "http://127.0.0.1:9800"), ("http://localhost:8787/", "http://localhost:8787")):
             self.assertEqual(feeds.site_origin(text), want)
+        label = "a" * 63
+        self.assertEqual(feeds.site_origin(f"https://{label}.example.com"), f"https://{label}.example.com")
+        self.assertEqual(feeds.site_origin(f"https://example.{label}"), f"https://example.{label}")
         for bad in ("http://127.0.0.1", "http://localhost", "http://[::1]:8787", "http://127.0.0.2:8787", "http://game.ailab.to",
                     "http://127.0.0.1:0", "http://localhost.example.com:8787", "http://127.0.0.1:8787/x"):
             with self.assertRaises(feeds.Refused, msg=bad):
