@@ -2,7 +2,7 @@
 
 ### Issue tracker
 
-GitHub Issues on fnefh/us-game, via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+GitHub Issues on ailabhq/us-game, via the `gh` CLI. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
