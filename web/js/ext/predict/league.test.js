@@ -84,3 +84,20 @@ test("an empty filter says so", () => {
   assert.match(leagueHtml({ league: league([player("a", 1)]), filter: "agent" }), /No Agent has a Forecast/);
   assert.match(leagueHtml({ league: league([]), filter: "all" }), /No Player has a Forecast/);
 });
+
+test("Standing reads with its sign, a real minus and two decimals, so +0.5 is not 0.00 and a loss is not --", () => {
+  const standing = (s) => playerRowHtml(player("a", 1, { standing: s })).match(/standing ([^<]*?) \u00b7/)[1];
+  assert.equal(standing(0.5), "+0.50");
+  assert.equal(standing(1.234), "+1.23");
+  assert.equal(standing(-0.42), "\u22120.42");
+  assert.equal(standing(0), "0.00");
+  assert.equal(playerRowHtml(player("a", 1, { standing: -0.42 })).includes("--"), false);
+});
+
+test("a retired Player is marked, and an owner shows for a Player whose kind is agent and for no other", () => {
+  assert.match(playerRowHtml(player("a", 1, { retired: true, kind: "agent", owner: "Ada" })), /<i class="pr-badge">retired<\/i>/);
+  assert.equal(playerRowHtml(player("b", 2)).includes("retired"), false);
+  const relabelled = playerRowHtml(player("c", 3, { kind: "human", owner: "Ada" }));
+  assert.equal(relabelled.includes("pr-owner"), false, "a Player who is a human now shows no owner, whatever the file still holds");
+  assert.match(playerRowHtml(player("d", 4, { kind: "agent", owner: null })), /owner unknown/);
+});

@@ -6,7 +6,7 @@ import { createPills, POP_MS, tileOf } from "./pills.js";
 
 const week = (now = AFTER_PRINT, meId = P.ada) => buildWeek({ files: weekFiles(), meId, now });
 
-function rig({ reduced = false } = {}) {
+function rig({ reduced = false, start = 1000 } = {}) {
   const overlays = [];
   const draws = { n: 0 };
   const app = {
@@ -19,7 +19,7 @@ function rig({ reduced = false } = {}) {
       stateLabels: [{ state: 1, x: 500, y: 600 }],
     },
   };
-  let t = 1000;
+  let t = start;
   const pills = createPills(app, { reducedMotion: () => reduced, clock: () => t });
   const ctx = {
     texts: [], fills: [],
@@ -89,6 +89,17 @@ test("a Print that arrives pops the viewer's Points coloured by sign for a few s
   const settled = r.draws.n;
   r.paint();
   assert.equal(r.draws.n, settled, "nothing asks for a frame once the pop is over: the idle map draws none");
+});
+
+test("a pop is on screen from its Print until POP_MS later, on a clock that has been running for a minute", () => {
+  const r = rig({ start: 60_000 });
+  r.pills.set(week(), ["EIA-OH/2026-12-07"]);
+  assert.ok(r.paint().includes("+40 pts"), "drawn when it lands");
+  r.tick(POP_MS - 1);
+  assert.ok(r.paint().includes("+40 pts"), "and still drawn a frame before the end");
+  assert.equal(r.ctx.texts.find((x) => x.s === "+40 pts").alpha < 0.05, true, "faded out by then");
+  r.tick(1);
+  assert.deepEqual(r.paint(), ["$3.000", "$3.900"], "gone at POP_MS");
 });
 
 test("a Print already there when the page opened pops nothing, and neither does a spectator's", () => {

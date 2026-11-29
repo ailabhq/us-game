@@ -13,6 +13,7 @@ function rig({ files = weekFiles(), me = P.ada, start = BEFORE_PRINT, openLock =
   const data = {
     async load(id) {
       state.loads.push(id);
+      await state.gate;
       return state.files;
     },
     async refresh(held) {
@@ -163,6 +164,50 @@ test("a Turn with no files yet reads as no week and is asked again every minute"
   assert.equal(r.state.loads.length, 2, "no files held, so it loads and does not refresh");
   assert.equal(r.calls.sheet.at(-1).week.turn, "2026-W50");
   assert.equal(r.state.t - BEFORE_PRINT, POLL_MS);
+});
+
+test("a Turn whose files have not appeared is asked again after exactly sixty seconds, and the period is pinned", async () => {
+  assert.equal(POLL_MS, 60_000);
+  const r = rig({ files: null });
+  await r.release.follow(r.t, "2026-W50");
+  const [due] = [...r.timers.values()];
+  assert.equal(due.at - BEFORE_PRINT, 60_000, "the first poll is one minute out");
+  await r.fire();
+  const [next] = [...r.timers.values()];
+  assert.equal(next.at - r.state.t, 60_000, "and each one a minute after the last");
+});
+
+test("Prints that had landed when the page opened are not fresh: the map pops nothing for them", async () => {
+  const r = rig({ start: AFTER_PRINT });
+  await r.release.follow(r.t, "2026-W50");
+  assert.deepEqual(r.calls.sheet.at(-1).week.questions.filter((c) => c.status === "landed").length, 2, "two Prints are in");
+  assert.deepEqual(r.calls.sink.at(-1).fresh, [], "and neither is new to the page");
+});
+
+test("a week whose files resolve after the release was stopped, or after a newer Turn was followed, is not applied", async () => {
+  const stopped = rig();
+  let open;
+  stopped.state.gate = new Promise((r) => (open = r));
+  const pending = stopped.release.follow(stopped.t, "2026-W50");
+  const drawn = () => ({ sheet: stopped.calls.sheet.length, chip: stopped.calls.chip.length, sink: stopped.calls.sink.length });
+  const before = drawn();
+  stopped.release.stop();
+  open();
+  await pending;
+  assert.deepEqual(drawn(), before, "nothing reaches the sheet, the chip or a sink after stop()");
+  assert.equal(stopped.timers.size, 0, "and no poll is set");
+
+  const r = rig();
+  let first;
+  r.state.gate = new Promise((res) => (first = res));
+  const a = r.release.follow(r.t, "2026-W50");
+  r.state.gate = null;
+  r.state.files = weekFiles({ league: { ...weekFiles().league, through: "newer" } });
+  await r.release.follow({ ...r.t, model: { turn: "2026-W51", lockAt: OPEN_LOCK } }, "2026-W50");
+  const seen = r.calls.sheet.length;
+  first();
+  await a;
+  assert.equal(r.calls.sheet.length, seen, "the older follow's files are dropped");
 });
 
 test("a Turn with a different week of its own: once the open Turn has locked, its own week is the one on show", async () => {
