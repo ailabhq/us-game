@@ -225,7 +225,7 @@ function drawBars(ctx, bars, box) {
   const slot = box.w / n;
   const bw = Math.min(110, slot * 0.62);
   const reach = Math.max(1, ...bars.map((b) => Math.abs(b.points ?? 0)));
-  const up = box.h * 0.46;
+  const up = box.h * 0.4;
   const zero = box.y + box.h * 0.5;
   ctx.strokeStyle = "rgba(236,208,142,.35)";
   ctx.lineWidth = 2;

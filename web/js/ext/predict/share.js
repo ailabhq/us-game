@@ -13,6 +13,12 @@ export const resultLink = (origin, target) => `${origin}${linkPath(target)}`;
 /** The link of a Scenario: the page that plays it, which a stranger can open. */
 export const scenarioLink = (origin, id) => `${origin}/#scenario=${encodeURIComponent(id)}`;
 
+/** Under the anchor, or above it when the viewport has no room below, and never above the viewport's top. */
+export function popoverTop(anchorRect, height, viewportHeight) {
+  const below = anchorRect.bottom + 8;
+  return Math.round(below + height <= viewportHeight - 8 ? below : Math.max(8, anchorRect.top - height - 8));
+}
+
 const IMAGE_TYPE = "image/png";
 
 /**
@@ -129,7 +135,7 @@ export function createShare({ doc = document, nav = globalThis.navigator, win = 
     const r = anchor.getBoundingClientRect();
     const width = pop.offsetWidth || 250;
     const style = pop.style ?? {};
-    style.top = `${Math.round(r.bottom + 8)}px`;
+    style.top = `${popoverTop(r, pop.offsetHeight || 140, win.innerHeight ?? 800)}px`;
     style.left = `${Math.max(8, Math.min((win.innerWidth ?? 1200) - width - 8, Math.round(r.right - width)))}px`;
   }
 

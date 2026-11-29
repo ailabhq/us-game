@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createShare, resultLink, scenarioLink } from "./share.js";
+import { createShare, popoverTop, resultLink, scenarioLink } from "./share.js";
 import { createDocument, settle } from "./testkit.js";
 
 const LINK = "https://usgame.test/r/11111111-aaaa/2026-W50";
@@ -148,4 +148,10 @@ test("a result's link is a path on the page's origin, a Scenario's is the Scenar
   assert.equal(s, "https://usgame.test/#scenario=warmup-2019");
   assert.ok(!s.includes("/r/") && !s.includes("/t/"));
   assert.equal(scenarioLink("http://127.0.0.1:9901", "a b/c"), "http://127.0.0.1:9901/#scenario=a%20b%2Fc");
+});
+
+test("the popover sits under its anchor, flips above it near the bottom of the viewport, and never leaves the top", () => {
+  assert.equal(popoverTop({ top: 100, bottom: 130 }, 127, 900), 138);
+  assert.equal(popoverTop({ top: 842, bottom: 877 }, 127, 900), 707, "no room below: above the anchor");
+  assert.equal(popoverTop({ top: 20, bottom: 50 }, 127, 120), 8, "room nowhere: held inside the top edge");
 });
