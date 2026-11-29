@@ -181,7 +181,8 @@ export async function servePage(request, env) {
   if (!packet || !shell.ok) throw new HttpError(404, "not_found");
   const files = { packet, scores: null, league: null };
   if (at >= Date.parse(packet.lock_at)) {
-    [files.scores, files.league] = await Promise.all([readJson(env, request, `turns/${link.turn}/scores.json`), readJson(env, request, "league.json")]);
+    const names = link.kind === "r" || link.question === null;
+    [files.scores, files.league] = await Promise.all([readJson(env, request, `turns/${link.turn}/scores.json`), names ? readJson(env, request, "league.json") : null]);
   }
   let text = null;
   try {

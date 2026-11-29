@@ -2,7 +2,7 @@
 // has them. Rank, Title, provisional, Governor, Golden age and Excluded all come from that file, so no row is computed
 // here (#13: every reward is derivable from the public files). Each function returns HTML with every value escaped.
 import { esc } from "../../format.js";
-import { pointsText } from "./results.js";
+import { pointsText, shownName } from "./results.js";
 
 export const PAGE = 25;
 const MIN_N = 30;
@@ -44,7 +44,7 @@ export function playerRowHtml(p, { me = false, stateName = (s) => s, share = fal
   return `<li class="pr-lrow${me ? " pr-me" : ""}" data-pr="league-row" data-id="${esc(p.id)}" data-kind="${esc(p.kind)}"${p.excluded ? ' data-excluded="1"' : ""}>
     <span class="pr-rk">${esc(rank)}</span>
     <span class="pr-who"><b class="pr-name">${esc(p.name)}</b>${me ? ' <i class="pr-badge">you</i>' : ""} ${title}<span class="pr-badges">${badges(p, stateName)}</span></span>
-    <span class="pr-lpts"><b>${esc(pointsText(p.points))}</b><small>standing ${esc(standingText(p.standing))} \u00b7 ${esc(p.n)} Q</small>${share ? `<button type="button" class="pr-linkbtn pr-share" data-pr="share-player" data-id="${esc(p.id)}" aria-haspopup="dialog" aria-label="Share ${esc(p.name)}'s Turn">Share</button>` : ""}</span>
+    <span class="pr-lpts"><b>${esc(pointsText(p.points))}</b><small>standing ${esc(standingText(p.standing))} \u00b7 ${esc(p.n)} Q</small>${share ? `<button type="button" class="pr-linkbtn pr-share" data-pr="share-player" data-id="${esc(p.id)}" aria-haspopup="dialog" aria-label="Share ${esc(shownName(p.name))}'s Turn">Share</button>` : ""}</span>
   </li>`;
 }
 

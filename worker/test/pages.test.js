@@ -124,6 +124,22 @@ describe("the app's page for a path link", () => {
     expect(og(html, "og:title")).toBe("Release week \u00b7 Turn 2026-W50");
     expect(og(html, "og:description")).toBe("2 of 3 settled. Top Player Bot +60 pts. Forecast the next Turn before it locks.");
   });
+
+  it("reads league.json only for a link that names a Player, and no score file before the Lock", async () => {
+    const seen = [];
+    const read = async (path, now) => {
+      seen.length = 0;
+      const backing = assets(served());
+      const counting = { fetch: (request) => (seen.push(new URL(request.url).pathname), backing.fetch(request)) };
+      const request = new Request(origin + path, { headers: { "X-Dev-Now": now } });
+      expect((await worker.fetch(request, { ...env, ASSETS: counting })).status).toBe(200);
+      return seen.filter((p) => p.endsWith(".json")).map((p) => p.slice("/data/game/".length));
+    };
+    expect(await read(`/t/2026-W50/${BOSTON}`, at(AFTER_PRINT))).toEqual(["turns/2026-W50/packet.json", "turns/2026-W50/scores.json"]);
+    expect(await read("/t/2026-W50", at(AFTER_PRINT))).toContain("league.json");
+    expect(await read(`/r/${P.ada}/2026-W50`, at(AFTER_PRINT))).toContain("league.json");
+    expect(await read("/t/2026-W50", BEFORE_LOCK)).toEqual(["turns/2026-W50/packet.json"]);
+  });
 });
 
 describe("a link before the Lock", () => {

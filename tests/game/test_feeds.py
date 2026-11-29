@@ -206,6 +206,8 @@ class TestCalendars(unittest.TestCase):
         self.assertNotIn("\n", text.replace("\r\n", ""))
         self.assertTrue(all(len(line.encode()) <= 75 for line in text.split("\r\n")))
         self.assertEqual(feeds._text("a,b;c\\d\ne"), "a\\,b\\;c\\\\d\\ne")
+        self.assertEqual(feeds._text("a\rb\r\nc\x00d\x07e"), "a\\nb\\nc" + "de")
+        self.assertEqual(feeds._text("Ada; Bea, \\ \u00e9"), "Ada\\; Bea\\, \\\\ \u00e9")
         folded = feeds._fold("X:" + "é" * 80)
         self.assertTrue(all(len(p.encode()) <= 75 for p in folded))
         self.assertEqual("".join(p if i == 0 else p[1:] for i, p in enumerate(folded)), "X:" + "é" * 80)
