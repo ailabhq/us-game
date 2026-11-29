@@ -4,7 +4,8 @@ import { afterEach, mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 import { createTurnRuntime } from "./turn.js";
-import { createDocument, NOW, recordingStorage, settle, turnPacket } from "./testkit.js";
+import { createDocument, NOW, recordingStorage, settle, turnPacket, weekFiles } from "./testkit.js";
+import { lockName } from "./week.js";
 
 const GLOBALS = ["document", "location", "localStorage", "sessionStorage", "history", "fetch"];
 const real = new Map(GLOBALS.map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
@@ -71,10 +72,11 @@ async function boot({ gates, scenario = null, storage = recordingStorage(), path
   const docked = [];
   const chip = { button: null, press: () => chip.onClick() };
   const drawn = { n: 0 };
+  const overlays = [];
   const app = {
     mode: null,
     setMode() {},
-    w: { raw: { states: [] } },
+    w: { raw: { states: [], owner: [] }, grid: { size: 0 } },
     cityById: new Map(),
     state: { highlight: null },
     setHighlight(h) { app.state.highlight = h; },
@@ -82,6 +84,8 @@ async function boot({ gates, scenario = null, storage = recordingStorage(), path
     fitBounds() {},
     hash: { soon() {} },
     requestDraw: () => void drawn.n++,
+    registerOverlay: (overlay) => overlays.push(overlay),
+    registerLens() {},
     ui: {
       dock: (_side, opts) => (docked.push(opts.label), dock),
       undock: () => dock.replaceChildren(),
@@ -99,7 +103,7 @@ async function boot({ gates, scenario = null, storage = recordingStorage(), path
   await rt.run();
   await settle();
   return {
-    rt, doc, dock, app, chip, docked, requested, storage, drawn, replaced,
+    rt, doc, dock, app, chip, docked, requested, storage, drawn, overlays, replaced,
     $: (selector) => dock.querySelector(selector),
     all: (selector) => dock.querySelectorAll(selector),
     title: () => dock.querySelector('[data-pr="turn"]')?.textContent ?? null,
@@ -197,17 +201,32 @@ test("closing a Scenario sheet that is held for another pick cancels that pick t
   assert.equal(m.rt.scenarioHash(), null);
 });
 
-test("a Scenario in the dock takes the Print pills off the map, and the Turn brings them back", async () => {
-  const m = await boot({});
+test("a Scenario in the dock hides the Print pills on the map, and the Turn brings them back", async () => {
+  const earlier = { "2026-12-07T05:00:00.000Z": "2026-11-23T05:00:00.000Z", "2026-12-08T15:00:00.000Z": "2026-11-24T15:00:00.000Z" };
+  const files = JSON.parse(Object.entries(earlier).reduce((text, [from, to]) => text.replaceAll(from, to), JSON.stringify(weekFiles())));
+  const served = {
+    "turns/2026-W48/packet.json": files.packet,
+    [`turns/2026-W48/dump-${lockName(Date.parse(files.packet.lock_at))}.json`]: files.dump,
+    "turns/2026-W48/scores.json": files.scores,
+    "turns/2026-W48/changes.json": files.changes,
+    "league.json": files.league,
+  };
+  const custom = (path) => {
+    const body = served[path.replace(/^data\/game\//, "")];
+    return body ? () => ({ ok: true, status: 200, json: async () => body }) : null;
+  };
+  const m = await boot({ custom });
   m.rt.applyHash("1");
   await settle();
-  const before = m.drawn.n;
+  const [pills] = m.overlays;
+  assert.ok(pills, "the landed Prints put a pill overlay on the map");
+  assert.equal(pills.hidden, false, "the Turn in the dock leaves the pills showing");
   await m.pick("warmup-2019");
   assert.equal(m.title(), "Warm-up 2019");
-  assert.equal(m.drawn.n, before + 1, "the pills are suppressed once, with one frame to redraw the map");
+  assert.equal(pills.hidden, true, "a Scenario's Prints are not this map's");
   m.chip.press();
   assert.equal(m.title(), "Turn 2026-W49");
-  assert.equal(m.drawn.n, before + 2, "and shown again once the Turn has the dock");
+  assert.equal(pills.hidden, false);
 });
 
 test("the Turn chip, or a way back to the Turn, while a packet loads wins over the Scenario", async () => {
@@ -312,7 +331,12 @@ const chipTexts = (m) => ({
   name: m.chip.button.getAttribute("aria-label"),
 });
 
-const barText = (m) => m.$('[data-pr="bar"]').querySelector(".pr-bar-msg").textContent;
+const barFacts = (m) => {
+  const el = m.$('[data-pr="bar"]');
+  const said = el.querySelector(".pr-bar-msg").textContent;
+  const count = (re) => Number(re.exec(said)?.[1] ?? 0);
+  return { state: el.dataset.state, drafts: count(/(\d+) drafts?\b/), saved: count(/(\d+) saved\b/) };
+};
 
 test("the Turn chip and the save bar count Drafts and saved Forecasts the same way: a saved Forecast stays saved under a Draft, and Save turns Drafts into saved", async () => {
   const saved = [FORECAST("EIA-CA/2027-01-25", 3.1, 1), FORECAST("EIA-FL/2027-01-25", 3.2, 1)];
@@ -326,20 +350,20 @@ test("the Turn chip and the save bar count Drafts and saved Forecasts the same w
   assert.deepEqual(chipTexts(m), { full: `${turn}2 saved`, short: "2 saved", name: `${turn}2 saved` }, "two saved, no Drafts, and the total is gone");
 
   m.rt.applyHash("1");
-  assert.equal(barText(m), "✓ 2 saved on the site");
+  assert.deepEqual(barFacts(m), { state: "done", drafts: 0, saved: 2 });
   typeIn(m, "3.5");
   assert.equal(chipTexts(m).full, `${turn}1 draft · 2 saved`, "a Draft over a saved Forecast is a Draft, and the Forecast stays saved");
-  assert.equal(barText(m), "2 saved · 1 draft not saved yet", "the bar counts the same two numbers");
+  assert.deepEqual(barFacts(m), { state: "todo", drafts: 1, saved: 2 }, "the bar counts the same two numbers");
   m.rt.applyHash("3");
   typeIn(m, "3.6");
   assert.deepEqual(chipTexts(m), { full: `${turn}2 drafts · 2 saved`, short: "2 drafts · 2 saved", name: `${turn}2 drafts · 2 saved` });
-  assert.equal(barText(m), "2 saved · 2 drafts not saved yet");
+  assert.deepEqual(barFacts(m), { state: "todo", drafts: 2, saved: 2 });
 
   m.rt.applyHash("review");
   m.$('[data-pr="save"]').click();
   await settle();
   assert.equal(chipTexts(m).full, `${turn}3 saved`, "once saved, no Drafts are left and all three are saved");
-  assert.equal(barText(m), "✓ 3 saved on the site");
+  assert.deepEqual(barFacts(m), { state: "done", drafts: 0, saved: 3 });
 });
 
 // --- a link whose files do not load -----------------------------------------------------------------------------
@@ -358,7 +382,7 @@ for (const [what, failure] of [
     const custom = (path) => SIGNED_IN[path] ?? (path.startsWith("data/game/turns/2026-W48/") ? failure : null);
     const m = await boot({ path: "/r/p1/2026-W48", landing: true, custom });
     assert.equal(m.title(), "Turn 2026-W49", "the sheet opened on the open Turn");
-    assert.match(m.$('[data-pr="sheet"]').textContent, /Signed in as Ada/, "and the session was read");
+    assert.match(m.$('[data-pr="sheet"]').textContent, /Ada/, "and the session was read");
     assert.deepEqual(m.replaced.at(-1), [null, "", "/"], "the address went back to the map's own");
   });
 }

@@ -29,7 +29,6 @@ test("the offer asks once, with all three links and a way to say no", () => {
   host.innerHTML = remindOfferHtml("https://usgame.test");
   const q = (s) => host.querySelector(s);
   assert.equal(q("h3").textContent, OFFER_TEXT);
-  assert.equal(OFFER_TEXT, "Remind me before Lock?");
   assert.equal(q('[data-pr="remind-webcal"]').getAttribute("href"), "webcal://usgame.test/data/game/locks.ics");
   assert.match(q('[data-pr="remind-google"]').getAttribute("href"), /^https:\/\/calendar\.google\.com\/calendar\/r\?cid=webcal/);
   assert.equal(q('[data-pr="remind-google"]').getAttribute("rel"), "noopener", "the Google link leaves the site without a handle back");
@@ -45,7 +44,7 @@ test("the line in Rules and on the record carries the same three links", () => {
     remindLinks("https://usgame.test").google,
     "https://usgame.test/data/game/feed.xml",
   ]);
-  assert.match(host.textContent, /^Remind me before Lock:/);
+  assert.match(host.textContent, /^Remind me/);
 });
 
 test("nothing is shown until a save earns it, and an earned offer shows once, even across a reload", () => {

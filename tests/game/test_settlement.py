@@ -581,7 +581,10 @@ class TrustTest(Scenario):
             self.settle()
 
     def test_a_late_first_seen_at_is_fine(self):
-        self.settle_after_landing(fetched=W50_LOCK + timedelta(days=2), seen=W50_LOCK + timedelta(days=1))
+        (result,) = self.settle_after_landing(fetched=W50_LOCK + timedelta(days=2), seen=W50_LOCK + timedelta(days=1))
+        late = next(q for q in result.doc["questions"] if q["id"] == self.ids[0])
+        self.assertEqual((late["status"], late.get("print")), ("settled", 3.1))
+        self.assertEqual(self.scores(), result.doc)
 
     def test_a_snapshot_of_another_question_is_refused(self):
         self.land(self.ids[0], 3.1)

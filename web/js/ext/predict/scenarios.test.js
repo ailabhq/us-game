@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { normalizeScenario } from "./data.js";
-import { MAX_VALUE, createPlay, createResults, createScenarioDrafts, formatPoints, listHtml, recordText, resultsHtml, scoreScenario } from "./scenarios.js";
+import { MAX_VALUE, SCENARIO_LABEL, createPlay, createResults, createScenarioDrafts, formatPoints, listHtml, recordText, resultsHtml, scoreScenario } from "./scenarios.js";
 import { pointForecast, settle } from "./scoring.js";
 
 const ROOT = new URL("../../../data/game/scenarios/", import.meta.url);
@@ -151,9 +151,9 @@ test("every result card shows at once, with Spread's Points beside yours and the
   assert.equal((html.match(/data-pr="happened"/g) ?? []).length, 4);
   assert.equal((html.match(/data-pr="points"/g) ?? []).length, 4);
   assert.match(html, /data-pr="print" data-value="23563">23,563</);
-  assert.match(html, /Kansas filed 23,563 initial claims/);
-  assert.match(html, /first seen Thu 2 Apr 2020 08:30 ET/);
-  assert.match(html, /Scenario: practice, not counted/);
+  assert.match(html, /Kansas.*23,563/);
+  assert.match(html, /Thu 2 Apr 2020 08:30 ET/, "when the Print was first seen");
+  assert.ok(html.includes(SCENARIO_LABEL), "the page says it is a Scenario that does not count");
   assert.match(html, /data-pr="replay"/);
   assert.match(html, /data-pr="turn-open"/);
   assert.doesNotMatch(resultsHtml({ title: s.title, result, record: null, hasTurn: false }), /turn-open/);

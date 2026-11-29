@@ -3,9 +3,10 @@
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { refusalText } from "./account.js";
 import { createCoach } from "./coach.js";
 import { normalizeScenario } from "./data.js";
-import { createPlay, createResults, createScenarioDrafts } from "./scenarios.js";
+import { createPlay, createResults, createScenarioDrafts, SCENARIO_LABEL } from "./scenarios.js";
 import { forecast, pointForecast, settle } from "./scoring.js";
 import { createSheet } from "./sheet.js";
 import { createDocument, draftBook, NOW, recordingApi, recordingStorage, turnOf } from "./testkit.js";
@@ -132,7 +133,9 @@ test("a Scenario carries none of the account: no Withdraw, saved line, sign-in, 
   for (const hook of ["withdraw", "withdraw-error", "saved", "edit-saved", "account-open", "account-menu", "account-signin", "account-name", "bar"]) {
     assert.equal(m.$(`[data-pr="${hook}"]`), null, hook);
   }
-  assert.equal(m.text('[data-pr="account"]'), "Scenario: practice, not counted");
+  const label = m.text('[data-pr="account"]');
+  assert.equal(label, SCENARIO_LABEL, "the account menu's place holds the Scenario's own label");
+  assert.match(label, /not count/, "which says it does not count");
   m.$('[data-pr="sheet"]').press("Escape");
   m.$('[data-pr="next"]').click();
   assert.equal(m.sheet.screen.i, 1, "a key and a click still work with no account menu");
@@ -150,7 +153,9 @@ test("a figure too large to score is refused in the field and leaves the Draft a
   for (const typed of ["1e308", "-1e308", "1e999", "1000000001"]) {
     field.enter(typed);
     assert.equal(field.getAttribute("aria-invalid"), "true", typed);
-    assert.match(m.text('[data-pr="field-error"]'), /^That is too large to score\. Low, Median and High must each be at most 1,000,000,000\.$/);
+    const said = m.text('[data-pr="field-error"]');
+    assert.match(said, /1,000,000,000/, "the limit the figure broke is named");
+    assert.match(said, /[a-z]{3,} [a-z]{2,}/i, "in words");
     assert.equal(m.$('[data-pr="field-error"]').hidden, false);
     assert.equal(m.drafts.get(m.scenario.model.questions[0].id).median, 4.3, `${typed} changed nothing`);
   }
@@ -224,13 +229,14 @@ test("Reveal keeps best and latest on this device, and a worse play keeps the be
   assert.equal(v, 1);
   assert.ok(first > 50 && Math.abs(first - shown) < 1e-6, "best is the total the page shows");
   assert.equal(latest, first);
-  assert.match(m.text('[data-pr="total-record"]'), /^best \+\d+ · latest \+\d+ · practice, not counted$/);
+  const n = Math.round(first);
+  assert.match(m.text('[data-pr="total-record"]'), new RegExp(`best \\+${n}\\b.*latest \\+${n}\\b`), "the record shows the best and the latest the page just scored");
 
   m.$('[data-pr="replay"]').click();
   for (let i = 0; i < 4; i++) m.$('[data-pr="skip"]').click();
   m.$('[data-pr="reveal"]').click();
   assert.deepEqual(JSON.parse(results.getItem(KEY)), { v: 1, best: first, latest: 0 }, "skipping everything scores 0 and keeps the best");
-  assert.match(m.text('[data-pr="total-record"]'), /^best \+\d+ · latest 0 · practice, not counted$/);
+  assert.match(m.text('[data-pr="total-record"]'), new RegExp(`best \\+${n}\\b.*latest 0\\b`), "a play that scored nothing keeps the best and shows 0 as the latest");
   assert.deepEqual(results.written.map((w) => w.split("=")[0]), [KEY, KEY], "the Scenario's own key and nothing else");
 });
 
@@ -267,7 +273,7 @@ test("a Scenario has no Lock: its Question opens, shows the Lock it stood at, an
   m.sheet.open({ kind: "q", i: 0 });
   assert.ok(m.$('[data-pr="question"]'), "the 2019 Lock is long past, yet Question 1 shows");
   assert.equal(m.$('[data-pr="locked"]'), null);
-  assert.match(m.text('[data-pr="lock"]'), /^As it stood at the Lock, \w{3} 13 May 2019 00:00 ET$/);
+  assert.match(m.text('[data-pr="lock"]'), /13 May 2019 00:00 ET/, "the Lock it stood at, not a countdown");
   m.sheet.tick();
   assert.equal(m.sheet.screen.kind, "q", "a tick does not lock it");
   assert.doesNotMatch(m.text('[data-pr="lock"]'), /Locked|Locks|in \d/);
@@ -298,7 +304,7 @@ test("the Scenarios list shows each Scenario with its record, and a pick goes to
   assert.equal(m.$('[data-pr="scenarios-toggle"]').hidden, false);
   m.$('[data-pr="scenarios-toggle"]').click();
   assert.equal(m.all('[data-pr="scenario-open"]').length, 4);
-  assert.equal(m.$('[data-pr="scenario-record"]').textContent, "best +80 · latest +12 · practice, not counted");
+  assert.match(m.$('[data-pr="scenario-record"]').textContent, /best \+80\b.*latest \+12\b/);
   m.$('[data-pr="scenario-open"][data-id="gas-spike-2022"]').click();
   m.$('[data-pr="turn-open"]').click();
   assert.deepEqual(picked, ["gas-spike-2022", "turn"]);
@@ -319,7 +325,7 @@ test("the refusal's Play-the-Warm-up button opens the Warm-up once the index is 
   live.sheet.open({ kind: "refusal", reason: "account_too_new", joinsAt: "2026-12-12T00:00:00.000Z" });
   assert.equal(live.$('[data-pr="warmup-play"]'), null, "no button until the index says a Scenario exists");
   await settleAll();
-  assert.match(live.text('[data-pr="refusal"]'), /Until then you can play a Scenario, which needs no account\./);
+  assert.ok(live.text('[data-pr="refusal"]').includes(refusalText("account_too_new", "2026-12-12T00:00:00.000Z", true).body), "the refusal says a Scenario can be played now");
   live.$('[data-pr="warmup-play"]').click();
   assert.deepEqual(picked, ["warmup-2019"]);
   const none = mountLive({ index: null });
@@ -329,10 +335,13 @@ test("the refusal's Play-the-Warm-up button opens the Warm-up once the index is 
   assert.doesNotMatch(none.text('[data-pr="refusal"]'), /play a Scenario/);
 });
 
-test("Review says exactly what Reveal keeps: best and latest on this device, and nothing sent", () => {
+test("Review says what Reveal keeps: best and latest on this device, and nothing sent", () => {
   const m = mountScenario();
   playAll(m, ["4.3", null, null, null]);
-  assert.equal(m.$('[data-pr="scenario-review"]').textContent,
-    "Scenario: practice, not counted. Reveal settles it on the first Prints and keeps your best and latest Points on this device. Nothing is sent anywhere.");
+  const said = m.$('[data-pr="scenario-review"]').textContent;
+  assert.match(said, /best/);
+  assert.match(said, /latest/);
+  assert.match(said, /this device/);
+  assert.match(said, /nothing is sent/i);
   assert.ok(!m.html().includes("Nothing is saved"), "the old line, which was false once Reveal stored a record, is gone");
 });

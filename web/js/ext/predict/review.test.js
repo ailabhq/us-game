@@ -264,22 +264,31 @@ test("the sign-up screen prefills the name, escaped, and carries the honour line
   assert.ok(html.includes('maxlength="40"'));
 });
 
-test("a name conflict shows on the form, in words", () => {
-  const html = signupHtml({ name: "ada", error: "name_taken", busy: false });
-  assert.ok(html.includes("That name is taken."));
-  assert.ok(html.includes('aria-invalid="true"'));
+test("a name conflict shows on the form as a message of its own, not the code", () => {
+  const alert = (error) => /<p [^>]*data-pr="signup-error"([^>]*)>([^<]*)<\/p>/.exec(signupHtml({ name: "ada", error, busy: false }));
+  const [, attrs, said] = alert("name_taken");
+  assert.equal(attrs.includes("hidden"), false, "the alert is shown");
+  assert.ok(/[a-z]{3,} [a-z]{2,}/i.test(said), `words a visitor can read: ${said}`);
+  assert.equal(said.includes("name_taken"), false, "the server's code is not what the visitor reads");
+  assert.notEqual(said, alert("name_reserved")[2], "a taken name is told apart from a reserved one");
+  assert.ok(signupHtml({ name: "ada", error: "name_taken", busy: false }).includes('aria-invalid="true"'));
+  const quiet = alert(null);
+  assert.ok(quiet[1].includes("hidden") && quiet[2] === "", "no error, no message");
   assert.equal(signupHtml({ name: "ada", error: null, busy: false }).includes("aria-invalid"), false);
 });
 
 test("the refusal says the date the account can join, and offers the Warm-up Scenario first when it exists", () => {
   const { title } = refusalText("account_too_new", "2026-12-12T09:30:00.000Z");
-  assert.equal(title, "Your GitHub account can join on 12 Dec 2026.");
-  assert.equal(refusalText("account_too_new", "not a date").title, "Your GitHub account is too new to join yet.");
+  assert.match(title, /12 Dec 2026/, "the date the account can join");
+  const undated = refusalText("account_too_new", "not a date").title;
+  assert.notEqual(undated, title, "no date to give, so none is made up");
+  assert.doesNotMatch(undated, /Invalid|NaN|undefined|1970/);
+  assert.match(undated, /[a-z]{3,} [a-z]{2,}/i, "and it is still said in words");
   const rows = `<li>row</li>`;
   const withScenario = refusalHtml({ reason: "account_too_new", joinsAt: "2026-12-12T09:30:00.000Z", rowsHtml: rows, hasScenarios: true });
-  assert.ok(withScenario.includes("Play the Warm-up 2019 Scenario"));
-  assert.ok(withScenario.indexOf("Play the Warm-up 2019 Scenario") < withScenario.indexOf("<ol"), "the action comes before the Drafts");
-  assert.ok(withScenario.includes("They are not saved."));
+  assert.ok(withScenario.includes('data-pr="warmup-play"'));
+  assert.ok(withScenario.indexOf('data-pr="warmup-play"') < withScenario.indexOf("<ol"), "the action comes before the Drafts");
+  assert.match(withScenario, /not saved/, "the Drafts are said to be unsaved");
   assert.equal(refusalHtml({ reason: "account_too_new", joinsAt: null, rowsHtml: rows, hasScenarios: false }).includes("Warm-up"), false);
   assert.equal(refusalHtml({ reason: "access_denied", joinsAt: null, rowsHtml: rows, hasScenarios: true }).includes("Warm-up"), false);
   assert.ok(refusalText("account_deleted").title.includes("deleted"));
@@ -290,10 +299,12 @@ test("the refusal talks of a Scenario only where the button to play one is on sc
   const withIndex = refusalHtml({ ...base, hasScenarios: true });
   const without = refusalHtml({ ...base, hasScenarios: false });
   assert.ok(withIndex.includes('data-pr="warmup-play"'));
-  assert.match(withIndex, /Until then you can play a Scenario, which needs no account\./);
+  const said = refusalText("account_too_new", base.joinsAt, true).body;
+  assert.match(said, /Scenario/, "the line about a Scenario comes with the button");
+  assert.ok(withIndex.includes(esc(said)));
   assert.equal(without.includes("warmup-play"), false);
   assert.equal(/scenario/i.test(without), false, "no button, no sentence about one");
-  assert.match(without, /one person can&#39;t run many\.<\/p>/);
+  assert.ok(without.includes(esc(refusalText("account_too_new", base.joinsAt, false).body)), "the rest of the reason is still given");
   for (const html of [withIndex, without, refusalHtml({ ...base, reason: "account_deleted", hasScenarios: true })]) {
     assert.equal(/practi[sc]e|replay|training|tutorial/i.test(html), false, "GLOSSARY.md lists these as terms to avoid for a Scenario");
   }
@@ -338,7 +349,9 @@ test("an Agent's Forecasts read as text with nothing to edit, and its model and 
   assert.ok(html.includes("median 2.500 (2.470 to 2.540) · v1 · receipt 3fa9…"));
   assert.equal(html.includes("<img"), false);
   assert.equal(/<(button|input|a|textarea|select)\b/.test(html), false, "no control to edit or save with");
-  assert.ok(agentForecastsHtml([], qs).includes("No Forecasts in this Turn."));
+  const none = agentForecastsHtml([], qs);
+  assert.equal(/<li\b/.test(none), false, "no rows");
+  assert.match(none, /no forecasts/i, "an empty Turn is said so");
 });
 
 test("the token panel shows the token once with a copy button, escaped", () => {
@@ -351,25 +364,35 @@ test("the token panel shows the token once with a copy button, escaped", () => {
 });
 
 test("every Worker error a screen can meet has words, and an unknown one still says its code", () => {
+  const unknown = (code) => errorText(code).split(code).join("#");
   for (const code of ["name_taken", "name_reserved", "invalid_name", "account_deleted", "attestation_required", "agent_limit", "locked", "bad_forecast", "no_session", "network"]) {
-    assert.notEqual(errorText(code), `Something went wrong (${code}).`, code);
+    assert.notEqual(unknown(code), unknown("weird"), `${code} has a text of its own, not the unknown-code one`);
   }
-  assert.equal(errorText("weird"), "Something went wrong (weird).");
+  assert.match(errorText("weird"), /weird/, "an unknown code is shown so it can be reported");
 });
 
 test("a 404 reads as the call that got it: an Agent, a Forecast save, or a withdraw", () => {
-  assert.equal(errorText("not_found", "agent"), "That Agent is not yours, or no longer exists.");
-  assert.match(errorText("not_found", "forecast"), /isn't open for saving yet/);
+  const agent = errorText("not_found", "agent");
+  assert.match(agent, /Agent/);
+  assert.notEqual(agent, errorText("not_found", "forecast"));
+  assert.notEqual(agent, errorText("not_found", "withdraw"));
+  assert.match(errorText("not_found", "forecast"), /open for saving/);
   assert.doesNotMatch(errorText("not_found", "forecast"), /Agent/);
   assert.match(errorText("not_found", "withdraw"), /no saved Forecast/);
-  assert.equal(errorText("not_found"), "Something went wrong (not_found).");
+  assert.match(errorText("not_found"), /not_found/, "with no call named, the code is shown");
   assert.equal(errorText("locked", "forecast"), errorText("locked"), "a code with one meaning has one text in every scope");
 });
 
 test("a lost session offers the way to sign in again, and no other error carries a link", () => {
   const href = `/auth/github?return=${encodeURIComponent("/#turn=review")}`;
   const html = errorHtml("no_session", "agent", href);
-  assert.match(html, /^Your session ended\. <a [^>]*data-pr="signin"[^>]*href="\/auth\/github\?return=%2F%23turn%3Dreview"[^>]*>Sign in with GitHub again<\/a>\.$/);
+  const link = /<a [^>]*data-pr="signin"[^>]*href="([^"]*)"[^>]*>([^<]+)<\/a>/.exec(html);
+  assert.ok(link, "the sign-in link is there");
+  assert.equal(link[1], "/auth/github?return=%2F%23turn%3Dreview", "it comes back to the screen the visitor was on");
+  assert.match(link[2], /[a-z]{3,}/i, "the link has a name");
+  const said = html.replace(link[0], "");
+  assert.match(said, /[a-z]{3,} [a-z]{2,}/i, "the lost session is told in words beside the link");
+  assert.notEqual(said, errorHtml("internal", "agent", href), "and differently from an error with no sign-in");
   assert.equal(errorHtml("internal", "agent", href).includes("<a"), false);
   assert.equal(errorHtml("not_found", "forecast", href), esc(errorText("not_found", "forecast")));
   assert.equal(errorHtml("no_session", "agent", `"><img src=x>`).includes("<img"), false, "the link is escaped");

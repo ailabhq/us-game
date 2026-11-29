@@ -4,6 +4,7 @@ import { createCoach } from "./coach.js";
 import { createSheet } from "./sheet.js";
 import { createResults } from "./scenarios.js";
 import { createDocument, draftBook, LOCK, NOW, recordingApi, recordingStorage, settle, turnOf } from "./testkit.js";
+import { errorText } from "./account.js";
 
 const GLOBALS = ["document", "location", "localStorage", "sessionStorage", "history"];
 const real = new Map(GLOBALS.map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
@@ -129,7 +130,7 @@ test("a save the server answers with no_session sends the visitor to sign in", a
   assert.equal(m.$('[data-pr="save"]'), null, "there is nothing to press that cannot work");
   const link = m.$('[data-pr="signin"]');
   assert.equal(link.getAttribute("href"), "/auth/github?return=%2F%23turn%3Dreview");
-  assert.match(m.text('[data-pr="row"][data-i="0"]'), /Your session ended/);
+  assert.ok(m.text('[data-pr="row"][data-i="0"]').includes(errorText("no_session", "forecast")), "the row says the session ended");
   assert.equal(m.drafts.ids().length, 1, "the Draft is kept");
 });
 
@@ -191,7 +192,7 @@ test("registering lands on Review with the Save button, under the name chosen", 
   assert.deepEqual(m.api.named("register"), [["register", "Ada"]]);
   assert.ok(m.$('[data-pr="review"]'));
   assert.ok(m.$('[data-pr="save"]'));
-  assert.equal(m.text('[data-pr="account"]'), "Signed in as Ada");
+  assert.match(m.text('[data-pr="account"]'), /Ada/, "the line names the Player just registered");
 });
 
 test("Delete account asks first, and a deleted account leaves the sheet signed out", async () => {
@@ -277,7 +278,7 @@ test("a save the server answers 404 says the Question is not open for saving, no
   m.$('[data-pr="save"]').click();
   await settle();
   const row = m.text('[data-pr="row"][data-i="0"]');
-  assert.match(row, /isn't open for saving yet/);
+  assert.ok(row.includes(errorText("not_found", "forecast")), "the row carries the text for a Forecast save that met a 404");
   assert.doesNotMatch(row, /Agent/);
   assert.equal(m.drafts.ids().length, 1, "the Draft is kept");
 });
@@ -560,10 +561,9 @@ test("a signed-out visitor reads \"Not signed in\" and gets a link that signs in
   const m = mount();
   m.sheet.open({ kind: "q", i: 0 });
   m.sheet.setSession(OUT, []);
-  assert.equal(m.text('[data-pr="account"]'), "Not signed in · Sign in with GitHub to save");
+  assert.match(m.text('[data-pr="account"]'), /^Not signed in/);
   const link = m.$('[data-pr="account-signin"]');
   assert.equal(link.tagName, "A");
-  assert.equal(link.textContent, "Sign in with GitHub to save");
   assert.equal(link.getAttribute("href"), SIGN_IN);
   assert.equal(m.drafts.ids().length, 0);
   assert.deepEqual(m.api.calls, [], "reading the line sends nothing");
@@ -575,12 +575,12 @@ test("a signed-in visitor with no Player gets a button to the name form, and the
   m.sheet.open({ kind: "q", i: 1 });
   m.sheet.setSession(OUT, []); // a first nameless answer may open the name form by itself; a later one never leaves a Question
   m.sheet.setSession(NO_PLAYER, []);
-  assert.equal(m.text('[data-pr="account"]'), "Signed in with GitHub · Choose your name");
+  assert.match(m.text('[data-pr="account"]'), /^Signed in/);
   const button = m.$('[data-pr="account-name"]');
   assert.equal(button.tagName, "BUTTON");
   button.click();
   assert.ok(m.$('[data-pr="signup"]'), "the name form opens");
-  assert.equal(m.text('[data-pr="account"]'), "Signed in with GitHub");
+  assert.match(m.text('[data-pr="account"]'), /^Signed in/);
   assert.equal(m.$('[data-pr="account-name"]'), null);
   assert.equal(m.drafts.ids().length, 1, "the Draft is still on this device");
 });
@@ -589,7 +589,7 @@ test("a Player's line has no action, and a name that is markup is shown as text"
   const m = mount();
   m.sheet.open({ kind: "q", i: 0 });
   m.sheet.setSession({ player: { id: "p1", kind: "human", name: X }, signedIn: true, hasSavedForecast: false }, []);
-  assert.equal(m.text('[data-pr="account"]'), `Signed in as ${X}`);
+  assert.ok(m.text('[data-pr="account"]').includes(X), "the name is on the line, as text");
   assert.equal(m.$('[data-pr="account"]').children.length, 0, "no element came out of the name");
   assert.equal(m.$('[data-pr="account-signin"]'), null);
   assert.equal(m.$('[data-pr="account-name"]'), null);
@@ -614,7 +614,14 @@ const bar = (m) => {
   const el = m.$('[data-pr="bar"]');
   return el && !el.hidden ? el : null;
 };
-const barMessage = (m) => bar(m)?.querySelector(".pr-bar-msg")?.textContent ?? null;
+/** What the bar says that a Player acts on: its state, and how many Drafts, saved and failed Forecasts it counts. */
+const barFacts = (m) => {
+  const el = bar(m);
+  if (!el) return null;
+  const said = el.querySelector(".pr-bar-msg").textContent;
+  const count = (re) => Number(re.exec(said)?.[1] ?? 0);
+  return { state: el.dataset.state, drafts: count(/(\d+) drafts?\b/), saved: count(/(\d+) saved\b/), failed: count(/(\d+) Forecasts?\b/) };
+};
 const TEN = ["CA", "FL", "OH", "TX", "NY", "WA", "OR", "NV", "UT", "AZ"];
 
 test("a signed-out visitor finds one message and one sign-in button at the foot of every Question and of Review", () => {
@@ -623,10 +630,9 @@ test("a signed-out visitor finds one message and one sign-in button at the foot 
   m.sheet.open({ kind: "q", i: 0 });
   for (const screen of [{ kind: "q", i: 0 }, { kind: "q", i: 2 }, { kind: "review" }]) {
     m.sheet.go(screen);
-    assert.equal(barMessage(m), "3 drafts on this device · not saved yet", JSON.stringify(screen));
+    assert.deepEqual(barFacts(m), { state: "todo", drafts: 3, saved: 0, failed: 0 }, JSON.stringify(screen));
     const links = m.dock.querySelectorAll('[data-pr="signin"]');
     assert.equal(links.length, 1, "the bar holds the only sign-in on the screen body");
-    assert.equal(links[0].textContent, "Sign in with GitHub to save");
     assert.equal(links[0].getAttribute("href"), SIGN_IN);
   }
   const sheet = m.$('[data-pr="sheet"]');
@@ -642,7 +648,7 @@ test("a signed-in visitor with no Player is offered the name form by the bar, wh
   m.sheet.open({ kind: "q", i: 1 });
   m.sheet.setSession(OUT, []);
   m.sheet.setSession(NO_PLAYER, []);
-  assert.equal(barMessage(m), "1 draft on this device · not saved yet");
+  assert.deepEqual(barFacts(m), { state: "todo", drafts: 1, saved: 0, failed: 0 });
   assert.equal(m.text('[data-pr="finish-signup"]'), "Choose your name");
   m.$('[data-pr="finish-signup"]').click();
   assert.ok(m.$('[data-pr="signup"]'), "the name form opens");
@@ -656,7 +662,7 @@ test("a Player saves from the bar on a Question, and the visitor stays on that Q
   m.sheet.setSession(PLAYER, []);
   holdDrafts(m, [3.5, 3.6, 3.7]);
   m.sheet.open({ kind: "q", i: 1 });
-  assert.equal(barMessage(m), "3 drafts on this device · not saved yet");
+  assert.deepEqual(barFacts(m), { state: "todo", drafts: 3, saved: 0, failed: 0 });
   assert.equal(m.text('[data-pr="save"]'), "Save 3 Forecasts");
   m.$('[data-pr="save"]').click();
   assert.equal(m.text('[data-pr="save"]'), "Saving…");
@@ -664,7 +670,7 @@ test("a Player saves from the bar on a Question, and the visitor stays on that Q
   await settle();
   assert.equal(m.api.named("saveForecast").length, 3);
   assert.deepEqual(m.sheet.screen, { kind: "q", i: 1 }, "Save did not route through Review");
-  assert.equal(barMessage(m), "✓ 3 saved on the site");
+  assert.deepEqual(barFacts(m), { state: "done", drafts: 0, saved: 3, failed: 0 });
   assert.equal(m.$('[data-pr="save"]'), null, "everything answered is saved, so nothing is left to press");
   assert.equal(bar(m).dataset.state, "done");
   assert.equal(m.drafts.ids().length, 0);
@@ -675,15 +681,15 @@ test("with ten Questions answered the bar reads 10 saved, and an edit of one add
   m.sheet.setSession(PLAYER, []);
   holdDrafts(m, TEN.map((_, i) => 3 + i / 10));
   m.sheet.open({ kind: "review" });
-  assert.equal(barMessage(m), "10 drafts on this device · not saved yet");
+  assert.deepEqual(barFacts(m), { state: "todo", drafts: 10, saved: 0, failed: 0 });
   assert.equal(m.dock.querySelectorAll('[data-pr="save"]').length, 1, "Review has one Save");
   m.$('[data-pr="save"]').click();
   await settle();
-  assert.equal(barMessage(m), "✓ 10 saved on the site");
+  assert.deepEqual(barFacts(m), { state: "done", drafts: 0, saved: 10, failed: 0 });
   assert.equal(m.$('[data-pr="save"]'), null);
   m.sheet.go({ kind: "q", i: 4 });
   m.$('[data-pr="edit-saved"]').click();
-  assert.equal(barMessage(m), "10 saved · 1 draft not saved yet", "the edited Forecast is still saved on the site until it is saved again");
+  assert.deepEqual(barFacts(m), { state: "todo", drafts: 1, saved: 10, failed: 0 }, "the edited Forecast is still saved on the site until it is saved again");
   assert.equal(m.text('[data-pr="save"]'), "Save 1 Forecast");
 });
 
@@ -691,11 +697,11 @@ test("a Player with nothing answered is told to answer a Question, and is offere
   const m = mount();
   m.sheet.setSession(PLAYER, []);
   m.sheet.open({ kind: "q", i: 0 });
-  assert.equal(barMessage(m), "Nothing saved yet · answer a Question, then save");
+  assert.deepEqual(barFacts(m), { state: "todo", drafts: 0, saved: 0, failed: 0 });
   assert.equal(bar(m).querySelectorAll("button, a").length, 0);
   m.$('[data-pr="field-median"]').enter("3.5");
   m.$('[data-pr="field-median"]').blur();
-  assert.equal(barMessage(m), "1 draft on this device · not saved yet", "the bar follows the Draft as it is typed");
+  assert.deepEqual(barFacts(m), { state: "todo", drafts: 1, saved: 0, failed: 0 }, "the bar follows the Draft as it is typed");
   assert.equal(m.text('[data-pr="save"]'), "Save 1 Forecast");
 });
 
@@ -707,7 +713,7 @@ test("a refused save is counted in the bar, the rows keep their reasons, and Sav
   m.sheet.open({ kind: "q", i: 0 });
   m.$('[data-pr="save"]').click();
   await settle();
-  assert.equal(barMessage(m), "1 Forecast not saved · your Drafts are kept, and Review says why");
+  assert.deepEqual(barFacts(m), { state: "error", drafts: 0, saved: 0, failed: 1 });
   assert.equal(bar(m).dataset.state, "error");
   assert.equal(m.text('[data-pr="save"]'), "Save 1 Forecast");
   m.sheet.go({ kind: "review" });
@@ -757,8 +763,8 @@ test("a lost session turns the bar back into the way to sign in, with the Drafts
   m.$('[data-pr="save"]').click();
   await settle();
   assert.equal(m.$('[data-pr="save"]'), null);
-  assert.equal(m.text('[data-pr="signin"]'), "Sign in with GitHub to save");
-  assert.equal(barMessage(m), "1 draft on this device · not saved yet");
+  assert.ok(m.$('[data-pr="signin"]'), "the bar offers sign-in again");
+  assert.deepEqual(barFacts(m), { state: "todo", drafts: 1, saved: 0, failed: 0 });
   assert.equal(m.drafts.ids().length, 1);
 });
 

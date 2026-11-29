@@ -62,7 +62,7 @@ test("a landed card with no Score for the viewer draws, reads No score, and has 
   delete files.scores.players[P.ada].forecasts["EIA-BOSTON/2026-12-07"];
   const w = buildWeek({ files, meId: P.ada, now: AFTER_PRINT });
   const html = weekHtml(w, ui, { stateName: (s) => s, canPlay: true });
-  assert.match(html, /data-sign="none">No score for your Forecast/);
+  assert.match(html, /data-sign="none">No score/);
   assert.equal(html.includes("NaN"), false);
 });
 

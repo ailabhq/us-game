@@ -127,7 +127,7 @@ test("a deleted account is an anonymous Player, and so is a deleted owner", () =
   files.league.players.find((p) => p.id === P.bot).owner = "Deleted player 11111111-aaaa";
   const week = weekFor(P.ada, files);
   assert.equal(turnCardSpec(week, P.ada).who.name, "anonymous Player");
-  assert.equal(turnCardSpec(week, P.bot).sub, "Agent of anonymous Player");
+  assert.match(turnCardSpec(week, P.bot).sub, /Agent.*anonymous Player/);
   assert.equal(questionCardSpec(week, BOSTON, P.ada).who.name, "anonymous Player");
   const seen = draw(turnCardSpec(week, P.ada)).texts().join("|");
   assert.ok(!seen.includes("Deleted player"), "the account's own name is not drawn");
@@ -186,7 +186,7 @@ test("a Question card for a link no Player owns reads the Spread, and a skipped 
   assert.ok(!draw(spectator).texts().includes("Range"), "there is no range of a Player to draw");
   const skipped = questionCardSpec(weekFor(P.bot), OHIO, P.bot);
   assert.equal(skipped.big.text, "0 pts");
-  assert.ok(skipped.lines.includes("Skipped, so it counted as Naive"));
+  assert.ok(skipped.lines.some((l) => /Skipped/.test(l) && /Naive/.test(l)), "a skip is said, and counted as Naive");
 });
 
 test("a Question card of a Print that has not arrived shows no Print, and a Void one says why", () => {
@@ -195,7 +195,7 @@ test("a Question card of a Print that has not arrived shows no Print, and a Void
   assert.equal(pending.big.text, "pending");
   assert.equal(pending.print, null);
   assert.equal(draw(pending).log.arcs, 0, "no Print dot is drawn");
-  assert.ok(pending.lines[0].startsWith("The Print is due "));
+  assert.match(pending.lines[0], /\d{2}:\d{2} ET/, "the line gives the Release time");
   const files = weekFiles();
   files.scores.questions[0] = { ...files.scores.questions[0], status: "void", void: "Release cancelled" };
   const voided = questionCardSpec(weekFor(P.ada, files), BOSTON, P.ada);

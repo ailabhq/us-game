@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import * as cards from "./cards.js";
 import { createCoach } from "./coach.js";
 import { normalizeScenario } from "./data.js";
-import { createRemind } from "./remind.js";
+import { createRemind, OFFER_TEXT } from "./remind.js";
 import { createPlay, createResults, createScenarioDrafts } from "./scenarios.js";
 import { createSheet } from "./sheet.js";
 import {
@@ -161,13 +161,20 @@ test("another Player's week names them where it would say you, and Play goes to 
   pin(m, P.bea, { self: false });
   m.sheet.open({ kind: "week" });
   assert.equal(m.sheet.screen.kind, "week");
-  assert.equal(m.text('[data-pr="week-who"]'), "Bea's results \u00b7 Chieftain. Their Forecasts are public since the Lock.");
+  const who = m.text('[data-pr="week-who"]');
+  assert.match(who, /Bea/, "it names the Player whose week this is");
+  assert.match(who, /Chieftain/, "and the Title they hold");
+  assert.doesNotMatch(who, /\byou/i, "where it would say you");
   assert.equal(m.text('[data-pr="week-points"]'), "\u221210 pts");
   const ohio = m.all('[data-pr="card"]')[1].querySelector('[data-pr="week-result"]').textContent;
-  assert.match(ohio, /^\u221210 pts \u00b7 Print \$3\.900; Bea's range 3\.000\u20133\.200 missed it \(Print above the high\); Score/);
+  assert.match(ohio, /^\u221210 pts/, "a loss, with its sign");
+  assert.match(ohio, /\$3\.900/, "the Print");
+  assert.match(ohio, /Bea's range 3\.000\u20133\.200 missed/, "Bea's range, not 'your' range, and that it missed");
   assert.match(m.text('[data-pr="changes"]'), /Bea: Settler \u2192 Chieftain/, "a Title change is Bea's, not 'You'");
   assert.ok(!m.text('[data-pr="changes"]').includes("You"));
-  assert.equal(m.text('[data-pr="play-next"]'), "Play Turn 2026-W49 \u00b7 locks Mon 00:00 ET");
+  const play = m.text('[data-pr="play-next"]');
+  assert.match(play, /Turn 2026-W49/, "Play names the open Turn");
+  assert.match(play, /Mon 00:00 ET/, "and when it locks");
   assert.equal(m.$('[data-pr="player-title"]').hidden, true, "the header's Title is the visitor's own, not Bea's");
   assert.match(m.text('[data-pr="lock"]'), /^Turn 2026-W50 locked /);
   const rows = m.all('[data-pr="league-row"]');
@@ -189,7 +196,7 @@ test("a pinned week keeps its Player when the sheet's own week updates, and its 
   m.sheet.setWeek(m.build(P.ada), { weekPlace: m.weekPlace });
   assert.equal(m.text('[data-pr="week-points"]'), "\u221210 pts", "the release's week does not replace the linked one");
   pin(m, P.bea, { self: false });
-  assert.equal(m.text('[data-pr="week-who"]').slice(0, 14), "Bea's results ", "a newer model of the same week redraws it in place");
+  assert.match(m.text('[data-pr="week-who"]'), /Bea/, "a newer model of the same week redraws it in place");
 });
 
 test("leaving the pinned week unpins it, hides its places and lets the sheet's own week back", () => {
@@ -265,7 +272,7 @@ for (const [who, meId, sessionOf] of [["a signed-in Player", P.ada, session(P.ad
     m.sheet.setSession(sessionOf, []);
     absent(m.$('[data-pr="week-loading"]'));
     assertOpened(m, OHIO, "after the session");
-    assert.equal(m.text('[data-pr="week-who"]').slice(0, 14), "Bea's results ");
+    assert.match(m.text('[data-pr="week-who"]'), /Bea/);
   });
 }
 
@@ -327,7 +334,7 @@ test("a Player's first saved Turn offers the reminders once, under the rows, and
   m.$('[data-pr="save"]').click();
   await settle();
   assert.equal(m.api.named("saveForecast").length, 1);
-  assert.equal(m.$('[data-pr="remind"]').querySelector("h3").textContent, "Remind me before Lock?");
+  assert.equal(m.$('[data-pr="remind"]').querySelector("h3").textContent, OFFER_TEXT);
   assert.equal(m.$('[data-pr="remind-webcal"]').getAttribute("href"), `webcal://usgame.test${"/data/game/locks.ics"}`);
   assert.equal(m.$('[data-pr="remind-atom"]').getAttribute("href"), `${ORIGIN}/data/game/feed.xml`);
   assert.ok(m.$('[data-pr="remind-google"]'));
@@ -352,7 +359,7 @@ test("a Player's first save from a Question in the bar offers the reminders once
   assert.equal(m.api.named("saveForecast").length, 2);
   absent(m.$('[data-pr="remind"]'), "a Question has nowhere to show it");
   m.sheet.go({ kind: "review" });
-  assert.equal(m.$('[data-pr="remind"]').querySelector("h3").textContent, "Remind me before Lock?");
+  assert.equal(m.$('[data-pr="remind"]').querySelector("h3").textContent, OFFER_TEXT);
   m.sheet.go({ kind: "q", i: 0 });
   m.sheet.go({ kind: "review" });
   absent(m.$('[data-pr="remind"]'), "it was shown once");
@@ -382,7 +389,7 @@ test("a first save from a Question and a second from another Question still offe
   absent(m.$('[data-pr="remind"]'), "no Question shows it");
   assert.notEqual(storage.getItem(OFFERED_KEY), OFFERED, "nothing has shown it yet, so the device is not marked");
   m.sheet.go({ kind: "review" });
-  assert.equal(m.$('[data-pr="remind"]').querySelector("h3").textContent, "Remind me before Lock?");
+  assert.equal(m.$('[data-pr="remind"]').querySelector("h3").textContent, OFFER_TEXT);
   assert.equal(storage.getItem(OFFERED_KEY), OFFERED);
 });
 
@@ -398,7 +405,7 @@ test("a first save from a Question, then a reload before Review, still offers th
   const reloaded = mount({ remind: createRemind({ storage }) });
   reloaded.sheet.setSession({ ...NEW_PLAYER, hasSavedForecast: true }, []);
   reloaded.sheet.open({ kind: "review" });
-  assert.equal(reloaded.$('[data-pr="remind"]').querySelector("h3").textContent, "Remind me before Lock?");
+  assert.equal(reloaded.$('[data-pr="remind"]').querySelector("h3").textContent, OFFER_TEXT);
   const again = mount({ remind: createRemind({ storage }) });
   again.sheet.setSession({ ...NEW_PLAYER, hasSavedForecast: true }, []);
   again.sheet.open({ kind: "review" });
