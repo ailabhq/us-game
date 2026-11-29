@@ -147,23 +147,28 @@ jar=/tmp/cookies-<lane>.txt
 | Signed in, no Player yet | `{"player":null,"signed_in":true}` |
 | Signed in with a Player | `{"player":{"id":"<uuid>","kind":"human","display_name":"Ada"},"has_saved_forecast":false}` |
 
-A refused sign-in also answers 302, with no session cookie. The redirect target carries the reason:
+A refused sign-in also answers 302, with no session cookie. The same holds for every failure of `/auth/github/callback`, which a browser reaches by navigation, so it never answers JSON. The answer clears the `oauth_state` and `oauth_verifier` cookies, and the redirect target carries the reason:
 
 | Reason | Query on the target |
 |---|---|
 | The account is younger than 90 days | `signin_error=account_too_new&joins_at=<created_at + 90 days, ISO 8601>` |
 | The GitHub id belongs to a deleted account | `signin_error=account_deleted` |
 | The visitor denied access on GitHub | `signin_error=access_denied` |
+| `state` is missing or differs from the `oauth_state` cookie | `signin_error=state_mismatch`, on `/`, because the target in an unchecked `state` is not trusted |
+| The callback has no `code` | `signin_error=bad_callback` |
+| GitHub refused the code, or refused the token on `/user` | `signin_error=oauth_failed` |
+| `/user` describes an account the game cannot use | `signin_error=bad_account` |
+| Anything else, such as GitHub being unreachable | `signin_error=internal`, and the Worker logs the error |
 
-A callback whose `state` differs from the `oauth_state` cookie answers 403 `{"error":"state_mismatch"}`. Other errors are JSON `{"error":"<code>"}` with these codes, which `worker/src/errors.js` holds with their statuses:
+The Turn sheet shows the refusal screen for any reason, with its own words for the first three and "The GitHub sign-in did not finish." for the rest. Other errors are JSON `{"error":"<code>"}` with these codes, which `worker/src/errors.js` holds with their statuses:
 
 | Status | Codes |
 |---|---|
 | 401 | `no_session`, `bad_token` |
-| 403 | `forbidden`, `state_mismatch`, `oauth_failed`, `account_deleted` |
+| 403 | `forbidden`, `account_deleted` |
 | 404 | `not_found`, `no_player` |
 | 409 | `name_taken`, `name_reserved`, `already_registered`, `agent_limit`, `agent_retired`, `locked`, `conflict` |
-| 422 | `bad_body`, `invalid_name`, `bad_account`, `bad_callback`, `bad_dev_now`, `attestation_required`, `bad_question`, `duplicate_question`, `bad_query`, `bad_owner`, `bad_forecast`, `model_required`, `bad_model`, `bad_rationale` |
+| 422 | `bad_body`, `invalid_name`, `bad_account`, `bad_dev_now`, `attestation_required`, `bad_question`, `duplicate_question`, `bad_query`, `bad_owner`, `bad_forecast`, `model_required`, `bad_model`, `bad_rationale` |
 | 500 | `internal` |
 
 `POST /api/players` answers 403 `account_deleted` when the session's GitHub id belongs to a deleted account. `POST /api/agents` answers the same when the owner's account deletion lands while the request runs.
@@ -1114,8 +1119,8 @@ Worker secrets, set in the Cloudflare dashboard and never in the repo: `GITHUB_C
 | Unset | What the Worker does |
 |---|---|
 | `GITHUB_CLIENT_ID` | `GET /auth/github` redirects to GitHub with `client_id=undefined`, and GitHub refuses it. No session starts. |
-| `GITHUB_CLIENT_SECRET` | The callback sends the token exchange without a secret. GitHub refuses it, and the Worker answers 403 `oauth_failed`. |
-| `GITHUB_ID_SALT` | Every sign-in, sign-up and account deletion reaches the salted hash and answers 500 `internal`. No session and no Player row is written. |
+| `GITHUB_CLIENT_SECRET` | The callback sends the token exchange without a secret. GitHub refuses it, and the callback redirects with `signin_error=oauth_failed`. |
+| `GITHUB_ID_SALT` | Every sign-in, sign-up and account deletion reaches the salted hash and fails. The callback redirects with `signin_error=internal`, and the other routes answer 500 `internal`. No session and no Player row is written. |
 | `OPS_TOKEN` | Every `/api/ops/` request answers 401 `bad_token`, whatever token it sends. |
 
 With all four unset, `/`, `/data/sources.json` and `/js/main.js` answer 200, `/api/session` answers `{"player":null}`, and `/auth/dev` answers 404. So the first deploy is safe to run before the secrets exist.

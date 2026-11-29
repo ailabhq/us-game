@@ -21,7 +21,8 @@ const sheet = {
   internal: 500,
 };
 
-// What only an Agent, the operator, the dev server or the GitHub callback is answered with. The sheet never sends these requests.
+// What only an Agent, the operator, the dev server or the GitHub callback is answered with. The sheet never sends these
+// requests. A callback failure reaches the sheet as a `signin_error` redirect, not as this status.
 const clients = {
   bad_token: 401,
   state_mismatch: 403,
