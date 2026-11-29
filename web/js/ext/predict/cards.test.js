@@ -66,6 +66,18 @@ test("a Turn card reads +N pts and n of M settled, with one bar a Question and t
   assert.equal(texts().filter((s) => s.startsWith("Scenario")).length, 0, "a Turn card is never stamped as practice");
 });
 
+test("Points above zero are green and below zero are red, on the bars and in the headline", () => {
+  const RED = "#f29b8f";
+  const GREEN = "#8fd694";
+  const ada = draw(turnCardSpec(weekFor(P.ada), P.ada));
+  const bars = ada.log.rects.filter((r) => r.fill === RED || r.fill === GREEN);
+  assert.deepEqual(bars.map((r) => r.fill), [RED, GREEN], "Boston's -15 is red and Ohio's +40 is green, in the Questions' order");
+  assert.ok(bars[0].y > bars[1].y, "and the red one hangs below the zero line while the green one stands above it");
+  assert.equal(ada.log.texts.find((t) => t.s === "+26 pts \u00b7 ").fill, GREEN);
+  const bea = draw(turnCardSpec(weekFor(P.bea), P.bea));
+  assert.equal(bea.log.texts.find((t) => t.s === "\u221210 pts \u00b7 ").fill, RED);
+});
+
 test("a Void Question is marked void on the card and in the count", () => {
   const files = weekFiles();
   files.scores.questions[1] = { ...files.scores.questions[1], status: "void", print: undefined, void: "Release cancelled" };

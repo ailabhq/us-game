@@ -160,6 +160,19 @@ test("Tab to another control closes the popover without taking focus back, and E
   assert.equal(r.share.isOpen, false, "an Escape with nothing open does nothing");
 });
 
+test("the popover never leaves the viewport sideways: its right edge is held inside, and its left inside the page", () => {
+  const r = rig();
+  const at = (right) => {
+    r.anchor.getBoundingClientRect = () => ({ left: right - 80, right, top: 100, bottom: 130, width: 80, height: 30 });
+    r.open();
+    return r.$('[data-pr="share-pop"]').style.left;
+  };
+  assert.equal(at(1000), "750px", "under the button, right edges level");
+  assert.equal(at(1190), "940px");
+  assert.equal(at(1500), "942px", "a button past the viewport's right edge: held 8px inside it");
+  assert.equal(at(100), "8px", "and one near the left edge: held 8px inside it");
+});
+
 test("the card's title is text in the popover, never markup", () => {
   const r = rig();
   r.open({ ...r.target, title: '<img src=x onerror="window.__xss=1"> & "q"' });
