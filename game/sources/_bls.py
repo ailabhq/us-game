@@ -19,12 +19,15 @@ import re
 import sys
 import urllib.error
 import urllib.request
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from html.parser import HTMLParser
+from http.client import HTTPException
 from pathlib import Path
 
 from ..clock import ET
+from ..ledger import instant_text
 from ..model import Month, Release
 from ..raw import Get, Raw, user_agent
 
@@ -81,6 +84,64 @@ def fetch(get: Get, url: str) -> Raw:
             raise PermissionError(f"BLS answered 403 Forbidden for {url}. {UA_RULE}. "
                                   f"This run sent User-Agent: {user_agent()}. {BLOCKED}.") from exc
         raise
+
+
+FLAT_PREFIX = FLAT_URL.split("{}", 1)[0]
+REPUBLISH_SLACK = timedelta(hours=24)
+
+
+class NotRepublished(Exception):
+    """A flat file with nothing new to download: BLS has not republished it for the Release that is due, or an earlier
+    run already downloaded this very version."""
+
+    def __init__(self, url: str, last_modified: datetime) -> None:
+        self.name, self.last_modified = url.rsplit("/", 1)[-1], last_modified
+        super().__init__(f"waiting: {self.name} not republished since {instant_text(last_modified)}")
+
+
+class FlatGate:
+    """A getter that asks for a BLS flat file's Last-Modified with a HEAD before it downloads the file with a GET.
+
+    sm.data.0.Current is 335 MB and the LAUS files add 51 MB, and download.bls.gov ignores If-Modified-Since and
+    If-None-Match, so a conditional GET would send the whole file again. A flat file raises NotRepublished, and is not
+    downloaded, when its Last-Modified
+      - is before `not_before`, the earliest due Release less 24 hours, because BLS has not published it since that
+        Release (the 24 hours cover a file stamped a little before its Release); or
+      - is the one `state` holds for it, because an earlier run downloaded that very version and its Print was still
+        absent, and a Print absent from a file does not appear in it later.
+    A HEAD that fails, or answers with no Last-Modified, falls back to the GET, which is safe. Every other URL goes to
+    `inner` untouched, and so does every URL when `inner` has no `head`, as an offline getter has none.
+
+    `state` maps a flat file's name to the Last-Modified text of the version that was downloaded. `fetched` collects
+    the versions this run downloaded, for the caller to keep once the source finished, and `waiting` the files it
+    skipped, for the caller to report. The version kept is the GET reply's own Last-Modified, not the HEAD's: two
+    replies can come from edges that hold different versions, and keeping the HEAD's would mark a version as read that
+    this run never downloaded, so a Print it holds would wait for the next republication."""
+
+    def __init__(self, inner: Get, state: Mapping[str, str], not_before: datetime, prefix: str = FLAT_PREFIX) -> None:
+        self.inner, self.state, self.not_before, self.prefix = inner, state, not_before, prefix
+        self.fetched: dict[str, str] = {}
+        self.waiting: dict[str, NotRepublished] = {}
+
+    def __call__(self, url: str) -> Raw:
+        head = getattr(self.inner, "head", None)
+        if head is None or not url.startswith(self.prefix):
+            return self.inner(url)
+        name = url.rsplit("/", 1)[-1]
+        try:
+            modified = head(url)
+        except (OSError, HTTPException, ValueError) as exc:
+            print(f"HEAD {url}: {exc}; downloading the file instead", file=sys.stderr)
+            modified = None
+        if modified is not None:
+            stamp = instant_text(modified)
+            if modified < self.not_before or self.state.get(name) == stamp:
+                self.waiting[name] = NotRepublished(url, modified)
+                raise self.waiting[name]
+        page = self.inner(url)
+        if page.last_modified is not None:
+            self.fetched[name] = instant_text(page.last_modified)
+        return page
 
 
 def page_text(body: bytes) -> str:

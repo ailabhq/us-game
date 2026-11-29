@@ -33,7 +33,9 @@ RELEASE_EVENT = timedelta(minutes=30)
 MINUS = "\u2212"
 ANONYMOUS = "anonymous Player"
 DELETED_PREFIX = "deleted player"
-LOOPBACK = {"127.0.0.1", "localhost", "::1"}
+LOOPBACK = {"127.0.0.1", "localhost"}
+_LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+_ORIGIN = re.compile(rf"(?P<scheme>https?)://(?P<host>{_LABEL}(?:\.{_LABEL})*)(?::(?P<port>[1-9][0-9]{{0,4}}))?/?", re.ASCII | re.IGNORECASE)
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
 WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
@@ -58,19 +60,22 @@ class Refused(Exception):
 
 
 def site_origin(text: str) -> str:
-    """`https://host`, or `http://` for a loopback host, with no path, query or login."""
-    try:
-        u = urlsplit(text)
-        port = u.port
-    except ValueError as exc:
-        raise Refused(f"--site {text!r} is not an origin: {exc}") from exc
-    loopback = u.hostname in LOOPBACK
-    ok = u.scheme == "https" or (u.scheme == "http" and loopback)
-    if not ok or not u.hostname or u.path not in ("", "/") or u.query or u.fragment or u.username or u.password:
-        raise Refused(f"--site {text!r} must be an origin such as https://game.example.com, with no path "
-                      "(http is for a loopback host only)")
-    host = f"[{u.hostname}]" if ":" in u.hostname else u.hostname
-    return f"{u.scheme}://{host}{f':{port}' if port else ''}"
+    """`https://host[:port]` with a DNS host name, or `http://127.0.0.1:port` or `http://localhost:port` for a lane,
+    with at most a closing `/`. The whole text is matched, so a quote, `<`, a space or a control character anywhere
+    in it is refused, and none can reach a calendar's `URL:` or `UID:` line."""
+    m = _ORIGIN.fullmatch(text) if isinstance(text, str) else None
+    if m is None:
+        raise Refused(f"--site {text!r} must be https://<host name>[:<port>], such as https://game.example.com, "
+                      "or http://127.0.0.1:<port> or http://localhost:<port> for a local lane")
+    scheme, host, port = m["scheme"].lower(), m["host"].lower(), m["port"]
+    if port is not None and int(port) > 65535:
+        raise Refused(f"--site {text!r} has a port above 65535")
+    if scheme == "http":
+        if host not in LOOPBACK or port is None:
+            raise Refused(f"--site {text!r}: http is for http://127.0.0.1:<port> and http://localhost:<port> only")
+    elif len(host) > 253 or "." not in host or host.rsplit(".", 1)[1].isdigit():
+        raise Refused(f"--site {text!r} is not a DNS host name")
+    return f"{scheme}://{host}{f':{port}' if port else ''}"
 
 
 def _utc(t: datetime) -> datetime:

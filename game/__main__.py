@@ -35,6 +35,10 @@
       Fetch the sources of Releases that are due, check every page it would snapshot, record their
       first Prints, snapshot each into turns/<turn>/prints/ with its gzipped page, then run turn
       refresh on the open Turn. A page fetched at or before its Question's Lock gets no snapshot.
+      A live run asks a BLS flat file for its Last-Modified with a HEAD first, and downloads it only if
+      that is no earlier than the earliest due Release less 24 hours and is not the version a run
+      already downloaded, which --data's fetch-state.json holds. Otherwise it prints
+      "waiting: <file> not republished since <Last-Modified>" and exits 0 for that source.
   settle [--now ISO] [--ledger DIR] [--data DIR]
       Score every Forecast in each committed dump, the Baselines and each skip into
       turns/<turn>/scores.json. Refuses a dump that does not match its .ots, a missing players.json
@@ -86,6 +90,7 @@ from .scoring import settle
 ROOT = Path(__file__).resolve().parents[1]
 LIVE_RAW_DIR = ROOT / "data" / "raw" / "game"
 OFFLINE_RAW_DIR = ROOT / "tests" / "fixtures" / "game" / "raw"
+FETCH_STATE = "fetch-state.json"
 UPCOMING = 5
 
 
@@ -459,11 +464,34 @@ def cmd_lock_upgrade(args) -> int:
     return 1 if any(r.status == "failed" for r in results) else 0
 
 
+def _fetch_state(data: Path) -> dict[str, str]:
+    """fetch-state.json: each BLS flat file's name and the Last-Modified of the version a `prints poll` last downloaded.
+    The file only saves downloads, so one that cannot be read as that is ignored with a warning rather than refused: the
+    worst case is one more download of each flat file that is due, and the run writes a good file in its place."""
+    path = data / FETCH_STATE
+    if not path.exists():
+        return {}
+    try:
+        doc = settlement.read_json(path)
+        if not isinstance(doc, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in doc.items()):
+            raise ValueError("not an object of flat file names and Last-Modified instants")
+        for stamp in doc.values():
+            settlement.instant_of(stamp, "Last-Modified")
+    except (settlement.Refused, OSError, ValueError) as exc:
+        print(f"prints poll: ignoring {path}: {exc}; each flat file that is due is downloaded again", file=sys.stderr)
+        return {}
+    return doc
+
+
 def cmd_prints_poll(args) -> int:
+    from .sources import _bls
+
     try:
         due = settlement.pending_prints(args.data, args.now)
+        state = _fetch_state(args.data)
     except (settlement.Refused, OSError, ValueError) as exc:
         sys.exit(f"prints poll: {exc}")
+    loaded = dict(state)
     by_source: dict[str, dict[tuple[str, str], dict]] = {}
     for d in due:
         by_source.setdefault(d["source"], {})[(d["series"], d["period"])] = d
@@ -471,7 +499,10 @@ def cmd_prints_poll(args) -> int:
     for name in sorted(by_source):
         wanted = by_source[name]
         mod = _source(name)
-        pages = proofs.Recorder(_getter(args, name))
+        # A BLS flat file is downloaded only once its Last-Modified shows a version this Release needs and no run has
+        # downloaded already. Another source's URLs pass through the gate untouched.
+        gate = _bls.FlatGate(_getter(args, name), state, min(d["release_at"] for d in wanted.values()) - _bls.REPUBLISH_SLACK)
+        pages = proofs.Recorder(gate)
         try:
             prints = [_seen_since_the_last_lock(p, args.now) for p in mod.fetch_latest(args.now, pages)]
             changed, new, candidates = _record_all(args.ledger, mod.SERIES, prints)
@@ -487,15 +518,28 @@ def cmd_prints_poll(args) -> int:
             for c in candidates:
                 print(f"errata candidate: {c}", file=sys.stderr)
             wrote = [d["question"] for p, d in answers if proofs.snapshot(args.data, d["turn"], d["question"], p, pages.bodies)]
+        except _bls.NotRepublished as exc:
+            print(exc)
+            continue
         except (settlement.Refused, OSError, HTTPException, ValueError) as exc:
             print(f"prints poll {name}: {exc}", file=sys.stderr)
             failed = True
             continue
+        state.update(gate.fetched)
+        for waiting in gate.waiting.values():
+            print(waiting)
         print(f"{name}: {new} new Prints, {len(wrote)} snapshots written, {len(wanted) - len(wrote)} Questions still waiting")
         for qid in wrote:
             print(f"  {qid}")
     if not by_source:
         print("no Release is due with a Question awaiting its Print")
+    if state != loaded:
+        # What this run downloaded is kept even when the turn refresh below fails, and the job commits it.
+        try:
+            settlement.write_json(args.data / FETCH_STATE, state)
+        except OSError as exc:
+            print(f"prints poll: {args.data / FETCH_STATE}: {exc}", file=sys.stderr)
+            failed = True
     turn = turns.next_turn(turn_id(args.now))
     if not (args.data / "turns" / turn / "packet.json").exists():
         print(f"{turn}: no packet; turn refresh skipped")

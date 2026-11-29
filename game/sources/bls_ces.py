@@ -143,7 +143,8 @@ def fetch_latest(now: datetime, get: Get) -> list[Print]:
     schedule page. A Series with no row for that month is never Void without a reason, because BLS
     may have moved it: the run stops and names it, unless `ABSENT` lists the month. Earlier months in
     the file are revisions. A row footnoted C is an agency correction: it goes to the run log as an
-    errata candidate and never into the ledger, because errata are recorded by hand (#9)."""
+    errata candidate and never into the ledger, because errata are recorded by hand (#9). A flat file the run's gate
+    reports as not republished (`_bls.FlatGate`) raises `_bls.NotRepublished`, and the run's Prints wait for it."""
     get = functools.cache(get)
     archived = {p: bls_laus._released(_bls.archive(get, p), now, get) for p in ("laus", "metro")}
     newest = {p: a[-FETCH_RELEASES:] for p, a in archived.items()}
