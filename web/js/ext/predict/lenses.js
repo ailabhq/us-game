@@ -113,13 +113,19 @@ export function governorTally(league) {
     .sort((a, b) => b.n - a.n || (a.row?.rank ?? Infinity) - (b.row?.rank ?? Infinity) || (a.row?.name ?? "").localeCompare(b.row?.name ?? ""));
 }
 
-/** `kind` is "all", "human" or "agent": the states of the other kind are left without a value, and nobody takes their colour. */
+/** The Governor as the lens names them: their League name, "(Agent)" after an Agent's, or a short id for a Player the League does not list. */
+const governorName = (id, row) => (row ? `${row.name}${row.kind === "agent" ? " (Agent)" : ""}` : `Player ${String(id).slice(0, 4)}`);
+
+/**
+ * `kind` is "all", "human" or "agent": the states of the other kind are left without a value, and nobody takes their colour.
+ * `cellLabel(i)` is the hover's text for a cell: its state's own Governor, so one in Other is still named.
+ */
 export function governorsLens(app, league, kind = "all") {
   const tally = governorTally(league);
   const top = tally.slice(0, TOP);
   const categories = top.map((t, k) => ({
     id: t.id,
-    name: t.row ? `${t.row.name}${t.row.kind === "agent" ? " (Agent)" : ""}` : `Player ${String(t.id).slice(0, 4)}`,
+    name: governorName(t.id, t.row),
     color: PALETTE[k],
     description: `${t.n} state${t.n === 1 ? "" : "s"}`,
   }));
@@ -130,15 +136,18 @@ export function governorsLens(app, league, kind = "all") {
   const idx = stateIndexes(app);
   const players = new Map((league?.players ?? []).map((p) => [p.id, p]));
   const byState = new Map();
+  const governorOf = new Map();
   for (const [code, g] of Object.entries(league?.governors ?? {})) {
     const i = idx.get(code);
     if (i == null || !g?.player) continue;
     if (kind !== "all" && players.get(g.player)?.kind !== kind) continue;
     byState.set(i, catOf.get(g.player) ?? catOf.get("other"));
+    governorOf.set(i, governorName(g.player, players.get(g.player)));
   }
   const owner = app.w.raw.owner;
   const values = new Array(app.w.grid.size).fill(null);
   if (byState.size) for (let i = 0; i < values.length; i++) if (owner[i] >= 0 && byState.has(owner[i])) values[i] = byState.get(owner[i]);
+  const cellLabel = (i) => governorOf.get(owner[i]) ?? null;
   return {
     id: GOVERNORS_ID,
     name: "Governors",
@@ -148,6 +157,7 @@ export function governorsLens(app, league, kind = "all") {
     domain: [0, categories.length - 1],
     ramp: categories.map((c) => c.color),
     categories,
+    cellLabel,
     source: "Forecast game",
     vintage: league?.through ? `through ${league.through}` : undefined,
     description: "The Player who governs each state: the one who leads it with at least five settled Questions there. The top twelve Players get a colour each; the rest are other.",
