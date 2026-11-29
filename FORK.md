@@ -1,6 +1,6 @@
 # Fork record
 
-us-game is a fork of [usaciv](https://karpathy.ai/usaciv/) by Andrej Karpathy, under the MIT licence in `LICENSE`. The commit `chore: import usaciv source unchanged` adds the contents of `usaciv-source.zip` (sha256 `52b3b2c3cf189b8ceff2376c48188db7ec88634d6a0f73ae254077ed50306314`) with no edits. Every later change to a file from that zip is its own commit and has a row in the table below, per [Fork changes to usaciv core](https://github.com/fnefh/us-game/issues/15). Files that exist only in this fork have no row.
+us-game is a fork of [usaciv](https://karpathy.ai/usaciv/) by Andrej Karpathy, under the MIT licence in `LICENSE`. The commit `chore: import usaciv source unchanged` adds the contents of `usaciv-source.zip` (sha256 `52b3b2c3cf189b8ceff2376c48188db7ec88634d6a0f73ae254077ed50306314`) with no edits. Every later change to a file from that zip is its own commit and has a row in the table below, per [Fork changes to usaciv core](https://github.com/ailabhq/us-game/issues/15). Files that exist only in this fork have no row.
 
 | Commit | Files | Why | Upstreamable |
 |---|---|---|---|
