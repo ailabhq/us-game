@@ -108,6 +108,22 @@ describe("the app's page for a path link", () => {
     expect(og(bare.html, "og:description")).toBe("Void \u00b7 nobody scores on it.");
   });
 
+  it("clips the preview text to 200 units and never in the middle of a surrogate pair", async () => {
+    const emoji = weekFiles();
+    emoji.league.players.find((p) => p.id === P.ada).name = "\u{1F600}".repeat(150);
+    const { response, html } = await get(`/r/${P.ada}/2026-W50`, { files: emoji });
+    expect(response.status).toBe(200);
+    expect(html.trimEnd().endsWith("</html>")).toBe(true);
+    const title = og(html, "og:title");
+    expect(title).toBe(`${"\u{1F600}".repeat(99)}\u2026`);
+    expect(title.toWellFormed()).toBe(title);
+    const long = weekFiles();
+    long.league.players.find((p) => p.id === P.ada).name = "A".repeat(10000);
+    const { html: page } = await get(`/r/${P.ada}/2026-W50`, { files: long });
+    expect(og(page, "og:title")).toBe(`${"A".repeat(199)}\u2026`);
+    expect(og(page, "twitter:title", "name")).toBe(`${"A".repeat(199)}\u2026`);
+  });
+
   it("escapes a Player's name in the attribute it lands in", async () => {
     const hostile = 'Eve <b>"x"</b> & co';
     const files = weekFiles();

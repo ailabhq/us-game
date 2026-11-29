@@ -47,7 +47,16 @@ async function readJson(env, request, path) {
   }
 }
 
-const clip = (s) => (s.length > MAX_TEXT ? `${s.slice(0, MAX_TEXT - 1)}\u2026` : s);
+/** At most MAX_TEXT UTF-16 units, cut between code points: half a surrogate pair makes `setAttribute` throw mid-stream. */
+function clip(s) {
+  if (s.length <= MAX_TEXT) return s;
+  let out = "";
+  for (const ch of s) {
+    if (out.length + ch.length > MAX_TEXT - 1) break;
+    out += ch;
+  }
+  return `${out}\u2026`;
+}
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
