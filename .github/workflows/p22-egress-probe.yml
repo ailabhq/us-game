@@ -1,7 +1,7 @@
 name: p22-egress-probe
 
-# THROWAWAY. Proves what john-usgame-1 can reach. It only fetches: it writes nothing to main, Cloudflare or the Worker.
-# This PR is closed unmerged and its branch deleted.
+# THROWAWAY. Proves what john-usgame-1 can reach with the game's own code path (game/raw.py, python3 -m game). It only
+# fetches: it writes under RUNNER_TEMP, never to main, Cloudflare or the Worker. Closed unmerged, branch deleted.
 on:
   pull_request:
 
@@ -12,36 +12,44 @@ jobs:
   probe:
     if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, usgame]
-    timeout-minutes: 10
+    timeout-minutes: 50
+    env:
+      GAME_CONTACT_EMAIL: ${{ vars.GAME_CONTACT_EMAIL }}
     steps:
-      - name: Which User-Agent shapes does BLS accept from this runner (diagnosis only; no workaround is applied)
+      - uses: actions/checkout@v5
+      - name: One request per URL, with raw.user_agent()
         shell: bash
         run: |
-          code() { curl -s -o /dev/null --max-time 30 -w '%{http_code}' -A "$1" -r 0-2047 "$2"; }
-          urls=(
-            https://www.bls.gov/schedule/news_release/laus.htm
-            https://www.bls.gov/bls/news-release/laus.htm
-            https://www.bls.gov/news.release/archives/laus_05172019.htm
-            https://download.bls.gov/pub/time.series/la/la.data.3.AllStatesS
-            https://download.bls.gov/pub/time.series/sm/sm.data.0.Current
-            https://api.bls.gov/publicAPI/v1/timeseries/data/LAUST060000000000003
-          )
-          uas=(
-            "us-game/0 (+https://github.com/ailabhq/us-game; contact@ailab.to)"
-            "us-game/0 contact@ailab.to"
-            "us-game/0 (contact@ailab.to)"
-            "us-game/0 (+https://github.com/ailabhq/us-game)"
-            "ailab research contact@ailab.to"
-            "ailabhq us-game contact@ailab.to"
-            "ailabhq/us-game contact@ailab.to"
-            "us-game contact@ailab.to"
-            "ailab research (+https://github.com/ailabhq/us-game; contact@ailab.to)"
-            "Mozilla/5.0 (compatible; us-game/0; contact@ailab.to)"
-            "contact@ailab.to"
-          )
-          printf '%-80s' "User-Agent"; for u in "${urls[@]}"; do printf ' %-9s' "$(echo "$u" | sed -E 's#https://([a-z]+)\.bls\.gov/([^/]*/)?([^/]*/)?(.*)#\1:\4#' | cut -c1-9)"; done; echo
-          for ua in "${uas[@]}"; do
-            printf '%-80s' "$ua"
-            for u in "${urls[@]}"; do printf ' %-9s' "$(code "$ua" "$u")"; sleep 1; done
-            echo
-          done
+          python3 - <<'PY'
+          import time, urllib.error, urllib.request
+          from game import raw
+          from game.sources import _bls, bls_laus, census_permits, dol_claims, eia
+          ua = raw.user_agent()
+          print("User-Agent:", ua.replace("@", " at "))
+          urls = [_bls.SCHEDULE_URL.format("laus"), _bls.SCHEDULE_URL.format("metro"), _bls.INDEX_URL.format("laus"),
+                  _bls.INDEX_URL.format("metro"), _bls.ARCHIVE_URL + "laus_05172019.htm",
+                  _bls.FLAT_URL.format("la", bls_laus.STATES_FILE), _bls.FLAT_URL.format("la", bls_laus.unadjusted_file(2026)),
+                  _bls.CES_FLAT, _bls.API_URL + "LAUST060000000000003", eia.LATEST_URL, eia.SCHEDULE_URL,
+                  dol_claims.CSV_URL, dol_claims.SCHEDULE_URL, dol_claims.PAGE8_YEAR_URL.format(year=2026),
+                  census_permits.SCHEDULE_URL]
+          for url in urls:
+              t0 = time.monotonic()
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": ua}), timeout=60) as r:
+                      status, size, length = r.status, len(r.read(65536)), r.headers.get("Content-Length", "")
+              except urllib.error.HTTPError as e:
+                  status, size, length = e.code, 0, ""
+              print(f"{status!s:>4} {size:>7} read, content-length {length:>10}  {time.monotonic()-t0:4.1f}s  {url}", flush=True)
+          PY
+      - name: The game's own commands, live, on scratch copies
+        shell: bash
+        run: |
+          d=$RUNNER_TEMP/game; l=$d/series; r=$RUNNER_TEMP/raw
+          cp -R web/data/game "$d"
+          run() { echo "=== $*"; s0=$(date +%s); timeout 1700 "$@" 2>&1 | tail -${TAILN:-12} || true; echo "exit ${PIPESTATUS[0]} in $(( $(date +%s) - s0 )) s"; }
+          for s in eia dol_claims bls_laus bls_ces census_permits; do run python3 -m game schedule "$s" --raw "$r"; done
+          TAILN=6 run python3 -m game turn open --now 2026-11-30T05:05Z --data "$d" --ledger "$l" --raw "$r"
+          TAILN=6 run python3 -m game turn baselines --now 2026-12-07T05:05Z --data "$d" --ledger "$l" --raw "$r"
+          TAILN=6 run python3 -m game prints poll --now 2026-12-09T05:07Z --data "$d" --ledger "$l" --raw "$r"
+          for s in eia dol_claims census_permits bls_laus bls_ces; do TAILN=8 run python3 -m game fetch "$s" --ledger "$l" --raw "$r"; done
+          du -sh "$r" | cat
