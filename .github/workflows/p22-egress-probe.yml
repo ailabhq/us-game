@@ -59,7 +59,11 @@ jobs:
               ("census", "https://www2.census.gov/econ/bps/Metro/"),
           ]
           for follow in ("laus", "metro"):
-              index = urllib.request.urlopen(urllib.request.Request(_bls.INDEX_URL.format(follow), headers={"User-Agent": ua}), timeout=60).read().decode("utf-8", "replace")
+              try:
+                  index = urllib.request.urlopen(urllib.request.Request(_bls.INDEX_URL.format(follow), headers={"User-Agent": ua}), timeout=60).read().decode("utf-8", "replace")
+              except Exception as e:
+                  print(f"(archive index for {follow} not readable, so no archived page is probed: {e})")
+                  continue
               links = re.findall(r'href="[^"]*/news\.release/archives/(' + follow + r'_\d{8}\.htm)"', index)
               if links:
                   urls.append(("bls", _bls.ARCHIVE_URL + links[0]))
