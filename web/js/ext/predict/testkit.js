@@ -1,3 +1,5 @@
+import { afterEach } from "node:test";
+import { memoryStorage } from "../../storage.js";
 import { normalizeTurn } from "./data.js";
 import { createDrafts } from "./drafts.js";
 
@@ -342,19 +344,59 @@ export function createDocument() {
 
 /** A Storage that remembers every value it was ever given, so a test can look for one that must never be stored. */
 export function recordingStorage() {
-  const map = new Map();
+  const store = memoryStorage();
   const written = [];
   return {
     written,
-    get length() { return map.size; },
-    key: (i) => [...map.keys()][i] ?? null,
-    getItem: (k) => map.get(k) ?? null,
+    get length() { return store.length; },
+    key: store.key,
+    getItem: store.getItem,
     setItem: (k, v) => {
       written.push(`${k}=${v}`);
-      map.set(k, String(v));
+      store.setItem(k, v);
     },
-    removeItem: (k) => void map.delete(k),
+    removeItem: store.removeItem,
   };
+}
+
+/** A Storage that refuses every call, as a browser in private mode does. */
+export function refusingStorage() {
+  const refuse = () => {
+    throw new Error("storage refused");
+  };
+  return { get length() { return refuse(); }, key: refuse, getItem: refuse, setItem: refuse, removeItem: refuse };
+}
+
+/**
+ * Browser globals for the tests of one file. Call it once at the top of the file with every global the file sets: the
+ * real ones are put back after each test. Returns `set(name, value)`.
+ */
+export function swapGlobals(names) {
+  const real = new Map(names.map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
+  afterEach(() => {
+    for (const [k, descriptor] of real) {
+      if (descriptor) Object.defineProperty(globalThis, k, descriptor);
+      else delete globalThis[k];
+    }
+  });
+  return (k, v) => Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
+}
+
+/**
+ * A fresh page for the sheet: a fake document with an empty dock in it, a location, a history, and empty local and
+ * session storage, all set through `set` from swapGlobals. `app` is the part of the extension API the sheet reads.
+ */
+export function fakePage(set, { location = { pathname: "/", search: "", hash: "" }, history = { state: null, pushState() {}, replaceState() {} } } = {}) {
+  const doc = createDocument();
+  set("document", doc);
+  set("location", location);
+  set("history", history);
+  set("localStorage", recordingStorage());
+  set("sessionStorage", recordingStorage());
+  const dock = doc.createElement("div");
+  doc.body.appendChild(dock);
+  const app = { mode: null, setMode() {}, ui: { dock: () => dock, undock: () => dock.replaceChildren() } };
+  return { doc, dock, app };
 }
 
 export const NOW = Date.parse("2026-11-28T12:00:00.000Z");
@@ -456,6 +498,10 @@ export const BEFORE_PRINT = Date.parse("2026-12-08T12:00:00.000Z");
 
 export const WEEK_PLAYER = { ada: "11111111-aaaa", bot: "22222222-bbbb", bea: "33333333-cccc", cy: "44444444-dddd" };
 const ID = WEEK_PLAYER;
+
+/** The session of a signed-in Player who has saved, and of a visitor who has not signed in. */
+export const session = (id, name = "Ada") => ({ player: { id, kind: "human", name }, signedIn: true, hasSavedForecast: true });
+export const SIGNED_OUT = { player: null, signedIn: false, hasSavedForecast: false };
 
 const weekQuestion = (code, place, release, extra = {}) => ({
   ...gasQuestion(code, extra),

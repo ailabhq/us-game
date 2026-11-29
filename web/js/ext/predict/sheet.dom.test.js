@@ -1,21 +1,12 @@
-import { afterEach, test } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createCoach } from "./coach.js";
 import { createSheet } from "./sheet.js";
 import { createResults } from "./scenarios.js";
-import { createDocument, draftBook, LOCK, NOW, recordingApi, recordingStorage, settle, turnOf } from "./testkit.js";
+import { draftBook, fakePage, LOCK, NOW, recordingApi, recordingStorage, settle, swapGlobals, turnOf } from "./testkit.js";
 import { errorText } from "./account.js";
 
-const GLOBALS = ["document", "location", "localStorage", "sessionStorage", "history"];
-const real = new Map(GLOBALS.map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
-afterEach(() => {
-  for (const [k, descriptor] of real) {
-    if (descriptor) Object.defineProperty(globalThis, k, descriptor);
-    else delete globalThis[k];
-  }
-});
-
-const set = (k, v) => Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
+const set = swapGlobals(["document", "location", "localStorage", "sessionStorage", "history"]);
 
 const PLAYER = { player: { id: "p1", kind: "human", name: "Ada" }, signedIn: true, hasSavedForecast: false };
 const NO_PLAYER = { player: null, signedIn: true, hasSavedForecast: false };
@@ -24,18 +15,12 @@ const refused = (error, status = 500) => ({ ok: false, status, error });
 
 /** The real sheet over a fake document: its own HTML, its own handlers, an api that records every call. */
 function mount({ api = recordingApi(), index = null, codes, overrides, onRetrySession } = {}) {
-  const doc = createDocument();
-  set("document", doc);
   const url = { pathname: "/", search: "", hash: "" };
   const pushed = [];
-  set("location", url);
-  set("history", { state: null, pushState: (...a) => pushed.push(a), replaceState: (...a) => pushed.push(a) });
-  set("localStorage", recordingStorage());
-  set("sessionStorage", recordingStorage());
-  const dock = doc.createElement("div");
-  doc.body.appendChild(dock);
+  const { doc, dock, app } = fakePage(set, {
+    location: url, history: { state: null, pushState: (...a) => pushed.push(a), replaceState: (...a) => pushed.push(a) },
+  });
   const clock = { now: NOW };
-  const app = { mode: null, setMode() {}, ui: { dock: () => dock, undock: () => dock.replaceChildren() } };
   const place = { frame() {}, show() {}, hide() {} };
   const storage = recordingStorage();
   const coachStorage = recordingStorage();

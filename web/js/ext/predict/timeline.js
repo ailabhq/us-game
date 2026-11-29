@@ -6,13 +6,12 @@
 import { esc } from "../../format.js";
 import { etLabel, formatValue, periodLabel } from "./data.js";
 import { EXCLUDED_BADGE, FILTERS, PAGE, leagueHtml } from "./league.js";
-import { pointsSign, pointsText, resultLine, shownName, valueText } from "./results.js";
+import { pointsText, resultLine, shownName, signName, valueText } from "./results.js";
 import { remindLineHtml } from "./remind.js";
 import { nextTurnId } from "./week.js";
 
 const SPARK = { w: 460, h: 74, pad: 6, slot: 70 };
 const HISTORY = 24;
-const SIGN = ["neg", "zero", "pos"];
 export const PLAY_TEXT = (id) => `Play Turn ${id} \u00b7 locks Mon 00:00 ET`;
 
 /** The sparkline's y-domain: the history shown, the Baselines, the viewer's range, and the Print only once it has landed. */
@@ -67,7 +66,7 @@ export function cardLine(c, who = null) {
   });
 }
 
-const signOf = (c) => (c.status === "landed" && c.mine?.forecast && c.mine.forecast.points !== null ? SIGN[pointsSign(c.mine.forecast.points) + 1] : "none");
+const signOf = (c) => (c.status === "landed" && c.mine?.forecast && c.mine.forecast.points !== null ? signName(c.mine.forecast.points) : "none");
 
 function rowHtml(r, series, self = true) {
   const range = r.low === r.high ? formatValue(r.median, series.decimals) : `${formatValue(r.low, series.decimals)}\u2013${formatValue(r.high, series.decimals)}, median ${formatValue(r.median, series.decimals)}`;
@@ -77,7 +76,7 @@ function rowHtml(r, series, self = true) {
   return `<li class="pr-erow${r.me ? " pr-me" : ""}" data-pr="everyone-row" data-kind="${esc(r.kind)}">
     <span class="pr-ename"><b>${esc(r.name)}</b>${r.me ? ` <i class="pr-badge">${self ? "you" : "shared"}</i>` : ""} <small>${kind}</small>${r.excluded ? ` ${EXCLUDED_BADGE}` : ""}</span>
     <span class="pr-erange">${esc(range)}</span>
-    <span class="pr-epts" data-sign="${r.points === null ? "none" : SIGN[pointsSign(r.points) + 1]}">${r.points === null ? "\u2013" : esc(pointsText(r.points))}</span>
+    <span class="pr-epts" data-sign="${r.points === null ? "none" : signName(r.points)}">${r.points === null ? "\u2013" : esc(pointsText(r.points))}</span>
     ${note}${why}
   </li>`;
 }
@@ -120,7 +119,7 @@ function summaryHtml(week, ui) {
       <p class="pr-sub">${esc(done)} \u00b7 Spread ${esc(pointsText(s.spread))} \u00b7 Naive 0 pts</p>${share}${changes}
     </section>`;
   }
-  const sign = SIGN[pointsSign(s.points) + 1];
+  const sign = signName(s.points);
   const caught = s.tried ? `ranges caught ${s.caught} of ${s.tried} (aim 80%)` : "no range has been settled yet";
   const golden = s.goldenAge
     ? `Golden age \u00b7 ${s.goldenAge.turns} Turns in a row with positive Points`

@@ -7,11 +7,12 @@
 // happened, replay, turn-open, share-scenario. The Share popover (share.js) and the reminder offer (remind.js) add
 // share-pop, share-copy, share-download, share-native, remind, remind-dismiss.
 import { esc } from "../../format.js";
+import { memoryStorage } from "../../storage.js";
 import { countdown } from "./chip.js";
 import { AGENT_LINK, createCoach, stripText } from "./coach.js";
 import { createChart } from "./chart.js";
 import { etLabel, formatValue, periodLabel, rangeText } from "./data.js";
-import { effective, memoryStorage } from "./drafts.js";
+import { effective } from "./drafts.js";
 import { createFields } from "./fields.js";
 import { renderRules } from "./rules.js";
 import { mountTimeline } from "./timeline.js";

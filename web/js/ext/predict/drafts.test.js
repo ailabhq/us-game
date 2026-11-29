@@ -1,18 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { keysOf, memoryStorage } from "../../storage.js";
 import { createDrafts, normalize, openRange, validDraft, withField, withHigh, withLow, withMedian } from "./drafts.js";
-
-function memoryStorage() {
-  const map = new Map();
-  return {
-    get length() { return map.size; },
-    key: (i) => [...map.keys()][i] ?? null,
-    getItem: (k) => (map.has(k) ? map.get(k) : null),
-    setItem: (k, v) => void map.set(k, String(v)),
-    removeItem: (k) => void map.delete(k),
-    keys: () => [...map.keys()],
-  };
-}
 
 const LOCK = Date.parse("2026-11-30T05:00:00.000Z");
 const before = () => LOCK - 3600_000;
@@ -28,7 +17,7 @@ test("dropped after lock_at", () => {
   t = LOCK;
   assert.equal(first.get("EIA-CA/2026-11-30"), null, "the open page loses it at the Lock");
   assert.equal(first.set("EIA-CA/2026-11-30", { median: 5.2 }), false, "and takes no new Draft");
-  assert.deepEqual(storage.keys(), [], "the key is gone");
+  assert.deepEqual(keysOf(storage), [], "the key is gone");
   assert.equal(book(storage, "2026-W49", LOCK, () => t).get("EIA-CA/2026-11-30"), null, "a reload finds nothing");
 });
 
@@ -36,9 +25,9 @@ test("dropped after lock_at: another Turn's expired Drafts go too", () => {
   const storage = memoryStorage();
   const old = book(storage, "2026-W48", LOCK - 7 * 86400_000, () => LOCK - 8 * 86400_000);
   old.set("EIA-CA/2026-11-23", { median: 5 });
-  assert.equal(storage.keys().length, 1);
+  assert.equal(keysOf(storage).length, 1);
   book(storage, "2026-W49", LOCK, before);
-  assert.deepEqual(storage.keys(), [], "opening W49 sweeps W48's Drafts");
+  assert.deepEqual(keysOf(storage), [], "opening W49 sweeps W48's Drafts");
 });
 
 test("kept per Turn id", () => {
@@ -49,7 +38,7 @@ test("kept per Turn id", () => {
   w50.set("EIA-CA/2026-12-07", { median: 4.9, low: 4.8, high: 5 });
   assert.deepEqual(w49.ids(), ["EIA-CA/2026-11-30"]);
   assert.deepEqual(w50.ids(), ["EIA-CA/2026-12-07"]);
-  assert.deepEqual(storage.keys().sort(), ["predict:drafts:2026-W49", "predict:drafts:2026-W50"]);
+  assert.deepEqual(keysOf(storage).sort(), ["predict:drafts:2026-W49", "predict:drafts:2026-W50"]);
   assert.deepEqual(book(storage, "2026-W49", LOCK, before).get("EIA-CA/2026-11-30"), { median: 5.2, low: null, high: null });
   assert.equal(book(storage, "2026-W49", LOCK, before).get("EIA-CA/2026-12-07"), null);
   w49.clear("EIA-CA/2026-11-30");

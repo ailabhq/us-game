@@ -8,6 +8,7 @@
 // clock is early never reads one that the files already hold.
 import { createLoader } from "../../app/loader.js";
 import { normalizeTurn } from "./data.js";
+import { verdict } from "./results.js";
 
 const ROOT = "data/game/";
 const DAY = 86_400_000;
@@ -199,7 +200,7 @@ export function buildWeek({ files, meId = null, now, stateName = (s) => s, self 
   if (!spectator) {
     const own = done.filter((c) => c.mine?.forecast && c.mine.forecast.points !== null);
     summary.points = own.reduce((n, c) => n + c.mine.forecast.points, 0);
-    summary.caught = own.filter((c) => c.mine.forecast.low <= c.print && c.print <= c.mine.forecast.high).length;
+    summary.caught = own.filter((c) => verdict(c.mine.forecast, c.print) === "caught").length;
     summary.tried = own.length;
     summary.title = me?.title ?? null;
     summary.goldenAge = me?.golden_age ?? null;

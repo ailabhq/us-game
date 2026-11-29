@@ -1,41 +1,24 @@
-import { afterEach, test } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createCoach } from "./coach.js";
 import { createSheet, screenFromHash, screenToHash } from "./sheet.js";
 import { createResults } from "./scenarios.js";
 import {
-  AFTER_PRINT, BEFORE_PRINT, createDocument, draftBook, LOCK, NOW, recordingApi, recordingStorage, turnOf, WEEK_PLAYER as P, weekFiles,
+  AFTER_PRINT, BEFORE_PRINT, draftBook, fakePage, LOCK, NOW, recordingApi, recordingStorage, session, SIGNED_OUT, swapGlobals, turnOf,
+  WEEK_PLAYER as P, weekFiles,
 } from "./testkit.js";
 import { buildWeek } from "./week.js";
 
-const GLOBALS = ["document", "location", "localStorage", "sessionStorage", "history"];
-const real = new Map(GLOBALS.map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
-afterEach(() => {
-  for (const [k, descriptor] of real) {
-    if (descriptor) Object.defineProperty(globalThis, k, descriptor);
-    else delete globalThis[k];
-  }
-});
-const set = (k, v) => Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
+const set = swapGlobals(["document", "location", "localStorage", "sessionStorage", "history"]);
 
 const X = "<img src=x onerror=window.__xss=1>";
-const session = (id, name = "Ada") => ({ player: { id, kind: "human", name }, signedIn: true, hasSavedForecast: true });
-const SIGNED_OUT = { player: null, signedIn: false, hasSavedForecast: false };
 
 /**
  * The real sheet over a fake document, with Release week of 2026-W50 set on it. The session has answered, as signed out
  * or as `meId`, unless `late`: then it has not, and answering it later rebuilds the week for the Player as the runtime does.
  */
 function mount({ meId = null, now = AFTER_PRINT, files = weekFiles(), clock = NOW, late = false } = {}) {
-  const doc = createDocument();
-  set("document", doc);
-  set("location", { pathname: "/", search: "", hash: "" });
-  set("history", { state: null, pushState() {}, replaceState() {} });
-  set("localStorage", recordingStorage());
-  set("sessionStorage", recordingStorage());
-  const dock = doc.createElement("div");
-  doc.body.appendChild(dock);
-  const app = { mode: null, setMode() {}, ui: { dock: () => dock, undock: () => dock.replaceChildren() } };
+  const { doc, dock, app } = fakePage(set);
   const framed = [];
   const shown = [];
   const place = { frame: (q) => framed.push(q.id), show: () => shown.push("turn"), hide() {} };

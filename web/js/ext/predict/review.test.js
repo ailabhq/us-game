@@ -5,6 +5,7 @@ import { esc } from "../../format.js";
 import { createApi, parseSession } from "./api.js";
 import { createCoach } from "./coach.js";
 import { createDrafts } from "./drafts.js";
+import { memoryStorage } from "../../storage.js";
 import { draftOfSaved, reviewValue, saveDrafts, saveLabel } from "./sheet.js";
 
 const X = "<img src=x onerror=window.__xss=1>";
@@ -12,17 +13,6 @@ const LOCK = Date.parse("2026-11-30T05:00:00.000Z");
 const NOW = Date.parse("2026-11-28T12:00:00.000Z");
 
 const questions = ["a", "b", "c", "d"].map((id) => ({ id: `EIA-${id}/2026-11-30`, series: { decimals: 2 } }));
-
-function memoryStorage() {
-  const map = new Map();
-  return {
-    get length() { return map.size; },
-    key: (i) => [...map.keys()][i] ?? null,
-    getItem: (k) => map.get(k) ?? null,
-    setItem: (k, v) => void map.set(k, String(v)),
-    removeItem: (k) => void map.delete(k),
-  };
-}
 
 function holding(...medians) {
   const drafts = createDrafts({ storage: memoryStorage(), turn: "2026-W49", lockAt: LOCK, now: () => NOW });

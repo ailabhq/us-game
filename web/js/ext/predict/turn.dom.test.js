@@ -4,21 +4,15 @@ import { afterEach, mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 import { createTurnRuntime } from "./turn.js";
-import { createDocument, NOW, recordingStorage, settle, turnPacket, weekFiles } from "./testkit.js";
+import { createDocument, NOW, recordingStorage, settle, swapGlobals, turnPacket, weekFiles } from "./testkit.js";
 import { lockName } from "./week.js";
 
-const GLOBALS = ["document", "location", "localStorage", "sessionStorage", "history", "fetch"];
-const real = new Map(GLOBALS.map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
+const set = swapGlobals(["document", "location", "localStorage", "sessionStorage", "history", "fetch"]);
 const realWarn = console.warn;
 afterEach(() => {
   mock.timers.reset();
   console.warn = realWarn;
-  for (const [k, descriptor] of real) {
-    if (descriptor) Object.defineProperty(globalThis, k, descriptor);
-    else delete globalThis[k];
-  }
 });
-const set = (k, v) => Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
 
 const ROOT = new URL("../../../data/game/", import.meta.url);
 const WARM = JSON.parse(readFileSync(new URL("scenarios/warmup-2019.json", ROOT), "utf8"));

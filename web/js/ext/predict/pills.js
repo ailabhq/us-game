@@ -5,14 +5,13 @@
 // This is a screen overlay (app.registerOverlay with space "screen"), drawn after the city banners and never into a share
 // image. It draws only the Prints the week model says have landed, so a Print never shows before its Release. The map
 // is idle between frames, so the pop asks for frames only while it is on screen.
-import { pointsSign, pointsText, valueText } from "./results.js";
+import { pointsText, signName, valueText } from "./results.js";
 import { pillsOf } from "./week.js";
 
 export const POP_MS = 4500;
 const POP_RISE = 26;
 const PILL = { h: 20, padX: 8, below: 17, font: '600 12px system-ui, -apple-system, "Segoe UI", sans-serif', pop: '700 15px system-ui, -apple-system, "Segoe UI", sans-serif' };
 const COLORS = { pos: "#6ee08a", neg: "#ff8b73", zero: "#d6d0bd" };
-const SIGN = ["neg", "zero", "pos"];
 
 /** Where a Question's tile is in world km: a metro's own hex, or a state's name anchor. null when the map does not draw it. */
 export function tileOf(app, q) {
@@ -119,7 +118,7 @@ export function createPills(app, { reducedMotion = prefersReducedMotion, clock =
       if (!reducedMotion()) {
         const t = clock();
         for (const it of items) {
-          if (fresh.includes(it.id) && it.points !== null) pops.push({ item: it, text: pointsText(it.points), sign: SIGN[pointsSign(it.points) + 1], start: t });
+          if (fresh.includes(it.id) && it.points !== null) pops.push({ item: it, text: pointsText(it.points), sign: signName(it.points), start: t });
         }
       }
       app.requestDraw();

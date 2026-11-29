@@ -4,6 +4,8 @@
 // A Draft is {median, low, high}. `low` and `high` are null until the visitor opens a range, and then read as the
 // median. A stored Draft always has low <= median <= high.
 
+import { forget, keysOf, readJson, writeJson } from "../../storage.js";
+
 const PREFIX = "predict:drafts:";
 const keyFor = (turn) => `${PREFIX}${turn}`;
 
@@ -59,38 +61,20 @@ export function withField(d, field, v) {
   return validDraft({ ...d, [field]: v });
 }
 
-/** A Storage held in memory: what a page falls back on when the browser refuses localStorage, and what a Scenario uses so it keeps nothing. */
-export function memoryStorage() {
-  const map = new Map();
-  return {
-    get length() { return map.size; },
-    key: (i) => [...map.keys()][i] ?? null,
-    getItem: (k) => map.get(k) ?? null,
-    setItem: (k, v) => void map.set(k, String(v)),
-    removeItem: (k) => void map.delete(k),
-  };
-}
-
 function read(storage, turn) {
-  try {
-    const blob = JSON.parse(storage.getItem(keyFor(turn)) ?? "null");
-    if (blob?.v !== 1 || !isNum(blob.lockAt)) return null;
-    return blob;
-  } catch {
-    return null;
-  }
+  const blob = readJson(storage, keyFor(turn));
+  return blob?.v === 1 && isNum(blob.lockAt) ? blob : null;
 }
 
 /** Remove every Turn's Drafts whose Lock has passed, whichever Turn this page shows. */
 export function sweep(storage, now) {
   const stale = [];
-  for (let i = 0; i < storage.length; i++) {
-    const key = storage.key(i);
+  for (const key of keysOf(storage)) {
     if (!key?.startsWith(PREFIX)) continue;
     const blob = read(storage, key.slice(PREFIX.length));
     if (!blob || blob.lockAt <= now) stale.push(key);
   }
-  for (const key of stale) storage.removeItem(key);
+  for (const key of stale) forget(storage, key);
 }
 
 /**
@@ -104,12 +88,8 @@ export function createDrafts({ storage, turn, lockAt, now = Date.now }) {
   const closed = () => now() >= lockAt;
 
   const save = () => {
-    try {
-      if (drafts.size === 0 && skipped.size === 0) storage.removeItem(keyFor(turn));
-      else storage.setItem(keyFor(turn), JSON.stringify({ v: 1, lockAt, drafts: Object.fromEntries(drafts), skipped: [...skipped] }));
-    } catch {
-      /* storage full or private mode: the Drafts stay in memory for this page */
-    }
+    if (drafts.size === 0 && skipped.size === 0) forget(storage, keyFor(turn));
+    else writeJson(storage, keyFor(turn), { v: 1, lockAt, drafts: Object.fromEntries(drafts), skipped: [...skipped] });
     for (const fn of listeners) fn();
   };
 
@@ -120,11 +100,7 @@ export function createDrafts({ storage, turn, lockAt, now = Date.now }) {
     save();
   };
 
-  try {
-    sweep(storage, now());
-  } catch {
-    /* unreadable storage: start empty */
-  }
+  sweep(storage, now());
   const blob = closed() ? null : read(storage, turn);
   if (blob) {
     const held = blob.drafts && typeof blob.drafts === "object" && !Array.isArray(blob.drafts) ? blob.drafts : {};

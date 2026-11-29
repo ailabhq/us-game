@@ -77,19 +77,24 @@ export function createRelease({ app, chip, sinks = [], data = createWeekData(), 
     if (cur?.id && waiting(cur.week)) timer = timers.set(poll, pollMs);
   }
 
-  async function poll() {
-    timer = 0;
-    const c = cur;
-    if (!c?.id) return;
-    const id = c.id;
+  /** Take what `load()` reads as the week's files, unless the page has moved on to another Turn while it was reading. */
+  async function readFiles(c, id, load) {
     try {
-      const files = c.files ? await data.refresh(c.files) : await data.load(id);
+      const files = await load();
       if (cur !== c || c.id !== id) return;
       c.files = files;
       if (files) apply(c);
     } catch (err) {
       console.warn("predict: could not read Release week", err);
     }
+  }
+
+  async function poll() {
+    timer = 0;
+    const c = cur;
+    if (!c?.id) return;
+    const id = c.id;
+    await readFiles(c, id, () => (c.files ? data.refresh(c.files) : data.load(id)));
     if (cur === c && c.id === id) schedule();
   }
 
@@ -106,16 +111,7 @@ export function createRelease({ app, chip, sinks = [], data = createWeekData(), 
     c.place = null;
     c.placeTurn = null;
     publish(null);
-    if (id) {
-      try {
-        const files = await data.load(id);
-        if (cur !== c || c.id !== id) return;
-        c.files = files;
-        if (files) apply(c);
-      } catch (err) {
-        console.warn("predict: could not read Release week", err);
-      }
-    }
+    if (id) await readFiles(c, id, () => data.load(id));
     if (cur === c && c.id === id) schedule();
   }
 

@@ -2,7 +2,7 @@
 // what link and card each asks for, the Release week a link pins, the strip on a deep-linked Question, the reminder
 // offer after a first save, and the Scenario's Share. cards.test.js, share.test.js, remind.test.js and routes.test.js
 // hold the modules' own rules.
-import { afterEach, test } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as cards from "./cards.js";
@@ -12,25 +12,16 @@ import { createRemind, OFFER_TEXT } from "./remind.js";
 import { createPlay, createResults, createScenarioDrafts } from "./scenarios.js";
 import { createSheet } from "./sheet.js";
 import {
-  AFTER_PRINT, BEFORE_PRINT, createDocument, draftBook, NOW, recordingApi, recordingStorage, settle, turnOf, WEEK_PLAYER as P, weekFiles,
+  AFTER_PRINT, BEFORE_PRINT, draftBook, fakePage, NOW, recordingApi, recordingStorage, session, SIGNED_OUT, settle, swapGlobals, turnOf,
+  WEEK_PLAYER as P, weekFiles,
 } from "./testkit.js";
 import { buildWeek } from "./week.js";
 
-const GLOBALS = ["document", "location", "localStorage", "sessionStorage", "history"];
-const real = new Map(GLOBALS.map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
-afterEach(() => {
-  for (const [k, descriptor] of real) {
-    if (descriptor) Object.defineProperty(globalThis, k, descriptor);
-    else delete globalThis[k];
-  }
-});
-const set = (k, v) => Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
+const set = swapGlobals(["document", "location", "localStorage", "sessionStorage", "history"]);
 
 const ORIGIN = "https://usgame.test";
 const BOSTON = "EIA-BOSTON/2026-12-07";
 const OHIO = "EIA-OH/2026-12-07";
-const session = (id, name = "Ada") => ({ player: { id, kind: "human", name }, signedIn: true, hasSavedForecast: true });
-const SIGNED_OUT = { player: null, signedIn: false, hasSavedForecast: false };
 const NEW_PLAYER = { player: { id: "p1", kind: "human", name: "Ann" }, signedIn: true, hasSavedForecast: false };
 
 /** An element is not there. Asserting on the element itself would have the runner print a document that points at itself. */
@@ -44,15 +35,7 @@ function fakeShare() {
 
 /** The real sheet over a fake document, with the week of 2026-W50 on it. */
 function mount({ meId = null, now = AFTER_PRINT, files = weekFiles(), share = fakeShare(), remind = null, api = recordingApi(), unpinned, late = false, onSession } = {}) {
-  const doc = createDocument();
-  set("document", doc);
-  set("location", { origin: ORIGIN, pathname: "/", search: "", hash: "" });
-  set("history", { state: null, pushState() {}, replaceState() {} });
-  set("localStorage", recordingStorage());
-  set("sessionStorage", recordingStorage());
-  const dock = doc.createElement("div");
-  doc.body.appendChild(dock);
-  const app = { mode: null, setMode() {}, ui: { dock: () => dock, undock: () => dock.replaceChildren() } };
+  const { doc, dock, app } = fakePage(set, { location: { origin: ORIGIN, pathname: "/", search: "", hash: "" } });
   const framed = [];
   const hidden = [];
   const place = { frame: (q) => framed.push(`turn:${q.id}`), show() {}, hide() {} };
@@ -545,15 +528,7 @@ const SCENARIOS = new URL("../../../data/game/scenarios/", import.meta.url);
 const WARM = JSON.parse(readFileSync(new URL("warmup-2019.json", SCENARIOS), "utf8"));
 
 function reveal({ share }) {
-  const doc = createDocument();
-  set("document", doc);
-  set("location", { origin: ORIGIN, pathname: "/", search: "", hash: "" });
-  set("history", { state: null, pushState() {}, replaceState() {} });
-  set("localStorage", recordingStorage());
-  set("sessionStorage", recordingStorage());
-  const dock = doc.createElement("div");
-  doc.body.appendChild(dock);
-  const app = { mode: null, setMode() {}, ui: { dock: () => dock, undock: () => dock.replaceChildren() } };
+  const { dock, app } = fakePage(set, { location: { origin: ORIGIN, pathname: "/", search: "", hash: "" } });
   const scenario = createPlay(normalizeScenario(WARM));
   const sheet = createSheet({
     app, model: scenario.model, drafts: createScenarioDrafts(scenario), place: { frame() {}, show() {}, hide() {} }, coach: createCoach({ storage: recordingStorage() }),

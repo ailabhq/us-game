@@ -1,6 +1,6 @@
 // The Scenario sheet's own wiring, run through the real sheet over the fake document: Review, Reveal, the record, Replay,
 // the clock, and what a Scenario must never touch. The scoring maths are tested in scoring.test.js and scenarios.test.js.
-import { afterEach, test } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { refusalText } from "./account.js";
@@ -9,17 +9,9 @@ import { normalizeScenario } from "./data.js";
 import { createPlay, createResults, createScenarioDrafts, SCENARIO_LABEL } from "./scenarios.js";
 import { forecast, pointForecast, settle } from "./scoring.js";
 import { createSheet } from "./sheet.js";
-import { createDocument, draftBook, NOW, recordingApi, recordingStorage, turnOf } from "./testkit.js";
+import { draftBook, fakePage, NOW, recordingApi, recordingStorage, swapGlobals, turnOf } from "./testkit.js";
 
-const GLOBALS = ["document", "location", "localStorage", "sessionStorage", "history"];
-const real = new Map(GLOBALS.map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
-afterEach(() => {
-  for (const [k, descriptor] of real) {
-    if (descriptor) Object.defineProperty(globalThis, k, descriptor);
-    else delete globalThis[k];
-  }
-});
-const set = (k, v) => Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
+const set = swapGlobals(["document", "location", "localStorage", "sessionStorage", "history"]);
 
 const ROOT = new URL("../../../data/game/scenarios/", import.meta.url);
 const packet = (id) => JSON.parse(readFileSync(new URL(`${id}.json`, ROOT), "utf8"));
@@ -28,15 +20,7 @@ const WARM = packet("warmup-2019");
 const KEY = "predict:scenario:warmup-2019";
 
 function page() {
-  const doc = createDocument();
-  set("document", doc);
-  set("location", { pathname: "/", search: "", hash: "" });
-  set("history", { state: null, pushState() {}, replaceState() {} });
-  set("localStorage", recordingStorage());
-  set("sessionStorage", recordingStorage());
-  const dock = doc.createElement("div");
-  doc.body.appendChild(dock);
-  const app = { mode: null, setMode() {}, ui: { dock: () => dock, undock: () => dock.replaceChildren() } };
+  const { doc, dock, app } = fakePage(set);
   const place = { frame() {}, show() {}, hide() {} };
   return { doc, dock, app, place };
 }
