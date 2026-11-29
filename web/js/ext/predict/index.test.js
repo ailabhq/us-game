@@ -76,3 +76,20 @@ test("a return from GitHub is taken off the URL at install, and the rest of the 
     globalThis.history = realHistory;
   }
 });
+
+test("the splash held for a sign-in return is lifted when the Turn cannot start", async () => {
+  globalThis.location = { hash: "", search: "", pathname: "/" };
+  let lifted = 0;
+  const { app, calls } = fakeApp();
+  app.endSplash = () => { lifted++; };
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    install(app);
+    calls.on.extensions();
+    for (let k = 0; k < 200 && !lifted; k++) await new Promise((r) => setTimeout(r, 5));
+  } finally {
+    console.warn = warn;
+  }
+  assert.equal(lifted, 1, "a fake app cannot host the Turn, and the visitor must not be left on the splash");
+});
