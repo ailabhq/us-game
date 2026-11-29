@@ -67,6 +67,7 @@ async function boot({ gates, scenario = null, storage = recordingStorage() } = {
   doc.body.appendChild(dock);
   const docked = [];
   const chip = { button: null, press: () => chip.onClick() };
+  const drawn = { n: 0 };
   const app = {
     mode: null,
     setMode() {},
@@ -77,6 +78,7 @@ async function boot({ gates, scenario = null, storage = recordingStorage() } = {
     highlightBounds: () => null,
     fitBounds() {},
     hash: { soon() {} },
+    requestDraw: () => void drawn.n++,
     ui: {
       dock: (_side, opts) => (docked.push(opts.label), dock),
       undock: () => dock.replaceChildren(),
@@ -94,7 +96,7 @@ async function boot({ gates, scenario = null, storage = recordingStorage() } = {
   await rt.run();
   await settle();
   return {
-    rt, doc, dock, app, chip, docked, requested, storage,
+    rt, doc, dock, app, chip, docked, requested, storage, drawn,
     $: (selector) => dock.querySelector(selector),
     all: (selector) => dock.querySelectorAll(selector),
     title: () => dock.querySelector('[data-pr="turn"]')?.textContent ?? null,
@@ -190,6 +192,19 @@ test("closing a Scenario sheet that is held for another pick cancels that pick t
   await settle();
   assert.equal(m.all('[data-pr="sheet"]').length, 0);
   assert.equal(m.rt.scenarioHash(), null);
+});
+
+test("a Scenario in the dock takes the Print pills off the map, and the Turn brings them back", async () => {
+  const m = await boot({});
+  m.rt.applyHash("1");
+  await settle();
+  const before = m.drawn.n;
+  await m.pick("warmup-2019");
+  assert.equal(m.title(), "Warm-up 2019");
+  assert.equal(m.drawn.n, before + 1, "the pills are suppressed once, with one frame to redraw the map");
+  m.chip.press();
+  assert.equal(m.title(), "Turn 2026-W49");
+  assert.equal(m.drawn.n, before + 2, "and shown again once the Turn has the dock");
 });
 
 test("the Turn chip, or a way back to the Turn, while a packet loads wins over the Scenario", async () => {

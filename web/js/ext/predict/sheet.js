@@ -1,8 +1,9 @@
 // The Turn sheet: a guided pass through the open Turn in the right dock, one Question per screen, then Review.
 // Hooks for tests and lanes are the data-pr attributes: sheet, dot, question, chart, slot, naive, spread, field-low,
 // field-median, field-high, back, skip, withdraw, withdraw-error, next, review, row, signin, save, signup, refusal,
-// agents, delete, rules, strip, coach. A Scenario adds scenarios-toggle, scenario-panel, scenario-open, brief, reveal,
-// results, result, points, spread-points, happened, replay, turn-open.
+// agents, delete, rules, strip, coach, views, view-turn, view-week, player-title. Release week (timeline.js) adds week.
+// A Scenario adds scenarios-toggle, scenario-panel, scenario-open, brief, reveal, results, result, points, spread-points,
+// happened, replay, turn-open.
 import { esc } from "../../format.js";
 import { countdown } from "./chip.js";
 import { AGENT_LINK, createCoach, stripText } from "./coach.js";
@@ -11,6 +12,7 @@ import { etLabel, formatValue, periodLabel, rangeText } from "./data.js";
 import { effective, memoryStorage } from "./drafts.js";
 import { createFields } from "./fields.js";
 import { renderRules } from "./rules.js";
+import { mountTimeline } from "./timeline.js";
 import {
   errorHtml, errorText, menuChoice, menuHtml, refusalHtml, renderAgents, renderDelete, renderSignup, signInHref,
 } from "./account.js";
@@ -24,7 +26,7 @@ const UNSCORABLE_TEXT = "These numbers can't be scored. Go back, change the one 
 const NO_SESSION = { player: null, signedIn: false, hasSavedForecast: false };
 
 /** Screens that stay when the Turn has locked: the ones about the account, not about the Turn's Questions. */
-const SURVIVES_LOCK = new Set(["signup", "refusal", "agents", "delete"]);
+const SURVIVES_LOCK = new Set(["signup", "refusal", "agents", "delete", "week"]);
 const ACCOUNT_SCREENS = new Set(["agents", "delete"]);
 
 /** Ids of the Turn's Questions that hold a Draft or a saved Forecast. */
@@ -98,9 +100,9 @@ export async function saveDrafts({ questions, drafts, saved, api }) {
 }
 
 /** Hash value for a screen, and back. */
-export const screenToHash = (s) => (s.kind === "q" ? String(s.i + 1) : s.kind === "review" || s.kind === "rules" ? s.kind : null);
+export const screenToHash = (s) => (s.kind === "q" ? String(s.i + 1) : s.kind === "review" || s.kind === "rules" || s.kind === "week" ? s.kind : null);
 export function screenFromHash(v, total) {
-  if (v === "review" || v === "rules") return { kind: v };
+  if (v === "review" || v === "rules" || v === "week") return { kind: v };
   const n = Number(v);
   return Number.isInteger(n) && n >= 1 && n <= total ? { kind: "q", i: n - 1 } : null;
 }
@@ -125,6 +127,7 @@ export function createSheet({
   const st = {
     screen: { kind: "q", i: 0 }, session: NO_SESSION, saved: new Map(), open: false, rulesFrom: null, accountFrom: null,
     signupName, saving: false, saveErrors: new Map(), withdrawing: null, withdrawErrors: new Map(), withdrawn: new Set(),
+    week: null, weekPlace: null, stateName: (s) => s, timeline: null, sessionKnown: false,
     result: null, record: null, index: null, listOpen: false, busy: null,
   };
   let root = null;
@@ -152,8 +155,12 @@ export function createSheet({
           ${scenario ? "" : `<button type="button" class="pr-icon" data-pr="account-open" aria-label="Account menu" aria-haspopup="menu" aria-expanded="false" title="Account" hidden>👤</button>`}
           <button type="button" class="pr-icon" data-pr="close" aria-label="Close the ${scenario ? "Scenario" : "Turn sheet"}" title="Close">✕</button></div>
         ${scenario ? "" : `<div class="pr-menu" role="menu" data-pr="account-menu" hidden>${menuHtml()}</div>`}
+        ${scenario ? "" : `<div class="pr-views" role="group" aria-label="View" data-pr="views" hidden>
+          <button type="button" class="pr-tab" data-pr="view-turn" aria-pressed="true">Turn ${esc(model.turn)}</button>
+          <button type="button" class="pr-tab" data-pr="view-week" aria-pressed="false">Last Turn \u00b7 Release week</button></div>`}
         <div class="pr-lock" data-pr="lock"></div>
         <div class="pr-acct" data-pr="account"></div>
+        <div class="pr-ptitle" data-pr="player-title" hidden></div>
         <div class="pr-busy" data-pr="busy" role="status" hidden></div>
         <div class="pr-scenlist" data-pr="scenario-panel" hidden></div>
         <div class="pr-dots" role="group" aria-label="Questions">${model.questions
@@ -177,17 +184,31 @@ export function createSheet({
   function updateHeader() {
     if (!root) return;
     const t = now();
+    const onWeek = !scenario && st.screen.kind === "week" && !!st.week;
     root.dataset.phase = st.screen.kind === "results" ? "revealed" : "play";
     root.querySelector('[data-pr="lock"]').textContent = scenario
       ? `As it stood at the Lock, ${etLabel(model.lockAt, { year: true })}`
-      : locked()
-        ? `Locked ${etLabel(model.lockAt)}`
-        : `Locks ${etLabel(model.lockAt)} · in ${countdown(model.lockAt - t)}`;
+      : onWeek
+        ? `Turn ${st.week.turn} locked ${etLabel(st.week.lockAt)}`
+        : locked()
+          ? `Locked ${etLabel(model.lockAt)}`
+          : `Locks ${etLabel(model.lockAt)} \u00b7 in ${countdown(model.lockAt - t)}`;
     const { session } = st;
     root.querySelector('[data-pr="account"]').textContent = scenario ? SCENARIO_LABEL : accountLine(session, locked());
     const accountOpen = root.querySelector('[data-pr="account-open"]');
     if (accountOpen) accountOpen.hidden = !session.player;
     if (!session.player) setMenu(false);
+    const title = root.querySelector('[data-pr="player-title"]');
+    const held = !scenario && session.player ? st.week?.me?.title ?? null : null;
+    title.hidden = !held;
+    title.textContent = held ? `Title \u00b7 ${held}` : "";
+    const views = root.querySelector('[data-pr="views"]');
+    if (views) {
+      views.hidden = !st.week || locked();
+      views.querySelector('[data-pr="view-turn"]').setAttribute("aria-pressed", String(!onWeek));
+      views.querySelector('[data-pr="view-week"]').setAttribute("aria-pressed", String(onWeek));
+    }
+    root.querySelector(".pr-dots").hidden = onWeek;
     const busy = root.querySelector('[data-pr="busy"]');
     busy.hidden = !st.busy;
     busy.textContent = st.busy ?? "";
@@ -206,6 +227,8 @@ export function createSheet({
   }
 
   function clearBody() {
+    st.timeline?.destroy();
+    st.timeline = null;
     chart?.destroy();
     chart = null;
     fields = null;
@@ -471,7 +494,7 @@ export function createSheet({
     if (st.screen.kind === "q" && st.screen.i === 0 && markEl) coach.dismiss(markEl.dataset.mark);
     if (next.kind === "rules" && st.screen.kind !== "rules") st.rulesFrom = st.screen;
     if (ACCOUNT_SCREENS.has(next.kind) && !ACCOUNT_SCREENS.has(st.screen.kind)) st.accountFrom = st.screen;
-    st.screen = locked() && !SURVIVES_LOCK.has(next.kind) ? { kind: "locked" } : next;
+    st.screen = landing(next);
     st.withdrawErrors.clear();
     clearBody();
     setMenu(false);
@@ -490,14 +513,49 @@ export function createSheet({
       });
     } else if (s.kind === "agents") renderAgents(body, { api, model, onBack: leaveAccount });
     else if (s.kind === "delete") renderDelete(body, { api, onDeleted: afterDelete, onBack: leaveAccount });
+    else if (s.kind === "week") renderWeek();
     else if (s.kind === "refusal") renderRefusal(s);
     else renderLocked();
+    showPlaces(s);
     if (s.kind === "q") place.frame(q(s.i));
     updateHeader();
     if (focus) (body.querySelector(".pr-q") ?? root).focus({ preventScroll: true });
     body.scrollTop = 0;
     root.scrollTop = 0;
     onScreen?.();
+  }
+
+  /** The screen that really shows: Release week needs its files, and a Turn that has locked has no Question to answer. */
+  function landing(next) {
+    const wanted = next.kind === "week" && !st.week ? { kind: "q", i: 0 } : next;
+    if (!locked() || SURVIVES_LOCK.has(wanted.kind)) return wanted;
+    return { kind: st.week ? "week" : "locked" };
+  }
+
+  /** The map shows the places of the Turn on the screen: Release week has its own. */
+  function showPlaces(s) {
+    const [on, off] = s.kind === "week" && st.weekPlace ? [st.weekPlace, place] : [place, st.weekPlace];
+    off?.hide();
+    on.show();
+  }
+
+  /**
+   * Release week for the visitor the session says they are. Until the session has answered, the week is built for nobody,
+   * and a signed-in Player would read the spectator text for as long as it takes, so the screen says it is loading.
+   */
+  function renderWeek() {
+    if (!st.sessionKnown) {
+      st.timeline = null;
+      body.innerHTML = `<section class="pr-week" data-pr="week-loading" aria-busy="true">
+        <h2 class="pr-q" tabindex="-1">Release week \u00b7 Turn ${esc(st.week.turn)}</h2>
+        <p class="pr-sub" role="status">Loading your Release week\u2026</p>
+      </section>`;
+      return;
+    }
+    st.timeline = mountTimeline({
+      body, week: st.week, place: st.weekPlace, stateName: st.stateName, canPlay: !locked(), scroller: dockEl ?? body,
+      onPlay: () => go({ kind: "q", i: 0 }, { focus: true }),
+    });
   }
 
   const step = (d) => {
@@ -557,6 +615,8 @@ export function createSheet({
     const s = st.screen;
     switch (t.dataset.pr) {
       case "close": close(); return returnFocus?.();
+      case "view-turn": return go({ kind: "q", i: 0 }, { focus: true });
+      case "view-week": return go({ kind: "week" }, { focus: true });
       case "rules-open": return go({ kind: "rules" }, { focus: true });
       case "strip-rules": e.preventDefault(); return go({ kind: "rules" }, { focus: true });
       case "account-open": return setMenu(root.querySelector('[data-pr="account-menu"]').hidden);
@@ -623,7 +683,6 @@ export function createSheet({
     dockEl.appendChild(root);
     st.open = true;
     document.addEventListener("click", onDocumentClick, true);
-    place.show();
     go(next ?? st.screen, { focus });
     if (focus) root.focus({ preventScroll: true });
   }
@@ -640,6 +699,7 @@ export function createSheet({
     }
     root = null;
     place.hide();
+    st.weekPlace?.hide();
     onScreen?.();
   }
 
@@ -652,19 +712,38 @@ export function createSheet({
     root = null;
     dockEl?.classList.remove("pr-dock");
     place.hide();
+    st.weekPlace?.hide();
     onScreen?.();
   }
 
   /** The session and the visitor's saved Forecasts have arrived, or changed. */
   function setSession(session, forecasts) {
+    const first = !st.sessionKnown;
     st.session = session;
+    st.sessionKnown = true;
     st.saved = new Map(forecasts.map((f) => [f.question, f]));
     onSession?.();
     if (!st.open) return;
     // Back from GitHub with no Player yet, the sheet is on Review: the first sign-in registers a name first.
     if (st.screen.kind === "review" && session.signedIn && !session.player && !locked()) go({ kind: "signup" });
     else if (st.screen.kind === "review") go(st.screen);
+    else if (first && st.screen.kind === "week") go(st.screen, { focus: !!root?.contains(root.ownerDocument?.activeElement) });
     else syncStatus();
+  }
+
+  /**
+   * Release week arrived or changed: `week` is the model of week.js, or null when the Turn has none. `weekPlace` is the
+   * map side of its Questions and `stateName` names a state. A Turn that has locked shows it at once.
+   */
+  function setWeek(week, { weekPlace, stateName } = {}) {
+    st.week = week;
+    if (weekPlace) st.weekPlace = weekPlace;
+    if (stateName) st.stateName = stateName;
+    if (!st.open) return;
+    const kind = st.screen.kind;
+    if (kind === "week" && week && st.timeline) st.timeline.update(week);
+    else if ((kind === "week" && !week) || (kind === "locked" && week)) go(kind === "week" ? { kind: "q", i: 0 } : { kind: "week" });
+    else updateHeader();
   }
 
   return {
@@ -673,6 +752,14 @@ export function createSheet({
     lostDock,
     go,
     setSession,
+    setWeek,
+    /** Scroll the Release-week card of a Question into view and mark it, as a click on its place on the map does. */
+    revealCard(id) {
+      if (st.open && st.screen.kind === "week") st.timeline?.reveal(id);
+    },
+    get week() { return st.week; },
+    /** The session the sheet holds: {player, signedIn, hasSavedForecast}. */
+    get session() { return st.session; },
     get isOpen() { return st.open; },
     get screen() { return st.screen; },
     /**

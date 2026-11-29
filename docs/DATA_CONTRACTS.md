@@ -847,3 +847,7 @@ source line names the sources.json entry for `lens.source`, or `lens.source` its
 the optional `lens.vintage`. The line never shows the lenses.json vintage. A link whose `#lens=` names a lens that is not
 registered yet keeps that id, and `registerLens` switches to the lens when it arrives, unless the lens changed first.
 It throws when `id`, `ramp`, `domain` or a full `values` array is missing.
+The map's hover shows the lens value of the cell under the pointer, as text: a category name or a number is escaped
+before it is shown. A lens may set `cellLabel(i)`, a function from a cell index to a string, to name that cell's hover
+itself, for instance the one Governor of a state when the legend only has a colour for the top twelve. It returns `null`
+for the usual value. The string is text and is escaped like any other.

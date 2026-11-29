@@ -105,3 +105,61 @@ test("the short text carries the countdown and the count, and the full text is t
   assert.deepEqual(drew, { text: "Turn 2026-W49 · locks in 2d 0h · 3/10", state: "open", short: "2d 0h · 3/10" });
   assert.ok(drew.text.includes("locks in 2d 0h") && drew.text.endsWith("3/10"), "countdown and count are in the name");
 });
+
+const NEXT_LOCK = LOCK + 7 * D;
+
+test("after the Lock a Player with a Forecast in the locked Turn reads Release week and their Points", () => {
+  const h = harness(LOCK + 2 * H);
+  h.chip.set({ turn: "2026-W50", lockAt: NEXT_LOCK, count: 0, total: 10, week: { points: 312.4 } });
+  assert.equal(h.chip.state, "week");
+  assert.equal(h.chip.text, "Release week \u00b7 +312 pts");
+  assert.equal(h.chip.short, "Week \u00b7 +312 pts");
+  assert.deepEqual(h.draws.at(-1), { text: "Release week \u00b7 +312 pts", state: "week", short: "Week \u00b7 +312 pts" });
+  h.chip.setWeek({ points: -24.2 });
+  assert.equal(h.chip.text, "Release week \u00b7 \u221224 pts", "a loss reads with a minus");
+  h.chip.setWeek({ points: 0 });
+  assert.equal(h.chip.text, "Release week \u00b7 0 pts");
+  const n = h.draws.length;
+  h.chip.setWeek({ points: 0 });
+  assert.equal(h.draws.length, n, "the same Points paint nothing");
+});
+
+test("after the Lock everyone else sees the open Turn's countdown and count", () => {
+  const h = harness(LOCK + 2 * H);
+  h.chip.set({ turn: "2026-W50", lockAt: NEXT_LOCK, count: 4, total: 10, week: null });
+  assert.equal(h.chip.state, "open");
+  assert.equal(h.chip.text, "Turn 2026-W50 \u00b7 locks in 6d 22h \u00b7 4/10");
+  assert.equal(h.chip.short, "6d 22h \u00b7 4/10");
+  h.chip.setCount(5);
+  assert.equal(h.chip.text, "Turn 2026-W50 \u00b7 locks in 6d 22h \u00b7 5/10");
+  h.chip.setWeek(null);
+  assert.equal(h.chip.state, "open", "no Forecast in the locked Turn, no change");
+});
+
+test("a Turn that has locked with no next Turn yet reads locked, and a Release week outranks it", () => {
+  const h = harness(LOCK + 2 * H);
+  h.chip.set({ turn: "2026-W49", lockAt: LOCK, count: 4, total: 10 });
+  assert.equal(h.chip.state, "locked");
+  assert.equal(h.chip.text, "Turn 2026-W49 \u00b7 locked");
+  h.chip.setWeek({ points: 88 });
+  assert.equal(h.chip.state, "week");
+  assert.equal(h.chip.text, "Release week \u00b7 +88 pts");
+  assert.equal(h.timers.size, 0, "a locked Turn sets no timer, with or without a week");
+});
+
+test("a chip in week state still wakes at the Lock, so the next Turn is looked for", () => {
+  const seen = [];
+  let t = NEXT_LOCK - 2 * M;
+  const timers = new Map();
+  let id = 1;
+  const chip = createChip({
+    render: (text, state, short, locked) => seen.push({ state, locked }),
+    now: () => t,
+    timers: { set: (fn, ms) => (timers.set(id, { fn, at: t + ms }), id++), clear: (k) => timers.delete(k) },
+  });
+  chip.set({ turn: "2026-W50", lockAt: NEXT_LOCK, count: 0, total: 10, week: { points: 5 } });
+  assert.deepEqual(seen.at(-1), { state: "week", locked: false });
+  t = NEXT_LOCK + 10;
+  [...timers.values()][0].fn();
+  assert.deepEqual(seen.at(-1), { state: "week", locked: true });
+});

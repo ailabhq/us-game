@@ -1,6 +1,8 @@
 // The Turn chip in the top bar, as a state machine: hidden (no Turn has opened) -> open (counting down to the Lock)
-// -> locked. `set` with a later Turn takes a locked chip back to open. The text is a pure function of the Turn, the
-// clock and the count, so `chipText` is what the tests read.
+// -> locked. `set` with a later Turn takes a locked chip back to open. A Player with a Forecast in the locked Turn sees
+// "week" instead of either, their Release-week Points (#15, #20 point 7); everyone else keeps the open Turn's countdown.
+// The text is a pure function of the Turn, the clock, the count and the week, so `chipText` is what the tests read.
+import { pointsText } from "./results.js";
 
 const MIN = 60_000;
 const HOUR = 3_600_000;
@@ -18,15 +20,20 @@ export function countdown(ms) {
   return `${s % 60}s`;
 }
 
-/** Drafts and saved Forecasts count once per Question. */
-export function chipText({ turn, lockAt, now, count, total }) {
-  if (now >= lockAt) return `Turn ${turn} · locked`;
-  return `Turn ${turn} · locks in ${countdown(lockAt - now)} · ${count}/${total}`;
+/**
+ * Drafts and saved Forecasts count once per Question. `week` is {points} for a Player with a Forecast in the locked Turn,
+ * and then the chip reads "Release week · +312 pts" in place of the Turn.
+ */
+export function chipText({ turn, lockAt, now, count, total, week }) {
+  if (week) return `Release week \u00b7 ${pointsText(week.points)}`;
+  if (now >= lockAt) return `Turn ${turn} \u00b7 locked`;
+  return `Turn ${turn} \u00b7 locks in ${countdown(lockAt - now)} \u00b7 ${count}/${total}`;
 }
 
-/** The chip on a bar too narrow for the whole text: the countdown and the count, or just "locked". */
-export function chipShort({ lockAt, now, count, total }) {
-  return now >= lockAt ? "locked" : `${countdown(lockAt - now)} · ${count}/${total}`;
+/** The chip on a bar too narrow for the whole text: "Week · +312 pts", the countdown and the count, or just "locked". */
+export function chipShort({ lockAt, now, count, total, week }) {
+  if (week) return `Week \u00b7 ${pointsText(week.points)}`;
+  return now >= lockAt ? "locked" : `${countdown(lockAt - now)} \u00b7 ${count}/${total}`;
 }
 
 /** Milliseconds until the text next changes: on the hour above a day, the minute above an hour, then the second. */
@@ -36,8 +43,9 @@ export function nextTick(remaining) {
 }
 
 /**
- * `render(text, state)` draws the chip, `now()` is the clock in ms, and `timers` is {set, clear} (setTimeout and
- * clearTimeout by default, looked up at call time so a fake clock installed after import still drives them).
+ * `render(text, state, short, locked)` draws the chip, where `locked` says the Turn the chip counts down for has locked
+ * whatever the state is. `now()` is the clock in ms, and `timers` is {set, clear} (setTimeout and clearTimeout by
+ * default, looked up at call time so a fake clock installed after import still drives them).
  */
 export function createChip({ render, now = Date.now, timers = { set: (...a) => setTimeout(...a), clear: (id) => clearTimeout(id) } }) {
   let turn = null;
@@ -48,18 +56,19 @@ export function createChip({ render, now = Date.now, timers = { set: (...a) => s
     timers.clear(timer);
     timer = 0;
     const t = now();
-    chip.state = t >= turn.lockAt ? "locked" : "open";
+    const locked = t >= turn.lockAt;
+    chip.state = turn.week ? "week" : locked ? "locked" : "open";
     chip.text = chipText({ ...turn, now: t });
     chip.short = chipShort({ ...turn, now: t });
-    render(chip.text, chip.state, chip.short);
-    if (chip.state === "open") timer = timers.set(paint, nextTick(turn.lockAt - t));
+    render(chip.text, chip.state, chip.short, locked);
+    if (!locked) timer = timers.set(paint, nextTick(turn.lockAt - t));
   }
 
   return {
     get state() { return chip.state; },
     get text() { return chip.text; },
     get short() { return chip.short; },
-    /** Show a Turn: {turn, lockAt, count, total}. */
+    /** Show a Turn: {turn, lockAt, count, total, week}, where `week` is {points} or null. */
     set(next) {
       turn = next;
       paint();
@@ -67,6 +76,12 @@ export function createChip({ render, now = Date.now, timers = { set: (...a) => s
     setCount(count) {
       if (!turn || turn.count === count) return;
       turn = { ...turn, count };
+      paint();
+    },
+    /** The Points of the viewer's Release week changed, or the viewer has none: {points} or null. */
+    setWeek(week) {
+      if (!turn || (turn.week?.points ?? null) === (week?.points ?? null)) return;
+      turn = { ...turn, week };
       paint();
     },
     stop() {

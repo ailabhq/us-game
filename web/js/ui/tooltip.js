@@ -7,6 +7,10 @@ const el = () => document.getElementById("tooltip");
 
 const nameOf = (table, id) => table.find((t) => t.id === id)?.name;
 
+// A lens may name one cell's hover itself, with lens.cellLabel(i) -> text, or null for the usual value. Either way it is
+// text, never HTML: a category name or a label is data.
+const lensText = (lens, i) => lens.cellLabel?.(i) ?? formatLensValue(lens, lens.values[i]);
+
 export function showCellTooltip(mx, my, w, i, lens, showResources = true) {
   const raw = w.raw;
   const lines = [];
@@ -27,7 +31,7 @@ export function showCellTooltip(mx, my, w, i, lens, showResources = true) {
   if (o >= 0) {
     const county = raw.county[i] >= 0 ? raw.counties[raw.county[i]].name + ", " : "";
     lines.push(`${esc(county)}${esc(raw.states[o].name)}`);
-    if (lens) lines.push(`${glyph(lens, 13)} ${esc(lens.name)}: <b>${formatLensValue(lens, lens.values[i])}</b>`);
+    if (lens) lines.push(`${glyph(lens, 13)} ${esc(lens.name)}: <b>${esc(lensText(lens, i))}</b>`);
   } else if (o === FOREIGN) {
     lines.push(`<span class="muted">Beyond the borders (not mapped)</span>`);
   }
