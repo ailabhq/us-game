@@ -40,6 +40,11 @@ def by_key(prints):
     return {(p.series_id, p.period): p for p in prints}
 
 
+def latest_print(series_id):
+    """The committed ledger's latest Print seen by NOW, so a test follows the ledger's tail when a refresh extends it."""
+    return Ledger.load(path_for(LEDGER_DIR, series_id)).as_of(NOW)[-1]
+
+
 def flat_file(rows, fetched_at):
     """The flat file with only `rows`, a list of (series id, month, value, footnote codes), laid out as
     BLS lays out its lines."""
@@ -590,7 +595,11 @@ class LedgerTest(unittest.TestCase):
         lines = dict(line.split(": ", 1) for line in out.getvalue().splitlines() if line.startswith("SM"))
         self.assertEqual(len(lines), len(bls_ces.SERIES))
         states = [lines[s.id] for s in bls_ces.STATES]
-        self.assertEqual(states, ["eligible for 2026-10"] * 51)
+        # A state is eligible for the month after its latest Print seen by NOW. The ledger sets that month, so the
+        # test holds when a refresh adds later months, and fails when the target is not the month after the tail.
+        expected = [f"eligible for {latest_print(s.id).period.next()}" for s in bls_ces.STATES]
+        self.assertEqual(states, expected)
+        self.assertTrue(all(latest_print(s.id).period >= Month(2026, 9) for s in bls_ces.STATES))
         self.assertEqual(sum(v.startswith("ineligible: ") for v in lines.values()), 10)
 
     def test_a_state_naive_is_its_latest_print_and_a_metro_naive_adds_a_seasonal_year(self):
@@ -601,8 +610,13 @@ class LedgerTest(unittest.TestCase):
             return out.getvalue()
 
         state, metro = baselines(OHIO), baselines(COLUMBUS)
-        self.assertIn("naive: 5688.3\nperiod L: 2026-09 (5688.3)\nseasonal year: none (SA uses the latest value alone)", state)
-        self.assertIn("seasonal year: 2025 (2025-08 to 2025-09, 12 months back)", metro)
+        last = latest_print(OHIO)
+        self.assertIn(f"naive: {last.value}\nperiod L: {last.period} ({last.value})\n"
+                      "seasonal year: none (SA uses the latest value alone)", state)
+        # A metro is not seasonally adjusted: its Naive adds the change over the year-ago stretch, which runs from
+        # the latest printed month a year back to the target month a year back.
+        tail = latest_print(COLUMBUS).period
+        self.assertIn(f"seasonal year: {tail.next().back().year} ({tail.back()} to {tail.next().back()}, 12 months back)", metro)
 
 
 def fetch(ledger, pages=PAGES.parent):
