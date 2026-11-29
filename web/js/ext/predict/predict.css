@@ -10,6 +10,12 @@
   #pr-chip .lbl { display: none !important; }
   #pr-chip .pr-short { display: inline !important; }
 }
+/* The chip is a button usaciv's bar never carried, about 130px with "Week · +367 pts" and more with a 4 or 5 digit total.
+   The core hides the brand text at 1320px and below, so from 1321px the bar was short by up to 40px and scrolled. The search
+   field, which has room to give, shrinks before the bar does. */
+@media (min-width: 1201px) and (max-width: 1400px) {
+  body:has(#pr-chip) .search { min-width: 100px; }
+}
 
 /* ---------- the sheet ---------- */
 .app-dock.pr-dock { padding: 0; scrollbar-width: thin; scrollbar-color: rgba(201,164,92,.45) transparent; }
