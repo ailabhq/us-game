@@ -108,8 +108,25 @@ jobs:
           cp -R web/data/game/series "$RUNNER_TEMP/series"
           for s in eia dol_claims census_permits bls_laus bls_ces; do
             echo "=== fetch $s"; s0=$(date +%s)
-            timeout 1500 python3 -m game fetch "$s" --ledger "$RUNNER_TEMP/series" --raw "$RUNNER_TEMP/raw" 2>&1 | tail -25
+            timeout 1500 python3 -m game fetch "$s" --ledger "$RUNNER_TEMP/series" --raw "$RUNNER_TEMP/raw" 2>&1 | tail -25 || true
             echo "exit ${PIPESTATUS[0]} in $(( $(date +%s) - s0 )) s"
           done
           du -sh "$RUNNER_TEMP/raw" | cat
         shell: bash
+      - name: Why www.bls.gov answers 403 (diagnosis only; no workaround is applied)
+        if: always()
+        shell: bash
+        run: |
+          echo "egress IP: $(curl -s --max-time 20 https://api.ipify.org || echo unknown)"
+          u=https://www.bls.gov/schedule/news_release/laus.htm
+          try() { printf '%-44s ' "$1"; shift; curl -s -o /dev/null --max-time 30 -w '%{http_code} http=%{http_version} server_ip=%{remote_ip}\n' "$@" "$u" || echo "curl failed $?"; }
+          try "game UA, curl http/2"                -A "us-game/0 (+https://github.com/ailabhq/us-game; contact@ailab.to)"
+          try "game UA, curl http/1.1"              --http1.1 -A "us-game/0 (+https://github.com/ailabhq/us-game; contact@ailab.to)"
+          try "curl default UA"
+          try "no UA at all"                        -A ""
+          try "BLS-style 'Org contact@' UA"         -A "ailab research contact@ailab.to"
+          try "browser UA, no other header"         -A "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"
+          try "browser UA + Accept + lang"          -A "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36" -H "Accept: text/html,application/xhtml+xml" -H "Accept-Language: en-US,en;q=0.9"
+          try "robots.txt, game UA"                 -A "us-game/0 (+https://github.com/ailabhq/us-game; contact@ailab.to)" https://www.bls.gov/robots.txt
+          try "bls.gov home, game UA"               -A "us-game/0 (+https://github.com/ailabhq/us-game; contact@ailab.to)" https://www.bls.gov/
+          try "api.bls.gov, game UA"                -A "us-game/0 (+https://github.com/ailabhq/us-game; contact@ailab.to)" https://api.bls.gov/publicAPI/v1/timeseries/data/LAUST060000000000003
