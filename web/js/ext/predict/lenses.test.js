@@ -61,6 +61,9 @@ test("the lens is symmetric around 0 so a loss and a win of the same size are th
   assert.equal(recordLens(app, []).domain[1], 1, "an empty record still has a scale");
 });
 
+// A Question's place and the instant of its Release, as createLenses reads them from a packet.
+const at = (place, release = "2026-12-01T15:00:00.000Z") => ({ place, at: Date.parse(release) });
+
 test("a row of the record is a settled or skipped Question with Points, and the week on show wins over the record", () => {
   const files = weekFiles();
   const week = buildWeek({ files, meId: P.ada, now: AFTER_PRINT });
@@ -68,17 +71,44 @@ test("a row of the record is a settled or skipped Question with Points, and the 
     questions: [
       { turn: "2026-W49", question: "EIA-OH/2026-11-30", result: "settled", points: 12 },
       { turn: "2026-W49", question: "EIA-PA/2026-11-30", result: "skip", points: 0 },
-      { turn: "2026-W49", question: "EIA-CA/2026-11-30", result: "void" },
+      { turn: "2026-W49", question: "EIA-CA/2026-11-30", result: "void", points: 0 },
       { turn: "2026-W49", question: "EIA-NY/2026-11-30", result: "settled", points: null },
       { turn: "2026-W49", question: "EIA-TX/2026-11-30", result: "settled", points: 3 },
       { turn: "2026-W50", question: "EIA-OH/2026-12-07", result: "settled", points: 1 },
     ],
   };
-  const places = { "2026-W49": { "EIA-OH/2026-11-30": state("OH"), "EIA-PA/2026-11-30": state("PA") } };
-  const rows = recordRows(record, week, (t, q) => places[t]?.[q] ?? null);
-  assert.deepEqual(rows.map((r) => r.points).sort((a, b) => a - b), [-14.5, 0, 12, 40], "a place the packet does not name, a Void and an empty row are out; this week's own Points replace the record's");
-  const spectator = recordRows(null, buildWeek({ files, meId: null, now: AFTER_PRINT }), () => null);
+  const places = {
+    "2026-W49": { "EIA-OH/2026-11-30": at(state("OH")), "EIA-PA/2026-11-30": at(state("PA")), "EIA-CA/2026-11-30": at(state("OH")), "EIA-NY/2026-11-30": at(state("OH")) },
+  };
+  const rows = recordRows(record, week, (t, q) => places[t]?.[q] ?? null, AFTER_PRINT);
+  assert.deepEqual(rows.map((r) => r.points).sort((a, b) => a - b), [-14.5, 0, 12, 40], "a place the packet does not name, a Void with its 0 Points and an empty row are out; this week's own Points replace the record's");
+  const spectator = recordRows(null, buildWeek({ files, meId: null, now: AFTER_PRINT }), () => null, AFTER_PRINT);
   assert.deepEqual(spectator, []);
+});
+
+test("a record row counts only once the clock has passed its Release, as a card and a pill do", () => {
+  const week = buildWeek({ files: weekFiles(), meId: P.ada, now: AFTER_PRINT });
+  const record = { questions: [{ turn: "2026-W49", question: "EIA-OH/2026-11-30", result: "settled", points: 555 }] };
+  const places = { "2026-W49": { "EIA-OH/2026-11-30": at(state("OH"), "2026-12-11T13:30:00.000Z") } };
+  const lookup = (t, q) => places[t]?.[q] ?? null;
+  assert.ok(!recordRows(record, week, lookup, AFTER_PRINT).some((r) => r.points === 555), "the file holds 555 for a Release the clock has not reached");
+  assert.ok(recordRows(record, week, lookup, Date.parse("2026-12-11T13:30:00.000Z")).some((r) => r.points === 555), "and it counts from the Release itself");
+  assert.ok(!recordRows(record, week, (t, q) => ({ place: state("OH"), at: NaN }), AFTER_PRINT).some((r) => r.points === 555), "a Release the packet does not date never counts");
+});
+
+test("a landed Question the viewer has no Score for is out of My record, not a settled 0", () => {
+  const files = weekFiles();
+  delete files.scores.players[P.ada].forecasts["EIA-BOSTON/2026-12-07"];
+  const week = buildWeek({ files, meId: P.ada, now: AFTER_PRINT });
+  assert.deepEqual(recordRows(null, week, () => null, AFTER_PRINT).map((r) => r.points), [40]);
+});
+
+test("a record row that is also on the week on show counts once, at the week's Points", () => {
+  const week = buildWeek({ files: weekFiles(), meId: P.ada, now: AFTER_PRINT });
+  const record = { questions: [{ turn: "2026-W50", question: "EIA-OH/2026-12-07", result: "settled", points: 40 }, { turn: "2026-W50", question: "EIA-BOSTON/2026-12-07", result: "settled", points: -14.5 }] };
+  const places = { "2026-W50": { "EIA-OH/2026-12-07": at(state("OH")), "EIA-BOSTON/2026-12-07": at(metro("14460")) } };
+  const rows = recordRows(record, week, (t, q) => places[t]?.[q] ?? null, AFTER_PRINT);
+  assert.deepEqual(rows.map((r) => r.points).sort((a, b) => a - b), [-14.5, 40], "two Questions, two rows: the pipeline's copy of this Turn does not count twice");
 });
 
 function leagueWith(governors, players) {
@@ -169,7 +199,7 @@ function lensesRig({ week, record = null, packets = {}, recordFails = false, leg
       return packets[turn] ?? null;
     },
   };
-  const lenses = createLenses(app, { data, documentRef: legend ? { getElementById: (id) => (id === "legend" ? legendEl : null) } : null });
+  const lenses = createLenses(app, { data, now: () => AFTER_PRINT, documentRef: legend ? { getElementById: (id) => (id === "legend" ? legendEl : null) } : null });
   const settle = () => new Promise((r) => setTimeout(r, 0));
   return { app, calls, lenses, legendEl, fetches, settle, doc };
 }
@@ -220,7 +250,7 @@ test("a record that will not load or a packet that is missing leaves the other l
   assert.deepEqual(r.fetches.packet, ["2026-W49"]);
   assert.deepEqual(r.calls.lens.at(-1).lens.values.slice(0, 4), [40, -14.5, -14.5, 40], "no packet, no place: only this week's Points are on the map");
 
-  const packet = { questions: [{ id: "EIA-OH/2026-11-30", series: { place: { kind: "state", id: 39, name: "Ohio", state: "OH" } } }] };
+  const packet = { questions: [{ id: "EIA-OH/2026-11-30", release: { at: "2026-12-01T15:00:00.000Z" }, series: { place: { kind: "state", id: 39, name: "Ohio", state: "OH" } } }] };
   const both = lensesRig({ record: { questions: [{ turn: "2026-W49", question: "EIA-OH/2026-11-30", result: "settled", points: 12 }] }, packets: { "2026-W49": packet } });
   both.lenses.set(richWeek());
   await both.settle();
@@ -283,4 +313,70 @@ test("a map with no Turn or a null week touches nothing", () => {
   r.lenses.set(null);
   assert.equal(r.calls.lens.length, 0);
   assert.equal(r.calls.overlays.length, 0);
+});
+
+test("My record's scale reaches the largest loss as well as the largest win", () => {
+  const { app } = fakeApp();
+  assert.deepEqual(recordLens(app, [{ place: state("OH"), points: -60 }, { place: state("PA"), points: 10 }]).domain, [-60, 60], "a loss of 60 is the widest");
+  assert.deepEqual(recordLens(app, [{ place: state("OH"), points: -0.2 }]).domain, [-1, 1], "never narrower than one Point");
+});
+
+/** One cell per state: S0, S1, ..., with a Player per state. */
+function crowdMap(n) {
+  const codes = Array.from({ length: n }, (_, i) => `S${i}`);
+  const app = { w: { grid: { size: n }, raw: { owner: codes.map((_, i) => i), states: codes.map((c) => ({ abbr: c })) } } };
+  const players = codes.map((c, i) => ({ ...extra(i, i === 0 ? "agent" : "human"), rank: i + 1 }));
+  return { app, league: leagueWith(Object.fromEntries(codes.map((c, i) => [c, gov(`p${i}`)])), players) };
+}
+
+test("the thirteenth Governor is Other: Other's colour on the map, Other's count in the legend, and no top colour reused", () => {
+  const { app, league } = crowdMap(TOP + 2);
+  const lens = governorsLens(app, league);
+  const other = lens.categories.length - 1;
+  assert.equal(lens.categories[other].id, "other");
+  assert.deepEqual(lens.values.slice(0, TOP), Array.from({ length: TOP }, (_, i) => i), "the top twelve each have their own colour");
+  assert.deepEqual(lens.values.slice(TOP), [other, other], "the thirteenth and fourteenth share Other's");
+  assert.equal(lens.categories[other].description, "2 states", "Other counts the Players after the twelfth, not the twelfth too");
+  assert.equal(lens.categories[0].name, "P0 (Agent)", "an Agent's name carries the word in the legend");
+  assert.equal(lens.categories[1].name, "P1");
+  assert.equal(lens.categories[other].color, lens.ramp[other]);
+  assert.ok(!lens.ramp.slice(0, TOP).includes(lens.ramp[other]), "Other's colour is its own");
+  assert.equal(lens.cellLabel(TOP + 1), "P13", "the hover still names the Governor");
+});
+
+test("a league.json whose names, kinds or ranks change after the first read registers the Governors lens again, and an identical read does not", async () => {
+  const cases = {
+    name: (league) => { league.players.find((p) => p.id === P.bot).name = "Renamed"; },
+    kind: (league) => { league.players.find((p) => p.id === P.bot).kind = "human"; },
+    rank: (league) => { league.players.find((p) => p.id === P.bot).rank = 9; },
+  };
+  for (const [what, mutate] of Object.entries(cases)) {
+    const r = lensesRig({});
+    r.lenses.set(richWeek(null));
+    await r.settle();
+    const n = r.calls.lens.length;
+    r.lenses.set(richWeek(null));
+    await r.settle();
+    assert.equal(r.calls.lens.length, n, `${what}: the same file registers nothing`);
+    const changed = richWeek(null);
+    mutate(changed.league);
+    r.lenses.set(changed);
+    await r.settle();
+    assert.equal(r.calls.lens.length, n + 1, `${what}: a changed ${what} registers the lens again`);
+  }
+  const r = lensesRig({});
+  r.lenses.set(richWeek(null));
+  const renamed = richWeek(null);
+  renamed.league.players.find((p) => p.id === P.bot).name = "Renamed";
+  r.lenses.set(renamed);
+  await r.settle();
+  assert.ok(r.calls.lens.at(-1).lens.categories.some((c) => c.name.startsWith("Renamed")), "the new name is on the legend");
+});
+
+test("a record row whose Release the clock has not reached colours nothing on the map", async () => {
+  const packet = { questions: [{ id: "DOL-AR/2026-11-30", release: { at: "2026-12-11T13:30:00.000Z" }, series: { place: { kind: "state", id: 39, name: "Ohio", state: "OH" } } }] };
+  const r = lensesRig({ record: { questions: [{ turn: "2026-W49", question: "DOL-AR/2026-11-30", result: "settled", points: 555 }] }, packets: { "2026-W49": packet } });
+  r.lenses.set(richWeek());
+  await r.settle();
+  assert.deepEqual(r.calls.lens.find((c) => c.lens.id === RECORD_ID).lens.values.slice(0, 4), [40, -14.5, -14.5, 40], "the 555 of a Release that has not happened is not on the map");
 });

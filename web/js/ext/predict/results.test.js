@@ -94,3 +94,28 @@ test("values and Scores keep the Series' unit", () => {
   assert.equal(scoreText(rate, 0.053), "0.053 pp");
   assert.equal(scoreText(claims, 86.25), "86.25");
 });
+
+test("one Point and half a Point read as +1 pts, and a loss of one as −1 pts", () => {
+  assert.equal(pointsText(1), "+1 pts");
+  assert.equal(pointsText(0.5), "+1 pts", "a half rounds away from zero, like +14.5 and -14.5");
+  assert.equal(pointsText(-1), "\u22121 pts");
+  assert.equal(pointsText(-0.5), "\u22121 pts");
+  assert.deepEqual([1, 0.5, -1, -0.5].map(pointsSign), [1, 1, -1, -1]);
+});
+
+test("a range with the same low and median but a wider high reads as a range, and only low = high reads as a Forecast", () => {
+  const wide = resultLine({
+    series: gas, status: "landed", print: 3.2, mine: { forecast: { low: 3, median: 3, high: 3.4, score: 0.2, points: 5 } },
+    naive: { value: 3.1, score: 0.1 }, spread: { low: 3, median: 3.1, high: 3.2, points: 0 },
+  });
+  assert.match(wide, /your range 3\.000\u20133\.400 caught it/);
+  assert.match(wide, /^\+5 pts/);
+});
+
+test("a landed Forecast with no Score reads 'No score', with no Points and no Score in it", () => {
+  const line = resultLine({
+    series: gas, status: "landed", print: 3.0, mine: { forecast: { low: 2.9, median: 3, high: 3.1, score: null, points: null } },
+    naive: { value: 3.1, score: 0.1 }, spread: { low: 3, median: 3.1, high: 3.2, points: 0 },
+  });
+  assert.equal(line, "No score for your Forecast \u00b7 Print $3.000; your range 2.900\u20133.100 caught it");
+});

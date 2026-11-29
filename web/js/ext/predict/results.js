@@ -46,7 +46,8 @@ const VERDICT = { caught: "caught it", below: "missed it (Print below your low)"
  *   mine.forecast: the viewer's Forecast, with `points` and `score`, or null
  *   mine.skipped: the viewer skipped it, so it counted as Naive
  *   status: "pending", "landed" or "void"
- * A viewer with no Forecast (a spectator) reads the Baselines instead of "your range".
+ * A viewer with no Forecast (a spectator) reads the Baselines instead of "your range". A Forecast the pipeline has no
+ * Score for, a landed Question whose scores.json has no row for the viewer, reads "No score" and carries no Points.
  */
 export function resultLine({ series, status, print, reason, mine, naive, spread, releaseAt }) {
   if (status === "void") return `Void \u00b7 nobody scores on it${reason ? `. ${reason}` : ""}`;
@@ -54,6 +55,7 @@ export function resultLine({ series, status, print, reason, mine, naive, spread,
   const printed = `Print ${valueText(series, print)}`;
   if (mine?.forecast) {
     const { forecast: f } = mine;
+    if (f.points === null) return `No score for your Forecast \u00b7 ${printed}; ${rangeLine(f, series.decimals)} ${VERDICT[verdict(f, print)]}`;
     return `${pointsText(f.points)} \u00b7 ${printed}; ${rangeLine(f, series.decimals)} ${VERDICT[verdict(f, print)]}; Score ${scoreText(series, f.score)} vs Naive ${scoreText(series, naive.score)}`;
   }
   if (mine?.skipped) return `0 pts \u00b7 you skipped it, so it counted as Naive \u00b7 ${printed}; Naive ${valueText(series, naive.value)}, Score ${scoreText(series, naive.score)}`;

@@ -34,6 +34,7 @@ export function nextTurnId(turnId) {
 }
 
 export function createWeekData({ fetchFn = (...a) => globalThis.fetch(...a), root = ROOT } = {}) {
+  const locked = new Map(); // turn -> {packet, dump}: the two files that never change once the Lock has passed are read once
   const seen = new Map(); // path -> {text, value} for the files a poll rereads: one that has not changed answers with the object it answered before
   async function getJson(path, track = false) {
     const res = await fetchFn(root + path, { cache: "no-cache" });
@@ -59,15 +60,26 @@ export function createWeekData({ fetchFn = (...a) => globalThis.fetch(...a), roo
   return {
     /**
      * The files of a locked Turn: {packet, dump, scores, league, changes}, or null when it has no packet, no dump or no
-     * scores yet. The dump and the packet never change once the Lock has passed, so `refresh` leaves them alone.
+     * scores yet. The dump and the packet never change once the Lock has passed, so they are read once and `refresh`
+     * leaves them alone. A Turn whose files have not appeared costs one request a call: the packet while it has none,
+     * then the dump while it has none, then scores.json while it has none.
      */
     async load(turn) {
-      const packet = await getJson(`turns/${turn}/packet.json`);
-      if (!packet) return null;
-      const lockAt = Date.parse(packet.lock_at);
-      const [dump, fresh] = await Promise.all([getJson(`turns/${turn}/dump-${lockName(lockAt)}.json`), live(turn)]);
-      if (!dump || !fresh.scores) return null;
-      return { packet, dump, ...fresh };
+      let held = locked.get(turn);
+      if (!held) {
+        const packet = await getJson(`turns/${turn}/packet.json`);
+        if (!packet) return null;
+        held = { packet, dump: null };
+        locked.set(turn, held);
+      }
+      if (!held.dump) {
+        held.dump = await getJson(`turns/${turn}/dump-${lockName(Date.parse(held.packet.lock_at))}.json`);
+        if (!held.dump) return null;
+      }
+      const scores = await getJson(`turns/${turn}/scores.json`, true);
+      if (!scores) return null;
+      const [league, changes] = await Promise.all([getJson("league.json", true), getJson(`turns/${turn}/changes.json`, true)]);
+      return { packet: held.packet, dump: held.dump, scores, league, changes };
     },
     /** The parts that change while Prints land: scores, the League and the Turn's changes. */
     async refresh(files) {
@@ -179,7 +191,7 @@ export function buildWeek({ files, meId = null, now, stateName = (s) => s }) {
     naive: 0,
   };
   if (!spectator) {
-    const own = done.filter((c) => c.mine?.forecast);
+    const own = done.filter((c) => c.mine?.forecast && c.mine.forecast.points !== null);
     summary.points = own.reduce((n, c) => n + c.mine.forecast.points, 0);
     summary.caught = own.filter((c) => c.mine.forecast.low <= c.print && c.print <= c.mine.forecast.high).length;
     summary.tried = own.length;

@@ -4,7 +4,7 @@
 // everyone, everyone-row, everyone-more, changes, play-next, league (league.js adds its own).
 import { esc } from "../../format.js";
 import { etLabel, formatValue, periodLabel } from "./data.js";
-import { FILTERS, PAGE, leagueHtml } from "./league.js";
+import { EXCLUDED_BADGE, FILTERS, PAGE, leagueHtml } from "./league.js";
 import { pointsSign, pointsText, resultLine, valueText } from "./results.js";
 import { nextTurnId } from "./week.js";
 
@@ -65,7 +65,7 @@ export function cardLine(c) {
   });
 }
 
-const signOf = (c) => (c.status === "landed" && c.mine?.forecast ? SIGN[pointsSign(c.mine.forecast.points) + 1] : "none");
+const signOf = (c) => (c.status === "landed" && c.mine?.forecast && c.mine.forecast.points !== null ? SIGN[pointsSign(c.mine.forecast.points) + 1] : "none");
 
 function rowHtml(r, series) {
   const range = r.low === r.high ? formatValue(r.median, series.decimals) : `${formatValue(r.low, series.decimals)}\u2013${formatValue(r.high, series.decimals)}, median ${formatValue(r.median, series.decimals)}`;
@@ -73,7 +73,7 @@ function rowHtml(r, series) {
   const note = r.kind === "agent" && r.model ? `<small class="pr-model">${esc(r.model)}</small>` : "";
   const why = r.rationale ? `<blockquote class="pr-why" data-pr="rationale">${esc(r.rationale)}</blockquote>` : "";
   return `<li class="pr-erow${r.me ? " pr-me" : ""}" data-pr="everyone-row" data-kind="${esc(r.kind)}">
-    <span class="pr-ename"><b>${esc(r.name)}</b>${r.me ? " <i class=\"pr-badge\">you</i>" : ""} <small>${kind}</small></span>
+    <span class="pr-ename"><b>${esc(r.name)}</b>${r.me ? " <i class=\"pr-badge\">you</i>" : ""} <small>${kind}</small>${r.excluded ? ` ${EXCLUDED_BADGE}` : ""}</span>
     <span class="pr-erange">${esc(range)}</span>
     <span class="pr-epts" data-sign="${r.points === null ? "none" : SIGN[pointsSign(r.points) + 1]}">${r.points === null ? "\u2013" : esc(pointsText(r.points))}</span>
     ${note}${why}

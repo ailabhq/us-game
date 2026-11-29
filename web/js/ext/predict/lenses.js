@@ -41,18 +41,20 @@ function stateIndexes(app) {
 
 /**
  * The rows My record reads: the record's settled and skipped Questions, then the week on show over them, so a Print that
- * has just landed counts before the pipeline rewrites the record. `placeOf(turn, id)` is the Question's place or null.
+ * has just landed counts before the pipeline rewrites the record. `lookup(turn, id)` is the Question's {place, at}, its
+ * place and the instant of its Release, or null. A record row counts only once the clock has passed that Release, as a
+ * card and a pill do, so a page whose clock is early shows no Points that the files already hold.
  * Rows are {place, points}; a Void Question and a row with no Points are left out.
  */
-export function recordRows(record, week, placeOf) {
+export function recordRows(record, week, lookup, now) {
   const rows = new Map();
   for (const r of record?.questions ?? []) {
     if (r.result === "void" || !Number.isFinite(r.points)) continue;
-    const place = placeOf(r.turn, r.question);
-    if (place) rows.set(`${r.turn}|${r.question}`, { place, points: r.points });
+    const q = lookup(r.turn, r.question);
+    if (q && now >= q.at) rows.set(`${r.turn}|${r.question}`, { place: q.place, points: r.points });
   }
   for (const c of week?.questions ?? []) {
-    if (c.status !== "landed" || !c.mine) continue;
+    if (c.status !== "landed" || !c.mine || (c.mine.forecast && c.mine.forecast.points === null)) continue;
     rows.set(`${week.turn}|${c.q.id}`, { place: c.q.place, points: c.mine.forecast ? c.mine.forecast.points : 0 });
   }
   return [...rows.values()];
@@ -201,9 +203,9 @@ export function filterHtml(kind) {
 
 /**
  * `data` is createWeekData's (records and packets). The sink is `set(week, fresh)`, called with every new week model
- * and with null when there is none.
+ * and with null when there is none. `now` is the clock the Release gate reads.
  */
-export function createLenses(app, { data = createWeekData(), documentRef = globalThis.document } = {}) {
+export function createLenses(app, { data = createWeekData(), documentRef = globalThis.document, now = Date.now } = {}) {
   let kind = "all";
   let league = null;
   let leagueSig = "";
@@ -212,7 +214,7 @@ export function createLenses(app, { data = createWeekData(), documentRef = globa
   let recordKey = "";
   let overlayOn = false;
   let observer = null;
-  const packets = new Map(); // turn -> Promise<Map<question id, place>>
+  const packets = new Map(); // turn -> Promise<Map<question id, {place, at}>>
   const records = new Map(); // player id -> Promise<record|null>
 
   const outlineOverlay = {
@@ -284,7 +286,7 @@ export function createLenses(app, { data = createWeekData(), documentRef = globa
         const out = new Map();
         for (const q of p?.questions ?? []) {
           const at = q.series?.place;
-          if (at) out.set(q.id, { kind: at.kind, id: String(at.id), name: at.name, state: at.state });
+          if (at) out.set(q.id, { place: { kind: at.kind, id: String(at.id), name: at.name, state: at.state }, at: Date.parse(q.release?.at) });
         }
         return out;
       }).catch(() => new Map()));
@@ -301,7 +303,7 @@ export function createLenses(app, { data = createWeekData(), documentRef = globa
     const turns = [...new Set((record?.questions ?? []).map((r) => r.turn))];
     const places = new Map(await Promise.all(turns.map(async (t) => [t, await packetPlaces(t)])));
     if (weekNow !== week) return; // a newer week arrived while the files were loading
-    const rows = recordRows(record, week, (turn, qid) => places.get(turn)?.get(qid) ?? null);
+    const rows = recordRows(record, week, (turn, qid) => places.get(turn)?.get(qid) ?? null, now());
     const key = JSON.stringify(rows.map((r) => [r.place.id, r.points]));
     if (key !== recordKey) {
       recordKey = key;

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AFTER_PRINT, WEEK_PLAYER as P, weekFiles } from "./testkit.js";
+import { AFTER_PRINT, BEFORE_PRINT, WEEK_PLAYER as P, weekFiles } from "./testkit.js";
 import { cardLine, everyoneHtml, sparkDomain, sparkSvg, weekHtml } from "./timeline.js";
 import { buildWeek } from "./week.js";
 
@@ -45,4 +45,35 @@ test("the screen carries one section per Release and one card per Question", () 
   assert.equal((html.match(/data-pr="release" /g) ?? []).length, 2);
   assert.equal((html.match(/data-pr="card" /g) ?? []).length, 3);
   assert.ok(html.indexOf('data-pr="play-next"') > html.indexOf('data-pr="league"'), "the Play button closes the screen so it can stay at the foot");
+});
+
+test("a card that is still waiting has no result colour, whatever Points scores.json already holds for it", () => {
+  const files = weekFiles();
+  const w = buildWeek({ files, meId: P.ada, now: BEFORE_PRINT });
+  const html = weekHtml(w, ui, { stateName: (s) => s, canPlay: true });
+  const signs = [...html.matchAll(/data-pr="week-result" data-sign="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(signs, ["none", "none", "none"]);
+  const landed = weekHtml(week(), ui, { stateName: (s) => s, canPlay: true });
+  assert.deepEqual([...landed.matchAll(/data-pr="week-result" data-sign="([^"]+)"/g)].map((m) => m[1]), ["neg", "pos", "none"], "Boston lost, Ohio won, Arkansas is pending");
+});
+
+test("a landed card with no Score for the viewer draws, reads No score, and has no result colour", () => {
+  const files = weekFiles();
+  delete files.scores.players[P.ada].forecasts["EIA-BOSTON/2026-12-07"];
+  const w = buildWeek({ files, meId: P.ada, now: AFTER_PRINT });
+  const html = weekHtml(w, ui, { stateName: (s) => s, canPlay: true });
+  assert.match(html, /data-sign="none">No score for your Forecast/);
+  assert.equal(html.includes("NaN"), false);
+});
+
+test("an Excluded Player's mark shows on their row in Everyone's Forecasts too, and a Player who is not Excluded has none", () => {
+  const files = weekFiles();
+  files.league.players.find((p) => p.id === P.bot).excluded = true;
+  const w = buildWeek({ files, meId: P.ada, now: AFTER_PRINT });
+  const html = everyoneHtml(boston(w), 25);
+  const botRow = html.split('data-pr="everyone-row"').find((r) => r.includes("<b>Bot</b>"));
+  const adaRow = html.split('data-pr="everyone-row"').find((r) => r.includes("<b>Ada</b>"));
+  assert.match(botRow, /data-pr="excluded"[^>]*>Excluded</);
+  assert.equal(adaRow.includes("excluded"), false);
+  assert.match(botRow, /\+60 pts/, "the Points stay visible");
 });

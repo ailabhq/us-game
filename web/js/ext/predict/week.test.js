@@ -186,3 +186,84 @@ test("a League or changes file that is missing leaves the week readable", async 
   assert.deepEqual(w.changes, []);
   assert.equal(w.questions.length, 3);
 });
+
+test("a Turn whose files have not appeared costs one request a call: the packet, then the dump, then scores.json", async () => {
+  const f = weekFiles();
+  const served = {};
+  const fetched = [];
+  const data = createWeekData({
+    fetchFn: async (path) => {
+      fetched.push(path.replace("data/game/", ""));
+      const doc = served[path.replace("data/game/", "")];
+      return doc === undefined ? { status: 404, ok: false } : { status: 200, ok: true, json: async () => structuredClone(doc) };
+    },
+  });
+  const take = () => fetched.splice(0);
+  assert.equal(await data.load("2026-W50"), null);
+  assert.deepEqual(take(), ["turns/2026-W50/packet.json"], "nothing is there: the packet is the one probe");
+  served["turns/2026-W50/packet.json"] = f.packet;
+  assert.equal(await data.load("2026-W50"), null);
+  assert.deepEqual(take(), ["turns/2026-W50/packet.json", "turns/2026-W50/dump-20261207T0500Z.json"]);
+  assert.equal(await data.load("2026-W50"), null);
+  assert.deepEqual(take(), ["turns/2026-W50/dump-20261207T0500Z.json"], "the packet is not read again, so a minute costs the dump alone");
+  served["turns/2026-W50/dump-20261207T0500Z.json"] = f.dump;
+  assert.equal(await data.load("2026-W50"), null);
+  assert.deepEqual(take(), ["turns/2026-W50/dump-20261207T0500Z.json", "turns/2026-W50/scores.json"]);
+  assert.equal(await data.load("2026-W50"), null);
+  assert.deepEqual(take(), ["turns/2026-W50/scores.json"], "the dump, the biggest file, is read once");
+  served["turns/2026-W50/scores.json"] = f.scores;
+  const files = await data.load("2026-W50");
+  assert.equal(files.dump.forecasts.length, f.dump.forecasts.length);
+  assert.deepEqual(take(), ["turns/2026-W50/scores.json", "league.json", "turns/2026-W50/changes.json"]);
+});
+
+test("a poll that finds scores.json missing keeps the week it had", async () => {
+  const f = weekFiles();
+  const files = { ...f };
+  const data = createWeekData({ fetchFn: async () => ({ status: 404, ok: false }) });
+  const kept = await data.refresh(files);
+  assert.equal(kept.scores, f.scores, "scores.json is still there for the page, so the week stays");
+  assert.equal(kept.league, f.league);
+});
+
+test("a Question landed with a Forecast in the dump and no row in scores.json builds, reads no score, and is left out of the totals", () => {
+  const files = weekFiles();
+  delete files.scores.players[P.ada].forecasts["EIA-BOSTON/2026-12-07"];
+  const w = buildWeek({ files, meId: P.ada, now: AFTER_PRINT });
+  const boston = card(w, "EIA-BOSTON/2026-12-07");
+  assert.equal(boston.status, "landed");
+  assert.equal(boston.mine.forecast.points, null);
+  assert.equal(w.summary.points, 40, "Ohio's alone");
+  assert.deepEqual([w.summary.caught, w.summary.tried], [0, 1], "a Forecast with no Score is neither tried nor caught");
+  assert.equal(pillsOf(w).find((p) => p.q.id === boston.q.id).points, null, "no pop for a Score that is not there");
+  assert.equal(boston.rows.find((r) => r.me).points, null);
+});
+
+test("Everyone's Points stay hidden until the Print lands, though scores.json already holds them", () => {
+  const w = week({}, P.ada, BEFORE_PRINT);
+  for (const c of w.questions) {
+    assert.equal(c.status, "pending");
+    assert.ok(c.rows.every((r) => r.points === null && r.score === null), `${c.q.id}: no Player's Points or Score`);
+    assert.ok(c.baselines.every((b) => b.points === null && b.score === null));
+  }
+  const landed = week({}, P.ada, AFTER_PRINT);
+  assert.deepEqual(card(landed, "EIA-BOSTON/2026-12-07").rows.map((r) => r.points), [60, -14.5], "and the same rows carry them once it has");
+});
+
+test("a Print on the low or on the high of the range was caught, and one a hair outside was not", () => {
+  const caught = (print) => {
+    const files = weekFiles();
+    files.scores.questions.find((q) => q.id === "EIA-BOSTON/2026-12-07").print = print;
+    return buildWeek({ files, meId: P.ada, now: AFTER_PRINT }).summary.caught;
+  };
+  assert.equal(caught(2.9), 1, "Boston's range is 2.9 to 3.1: the Print on the low is caught");
+  assert.equal(caught(3.1), 1, "and on the high");
+  assert.equal(caught(2.899), 0);
+  assert.equal(caught(3.101), 0);
+});
+
+test("a spectator's summary carries the Spread's Points once, summed over the landed Questions", () => {
+  const w = week({}, null);
+  assert.equal(w.summary.spread, 100, "Boston's 50 and Ohio's 50");
+  assert.equal(week({}, null, BEFORE_PRINT).summary.spread, 0, "nothing has landed yet");
+});

@@ -20,12 +20,15 @@ export const leagueRows = (league, filter) => (filter === "all" ? league.players
 
 const standingText = (s) => (s > 0 ? `+${s.toFixed(2)}` : s < 0 ? `\u2212${Math.abs(s).toFixed(2)}` : "0.00");
 
+/** The mark of an Excluded Player, on their League row and on their row in a card's Everyone's Forecasts. */
+export const EXCLUDED_BADGE = `<i class="pr-badge pr-badge-bad" data-pr="excluded" title="Removed from ranks, Titles and Governors after an integrity review. Points stay visible.">Excluded</i>`;
+
 function badges(p, stateName) {
   const out = [`<i class="pr-kind pr-kind-${esc(p.kind)}" data-pr="kind">${p.kind === "agent" ? "Agent" : "Human"}</i>`];
   if (p.kind === "agent") out.push(`<span class="pr-owner" data-pr="owner">owner ${esc(p.owner ?? "unknown")}</span>`);
   if (p.operator_run) out.push(`<i class="pr-badge">operator-run</i>`);
   if (p.retired) out.push(`<i class="pr-badge">retired</i>`);
-  if (p.excluded) out.push(`<i class="pr-badge pr-badge-bad" data-pr="excluded" title="Removed from ranks, Titles and Governors after an integrity review. Points stay visible.">Excluded</i>`);
+  if (p.excluded) out.push(EXCLUDED_BADGE);
   else if (p.provisional) out.push(`<i class="pr-badge" data-pr="provisional">provisional \u00b7 ${Math.min(p.n, MIN_N)}/${MIN_N}</i>`);
   if (p.governs?.length) {
     out.push(`<i class="pr-badge pr-badge-gov" data-pr="governor" title="${esc(p.governs.map(stateName).join(", "))}">Governor \u00b7 ${esc(p.governs.join(" "))}</i>`);
