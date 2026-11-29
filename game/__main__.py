@@ -50,6 +50,10 @@
       players.json and sanctions.json: Standing, rank, Titles, Governors and Golden ages. Reads
       each Question's state from its packet and never reads scenarios/. Refuses a missing players.json
       and a sanctions.json under turns/.
+  feeds build --site ORIGIN [--now ISO] [--data DIR]
+      Write locks.ics, turn.ics and feed.xml under --data: a Last call event per Turn for the open Turn
+      and the next 4, the open Turn's Releases, and an Atom feed of Turns opened, Releases landed and
+      Turns settled. Every link is ORIGIN/t/<turn>. Writes only the files whose bytes changed.
   Every turn command reads the sources' schedules to check postponements.json.
   questions, lock and players read WORKER_ORIGIN, which is https or loopback http, and questions
   sync and players export OPS_TOKEN. lock upgrade reads GAME_ALLOW_LOOPBACK_CALENDARS=1 for a stub.
@@ -72,7 +76,7 @@ from http.client import HTTPException
 from pathlib import Path
 from types import ModuleType
 
-from . import league, ledger, proofs, raw, scenarios, settlement, turns, worker_client
+from . import feeds, league, ledger, proofs, raw, scenarios, settlement, turns, worker_client
 from .baselines import WINDOW, Baselines, Ineligible, baselines, printed
 from .clock import ET, lock_at, turn_id
 from .ledger import Conflict, Ledger
@@ -562,6 +566,15 @@ def cmd_league_build(args) -> int:
     return 0
 
 
+def cmd_feeds_build(args) -> int:
+    try:
+        written = feeds.run(args.data, args.site, args.now)
+    except (feeds.Refused, settlement.Refused, OSError, ValueError) as exc:
+        sys.exit(f"feeds build: {exc}")
+    print(", ".join(f"{name} {'written' if wrote else 'unchanged'}" for name, wrote in written.items()))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python3 -m game", description="The prediction game's pipeline.")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -681,6 +694,14 @@ def main(argv: list[str] | None = None) -> int:
     p = league_sub.add_parser("build", help="write league.json, records and changes from every scores.json")
     with_data(p)
     p.set_defaults(run=cmd_league_build)
+
+    p = sub.add_parser("feeds", help="reminder calendars and the Atom feed")
+    feeds_sub = p.add_subparsers(dest="feeds_command", required=True)
+    p = feeds_sub.add_parser("build", help="write locks.ics, turn.ics and feed.xml")
+    p.add_argument("--site", required=True, help="the site's origin, such as https://game.example.com")
+    with_now(p)
+    with_data(p)
+    p.set_defaults(run=cmd_feeds_build)
 
     args = parser.parse_args(argv)
     return args.run(args)

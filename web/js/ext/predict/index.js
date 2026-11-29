@@ -28,8 +28,9 @@ function takeSignin() {
 
 export function install(app) {
   const params = new URLSearchParams(location.hash.replace(/^#/, ""));
-  // A link that names a mode, a city or a state keeps its view. Any other landing opens the Turn sheet.
-  const pending = { want: params.get("turn"), landing: false, scenario: params.get("scenario"), signin: takeSignin() };
+  // A link that names a mode, a city or a state keeps its view. Any other landing opens the Turn sheet. The path the page
+  // was opened on (/t/... or /r/...) is read by the Turn once it has loaded (routes.js), which keeps this file's imports at none.
+  const pending = { want: params.get("turn"), landing: false, scenario: params.get("scenario"), signin: takeSignin(), path: location.pathname };
   pending.landing = pending.want === null && !HASH_VIEWS.some((k) => params.has(k));
   let runtime = null; // the Turn, once its module has loaded
 
