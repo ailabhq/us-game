@@ -582,3 +582,155 @@ test("once the Turn has locked the account line offers no action to a signed-out
     assert.equal(m.$('[data-pr="account-name"]'), null);
   }
 });
+
+const bar = (m) => {
+  const el = m.$('[data-pr="bar"]');
+  return el && !el.hidden ? el : null;
+};
+const barMessage = (m) => bar(m)?.querySelector(".pr-bar-msg")?.textContent ?? null;
+const TEN = ["CA", "FL", "OH", "TX", "NY", "WA", "OR", "NV", "UT", "AZ"];
+
+test("a signed-out visitor finds one message and one sign-in button at the foot of every Question and of Review", () => {
+  const m = mount();
+  holdDrafts(m, [3.5, 3.6, 3.7]);
+  m.sheet.open({ kind: "q", i: 0 });
+  for (const screen of [{ kind: "q", i: 0 }, { kind: "q", i: 2 }, { kind: "review" }]) {
+    m.sheet.go(screen);
+    assert.equal(barMessage(m), "3 drafts on this device · not saved yet", JSON.stringify(screen));
+    const links = m.dock.querySelectorAll('[data-pr="signin"]');
+    assert.equal(links.length, 1, "the bar holds the only sign-in on the screen body");
+    assert.equal(links[0].textContent, "Sign in with GitHub to save");
+    assert.equal(links[0].getAttribute("href"), SIGN_IN);
+  }
+  const sheet = m.$('[data-pr="sheet"]');
+  assert.equal(sheet.children.at(-1), bar(m), "the bar is the foot of the sheet");
+  assert.equal(m.$('[data-pr="body"]').contains(bar(m)), false, "so the body scrolls above it");
+  assert.equal(m.drafts.ids().length, 3, "the Drafts are still on this device");
+  assert.deepEqual(m.api.calls, []);
+});
+
+test("a signed-in visitor with no Player is offered the name form by the bar, which then gives way to it", () => {
+  const m = mount();
+  holdDrafts(m, [3.5, null, null]);
+  m.sheet.open({ kind: "q", i: 1 });
+  m.sheet.setSession(OUT, []);
+  m.sheet.setSession(NO_PLAYER, []);
+  assert.equal(barMessage(m), "1 draft on this device · not saved yet");
+  assert.equal(m.text('[data-pr="finish-signup"]'), "Choose your name");
+  m.$('[data-pr="finish-signup"]').click();
+  assert.ok(m.$('[data-pr="signup"]'), "the name form opens");
+  assert.equal(bar(m), null, "the form has no bar");
+  assert.equal(m.$('[data-pr="finish-signup"]'), null);
+  assert.equal(m.drafts.ids().length, 1);
+});
+
+test("a Player saves from the bar on a Question, and the visitor stays on that Question", async () => {
+  const m = mount();
+  m.sheet.setSession(PLAYER, []);
+  holdDrafts(m, [3.5, 3.6, 3.7]);
+  m.sheet.open({ kind: "q", i: 1 });
+  assert.equal(barMessage(m), "3 drafts on this device · not saved yet");
+  assert.equal(m.text('[data-pr="save"]'), "Save 3 Forecasts");
+  m.$('[data-pr="save"]').click();
+  assert.equal(m.text('[data-pr="save"]'), "Saving…");
+  assert.ok(m.$('[data-pr="save"]').disabled, "a second press has nothing to land on");
+  await settle();
+  assert.equal(m.api.named("saveForecast").length, 3);
+  assert.deepEqual(m.sheet.screen, { kind: "q", i: 1 }, "Save did not route through Review");
+  assert.equal(barMessage(m), "✓ 3 saved on the site");
+  assert.equal(m.$('[data-pr="save"]'), null, "everything answered is saved, so nothing is left to press");
+  assert.equal(bar(m).dataset.state, "done");
+  assert.equal(m.drafts.ids().length, 0);
+});
+
+test("with ten Questions answered the bar reads 10 saved, and an edit of one adds a draft to be saved again", async () => {
+  const m = mount({ codes: TEN });
+  m.sheet.setSession(PLAYER, []);
+  holdDrafts(m, TEN.map((_, i) => 3 + i / 10));
+  m.sheet.open({ kind: "review" });
+  assert.equal(barMessage(m), "10 drafts on this device · not saved yet");
+  assert.equal(m.dock.querySelectorAll('[data-pr="save"]').length, 1, "Review has one Save");
+  m.$('[data-pr="save"]').click();
+  await settle();
+  assert.equal(barMessage(m), "✓ 10 saved on the site");
+  assert.equal(m.$('[data-pr="save"]'), null);
+  m.sheet.go({ kind: "q", i: 4 });
+  m.$('[data-pr="edit-saved"]').click();
+  assert.equal(barMessage(m), "10 saved · 1 draft not saved yet", "the edited Forecast is still saved on the site until it is saved again");
+  assert.equal(m.text('[data-pr="save"]'), "Save 1 Forecast");
+});
+
+test("a Player with nothing answered is told to answer a Question, and is offered no button", () => {
+  const m = mount();
+  m.sheet.setSession(PLAYER, []);
+  m.sheet.open({ kind: "q", i: 0 });
+  assert.equal(barMessage(m), "Nothing saved yet · answer a Question, then save");
+  assert.equal(bar(m).querySelectorAll("button, a").length, 0);
+  m.$('[data-pr="field-median"]').enter("3.5");
+  m.$('[data-pr="field-median"]').blur();
+  assert.equal(barMessage(m), "1 draft on this device · not saved yet", "the bar follows the Draft as it is typed");
+  assert.equal(m.text('[data-pr="save"]'), "Save 1 Forecast");
+});
+
+test("a refused save is counted in the bar, the rows keep their reasons, and Save tries again", async () => {
+  const ok = { ok: true, version: 7, receipt: "ab12".padEnd(64, "0") };
+  const m = mount({ api: recordingApi({ saveForecast: (q) => (q === turnOf().questions[1].id ? refused("bad_forecast", 422) : ok) }) });
+  m.sheet.setSession(PLAYER, []);
+  holdDrafts(m, [3.5, 3.6, 3.7]);
+  m.sheet.open({ kind: "q", i: 0 });
+  m.$('[data-pr="save"]').click();
+  await settle();
+  assert.equal(barMessage(m), "1 Forecast not saved · your Drafts are kept, and Review says why");
+  assert.equal(bar(m).dataset.state, "error");
+  assert.equal(m.text('[data-pr="save"]'), "Save 1 Forecast");
+  m.sheet.go({ kind: "review" });
+  assert.equal(m.$('[data-pr="row"][data-i="1"]').dataset.state, "error", "the row still carries its own reason");
+  assert.match(m.text('[data-pr="row"][data-i="1"]'), /not saved:/);
+  assert.equal(m.dock.querySelectorAll('[data-pr="save"]').length, 1);
+});
+
+test("the bar is on a Question or Review of an open Turn only: not on the name form, Rules, the account screens or a locked Turn", () => {
+  const m = mount();
+  m.sheet.setSession(PLAYER, []);
+  holdDrafts(m, [3.5, null, null]);
+  m.sheet.open({ kind: "q", i: 0 });
+  assert.ok(bar(m));
+  for (const screen of [{ kind: "rules" }, { kind: "agents" }, { kind: "delete" }]) {
+    m.sheet.go(screen);
+    assert.equal(bar(m), null, screen.kind);
+    assert.equal(m.$('[data-pr="save"]'), null, screen.kind);
+  }
+  m.sheet.go({ kind: "q", i: 0 });
+  assert.ok(bar(m), "back on a Question it returns");
+  m.clock.now = LOCK + 1000;
+  m.sheet.tick();
+  assert.ok(m.$('[data-pr="locked"]'));
+  assert.equal(bar(m), null, "after the Lock there is nothing to save");
+  assert.equal(m.$('[data-pr="save"]'), null);
+
+  for (const session of [OUT, NO_PLAYER]) {
+    const late = mount();
+    late.sheet.setSession(OUT, []);
+    late.sheet.setSession(session, []);
+    late.sheet.open({ kind: "q", i: 0 });
+    assert.ok(bar(late));
+    late.clock.now = LOCK + 1000;
+    late.sheet.tick();
+    assert.equal(bar(late), null);
+    assert.equal(late.$('[data-pr="signin"]'), null);
+    assert.equal(late.$('[data-pr="finish-signup"]'), null);
+  }
+});
+
+test("a lost session turns the bar back into the way to sign in, with the Drafts kept", async () => {
+  const m = mount({ api: recordingApi({ saveForecast: () => refused("no_session", 401) }) });
+  m.sheet.setSession(PLAYER, []);
+  holdDrafts(m, [3.5, null, null]);
+  m.sheet.open({ kind: "q", i: 0 });
+  m.$('[data-pr="save"]').click();
+  await settle();
+  assert.equal(m.$('[data-pr="save"]'), null);
+  assert.equal(m.text('[data-pr="signin"]'), "Sign in with GitHub to save");
+  assert.equal(barMessage(m), "1 draft on this device · not saved yet");
+  assert.equal(m.drafts.ids().length, 1);
+});

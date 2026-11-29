@@ -1,7 +1,7 @@
 // The Turn sheet: a guided pass through the open Turn in the right dock, one Question per screen, then Review.
 // Hooks for tests and lanes are the data-pr attributes: sheet, dot, question, chart, slot, naive, spread, field-low,
 // field-median, field-high, back, skip, withdraw, withdraw-error, next, review, row, signin, save, signup, refusal,
-// account, account-signin, account-name,
+// account, account-signin, account-name, bar, save-error,
 // agents, delete, rules, strip, coach, views, view-turn, view-week, player-title. Release week (timeline.js) adds week.
 // A Scenario adds scenarios-toggle, scenario-panel, scenario-open, brief, reveal, results, result, points, spread-points,
 // happened, replay, turn-open, share-scenario. The Share popover (share.js) and the reminder offer (remind.js) add
@@ -29,6 +29,8 @@ const WIDTH = 520;
 const SKIPPED_TEXT = "Skipped. This Question counts as Naive. Click the chart to forecast it instead.";
 const WITHDRAWN_TEXT = "Withdrawn. Your saved Forecast is removed and this Question counts as Naive. Click the chart to forecast it again before the Lock.";
 const UNSCORABLE_TEXT = "These numbers can't be scored. Go back, change the one that is too large, and Reveal again.";
+/** The line under the rows on Review: what a saved Forecast is. The bar holds the one Save. */
+const SAVE_NOTE = "Drafts stay on this device until you save. A saved Forecast goes public under your name at Lock. You can edit it and save it again until then.";
 
 const NO_SESSION = { player: null, signedIn: false, hasSavedForecast: false };
 
@@ -107,6 +109,43 @@ export function reviewRowHtml(x, i, state, value) {
 /** The Save button's text: "Save 3 Forecasts". */
 export const saveLabel = (n) => `Save ${n} Forecast${n === 1 ? "" : "s"}`;
 
+const draftsText = (n) => `${n} draft${n === 1 ? "" : "s"}`;
+const bold = (text) => ({ bold: text });
+
+/**
+ * The save bar at the bottom of the sheet is a function of the account stage and what the visitor holds: one message,
+ * and at most one action, whose label names the next step. `message` is plain strings and {bold} spans. `state` is
+ * "todo", "error" (a save came back refused) or "done" (everything answered is saved). No stage but the three of a
+ * visitor who can still save has a bar, so the name form, a locked Turn and a Scenario show none.
+ */
+export function saveBar(stage, { nDraft, nSaved, saving = false, failed = 0 }) {
+  const unsaved = [bold(draftsText(nDraft)), " on this device \u00b7 not saved yet"];
+  if (stage === "out") return { state: "todo", message: unsaved, action: { kind: "link", hook: "signin", label: "Sign in with GitHub to save" } };
+  if (stage === "nameless") return { state: "todo", message: unsaved, action: { kind: "button", hook: "finish-signup", label: "Choose your name" } };
+  if (stage !== "player") return null;
+  if (!nDraft) {
+    return nSaved
+      ? { state: "done", message: [`\u2713 ${nSaved} saved on the site`], action: null }
+      : { state: "todo", message: ["Nothing saved yet \u00b7 answer a Question, then save"], action: null };
+  }
+  const message = failed
+    ? [bold(`${failed} Forecast${failed === 1 ? "" : "s"}`), " not saved \u00b7 your Drafts are kept, and Review says why"]
+    : nSaved ? [bold(String(nSaved)), " saved \u00b7 ", bold(draftsText(nDraft)), " not saved yet"] : unsaved;
+  const action = { kind: "button", hook: "save", label: saving ? "Saving\u2026" : saveLabel(nDraft), disabled: saving };
+  return { state: failed ? "error" : "todo", message, action };
+}
+
+/** The bar's inside: its message, then its action. Every value goes through esc. */
+export function saveBarHtml({ state, message, action }, href) {
+  const text = message.map((p) => (typeof p === "string" ? esc(p) : `<b>${esc(p.bold)}</b>`)).join("");
+  const msg = `<span class="pr-bar-msg"${state === "error" ? ` role="alert" data-pr="save-error"` : ""}>${text}</span>`;
+  if (!action) return msg;
+  const label = esc(action.label);
+  return action.kind === "link"
+    ? `${msg}<a class="pr-btn pr-primary" data-pr="${action.hook}" href="${esc(href)}">${label}</a>`
+    : `${msg}<button type="button" class="pr-btn pr-primary" data-pr="${action.hook}"${action.disabled ? " disabled" : ""}>${label}</button>`;
+}
+
 /** A saved Forecast as a Draft, for editing it: low and high that sit on the median are left unset. */
 export function draftOfSaved(f) {
   return { median: f.median, low: f.low === f.median ? null : f.low, high: f.high === f.median ? null : f.high };
@@ -168,6 +207,7 @@ export function createSheet({
   };
   let root = null;
   let accountMarkup = null;
+  let barMarkup = null;
   let body = null;
   let chart = null;
   let fields = null;
@@ -189,11 +229,14 @@ export function createSheet({
     onUnpin?.();
   }
   const draftState = (id) => (drafts.get(id) ? "draft" : st.saved.has(id) ? "saved" : drafts.isSkipped(id) ? "skip" : "none");
+  const nDrafts = () => model.questions.filter((x) => drafts.get(x.id)).length;
+  const nSaveds = () => model.questions.filter((x) => st.saved.has(x.id)).length;
   const stripOn = () => coach.stripVisible(st.session.hasSavedForecast);
 
   function buildRoot() {
     root = document.createElement("div");
     accountMarkup = null;
+    barMarkup = null;
     root.className = "pr-sheet";
     root.dataset.pr = "sheet";
     root.tabIndex = -1;
@@ -216,7 +259,7 @@ export function createSheet({
         <div class="pr-dots" role="group" aria-label="Questions">${model.questions
           .map((x, i) => `<button type="button" class="pr-dot" data-pr="dot" data-i="${i}" aria-label="Question ${i + 1}, ${esc(x.placeName)}"></button>`)
           .join("")}<button type="button" class="pr-dot pr-dot-review" data-pr="dot-review" aria-label="Review">✓</button></div>
-      </header><div class="pr-body" data-pr="body"></div>`;
+      </header><div class="pr-body" data-pr="body"></div>${scenario ? "" : `<div class="pr-bar" data-pr="bar" role="status" hidden></div>`}`;
     body = root.querySelector(".pr-body");
     root.addEventListener("click", onClick);
     root.addEventListener("keydown", onKey);
@@ -229,6 +272,27 @@ export function createSheet({
     if (!menu) return;
     menu.hidden = !open;
     root.querySelector('[data-pr="account-open"]').setAttribute("aria-expanded", String(open));
+  }
+
+  /** The save bar shows on the Question and Review screens of an open Turn, and nowhere else. Its markup is written only when it changed. */
+  function updateBar() {
+    const bar = root.querySelector('[data-pr="bar"]');
+    if (!bar) return;
+    const onScreen = st.screen.kind === "q" || st.screen.kind === "review";
+    const stage = accountStage(st.session, { locked: locked(), scenario: !!scenario });
+    const spec = onScreen
+      ? saveBar(stage, { nDraft: nDrafts(), nSaved: nSaveds(), saving: st.saving, failed: st.saveErrors.size })
+      : null;
+    const html = spec ? saveBarHtml(spec, signInHref(api)) : "";
+    root.classList.toggle("pr-barred", !!spec);
+    bar.hidden = !spec;
+    if (spec) bar.dataset.state = spec.state;
+    if (barMarkup !== html) {
+      barMarkup = html;
+      bar.innerHTML = html;
+    }
+    if (st.busy) bar.setAttribute("inert", "");
+    else bar.removeAttribute("inert");
   }
 
   function updateHeader() {
@@ -281,6 +345,7 @@ export function createSheet({
     const rd = root.querySelector('[data-pr="dot-review"]');
     if (st.screen.kind === "review") rd.setAttribute("aria-current", "step");
     else rd.removeAttribute("aria-current");
+    updateBar();
   }
 
   function clearBody() {
@@ -402,26 +467,6 @@ export function createSheet({
     else body.querySelector(".pr-chartwrap").prepend(markEl);
   }
 
-  /** What stands under the rows on Review: the way to sign in, to register, or to save. */
-  function saveBarHtml(nDraft, nSaved) {
-    const { session } = st;
-    if (!session.signedIn) {
-      return `<a class="pr-btn pr-primary pr-signin" data-pr="signin" href="${esc(signInHref(api))}">Sign in with GitHub to save</a>
-        <p class="pr-sub">Drafts stay on this device until you save. A saved Forecast goes public under your name at Lock.</p>`;
-    }
-    if (!session.player) {
-      return `<button type="button" class="pr-btn pr-primary pr-signin" data-pr="finish-signup">Choose your name to save</button>
-        <p class="pr-sub">You are signed in with GitHub. Pick the name the League shows, then save.</p>`;
-    }
-    if (!nDraft) {
-      return `<p class="pr-sub" data-pr="nothing-to-save">${nSaved ? "Everything you answered is saved. Open a Question to edit it and save it again until Lock." : "Draft a Forecast to save it."}</p>`;
-    }
-    const failed = st.saveErrors.size;
-    return `${failed ? `<p class="pr-err" role="alert" data-pr="save-error">${failed} Forecast${failed === 1 ? "" : "s"} not saved. Each row says why. Your Drafts are kept.</p>` : ""}
-      <button type="button" class="pr-btn pr-primary pr-signin" data-pr="save"${st.saving ? " disabled" : ""}>${st.saving ? "Saving…" : esc(saveLabel(nDraft))}</button>
-      <p class="pr-sub">A saved Forecast goes public under your name at Lock. You can edit it and save it again until then.</p>`;
-  }
-
   function renderReview() {
     const rows = model.questions.map((x, i) => {
       const draft = drafts.get(x.id);
@@ -429,9 +474,9 @@ export function createSheet({
       const value = reviewValue({ draft, skipped: drafts.isSkipped(x.id), saved: st.saved.get(x.id), decimals: x.series.decimals, error });
       return reviewRowHtml(x, i, error ? "error" : draftState(x.id), value);
     });
-    const nDraft = model.questions.filter((x) => drafts.get(x.id)).length;
+    const nDraft = nDrafts();
     const nSkip = model.questions.filter((x) => drafts.isSkipped(x.id) && !st.saved.has(x.id)).length;
-    const nSaved = model.questions.filter((x) => st.saved.has(x.id)).length;
+    const nSaved = nSaveds();
     body.innerHTML = `<section class="pr-review" data-pr="review">
         <h2 class="pr-q" tabindex="-1">Review</h2>
         <p class="pr-sub">${nDraft} Draft${nDraft === 1 ? "" : "s"}${nSaved ? ` · ${nSaved} saved` : ""} · ${nSkip} skipped. Anything not answered counts as Naive.</p>
@@ -439,7 +484,7 @@ export function createSheet({
         ${scenario
           ? `<p class="pr-sub" data-pr="scenario-review">${esc(SCENARIO_LABEL)}. Reveal settles it on the first Prints and keeps your best and latest Points on this device. Nothing is sent anywhere.</p>
         <p class="pr-err" role="alert" data-pr="reveal-error" hidden>${esc(UNSCORABLE_TEXT)}</p>`
-          : saveBarHtml(nDraft, nSaved)}
+          : `<p class="pr-sub" data-pr="save-note">${esc(SAVE_NOTE)}</p>`}
         ${st.remindOffer ? remindOfferHtml(location.origin) : ""}
         <nav class="pr-nav"><button type="button" class="pr-btn" data-pr="back">← Back</button>${scenario ? `<button type="button" class="pr-btn pr-primary" data-pr="reveal">Reveal</button>` : ""}</nav>
       </section>`;
@@ -674,6 +719,7 @@ export function createSheet({
     const hadSaved = st.session.hasSavedForecast;
     st.remindOffer = false; // an offer left on Review from an earlier save does not stay under a later one
     if (st.screen.kind === "review") go(st.screen);
+    else updateHeader();
     const { attempted, failed } = await saveDrafts({ questions: model.questions, drafts, saved: st.saved, api });
     st.saving = false;
     st.saveErrors = failed;
