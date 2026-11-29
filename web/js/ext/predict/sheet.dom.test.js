@@ -622,6 +622,7 @@ const barFacts = (m) => {
   const count = (re) => Number(re.exec(said)?.[1] ?? 0);
   return { state: el.dataset.state, drafts: count(/(\d+) drafts?\b/), saved: count(/(\d+) saved\b/), failed: count(/(\d+) Forecasts?\b/) };
 };
+const barText = (m) => bar(m)?.querySelector(".pr-bar-msg")?.textContent ?? null;
 const TEN = ["CA", "FL", "OH", "TX", "NY", "WA", "OR", "NV", "UT", "AZ"];
 
 test("a signed-out visitor finds one message and one sign-in button at the foot of every Question and of Review", () => {
@@ -779,7 +780,8 @@ test("a session that could not be read is not signed out: the sheet says so, kee
     m.sheet.go(screen);
     assert.doesNotMatch(m.text('[data-pr="account"]'), /Not signed in/, JSON.stringify(screen));
     assert.equal(m.text('[data-pr="account"]'), "Could not check your account · Try again");
-    assert.equal(barMessage(m), "2 drafts kept on this device · Could not reach the server. Check your connection and try again.");
+    assert.equal(barFacts(m).drafts, 2, "the bar counts the Drafts kept on this device");
+    assert.ok(barText(m).includes(errorText("network")), "the bar says why, in the words the sheet owns for a network failure");
     assert.equal(m.$('[data-pr="save-error"]').getAttribute("role"), "alert", "the bar uses the save error's alert");
     assert.equal(m.$('[data-pr="signin"]'), null);
     assert.equal(m.$('[data-pr="account-signin"]'), null);
@@ -795,7 +797,7 @@ test("each way a read can fail has its own words, and a session the Worker says 
     const m = mount();
     m.sheet.open({ kind: "q", i: 0 });
     m.sheet.setSessionError(error);
-    assert.match(barMessage(m), words, error);
+    assert.match(barText(m), words, error);
   }
   const ended = mount();
   ended.sheet.open({ kind: "q", i: 0 });
