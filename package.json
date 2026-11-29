@@ -1,0 +1,6 @@
+{
+  "private": true,
+  "scripts": {
+    "guards": "python3 scripts/guards.py"
+  }
+}
