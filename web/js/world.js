@@ -396,6 +396,12 @@ function prepareResources(res) {
   return { types: res.types, typeById, byCell, norm, count: res.items.length };
 }
 
+/** resources.json arrived after the world was prepared: the world gets its resources, as if it had been given them. */
+export function attachResources(w, res) {
+  w.resources = prepareResources(res);
+  return w.resources;
+}
+
 // --- state outlines (selection highlight) ----------------------------------------------------------------------
 
 /** Resolve a state reference (index, abbr, fips, or {abbr|fips|index}) to its index in world.states, or -1. */

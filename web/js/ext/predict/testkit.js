@@ -416,10 +416,10 @@ export function recordingApi(answers = {}) {
       return answer("register", [name], { ok: true, session: { player: { id: "p1", kind: "human", name }, signedIn: true, hasSavedForecast: false } });
     },
     async session() {
-      return answer("session", [], { player: null, signedIn: false, hasSavedForecast: false });
+      return answer("session", [], { ok: true, session: { player: null, signedIn: false, hasSavedForecast: false } });
     },
     async forecasts(turn) {
-      return answer("forecasts", [turn], []);
+      return answer("forecasts", [turn], { ok: true, forecasts: [] });
     },
     async agents() {
       return answer("agents", [], { ok: true, agents: [] });

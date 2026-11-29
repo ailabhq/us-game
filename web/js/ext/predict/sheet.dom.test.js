@@ -22,7 +22,7 @@ const BOT = { id: "a1", name: "Bot", createdAt: "2026-11-28T00:00:00.000Z", reti
 const refused = (error, status = 500) => ({ ok: false, status, error });
 
 /** The real sheet over a fake document: its own HTML, its own handlers, an api that records every call. */
-function mount({ api = recordingApi(), index = null, codes, overrides } = {}) {
+function mount({ api = recordingApi(), index = null, codes, overrides, onRetrySession } = {}) {
   const doc = createDocument();
   set("document", doc);
   const url = { pathname: "/", search: "", hash: "" };
@@ -41,7 +41,7 @@ function mount({ api = recordingApi(), index = null, codes, overrides } = {}) {
   const drafts = draftBook(storage);
   const model = turnOf(codes, overrides);
   const sheet = createSheet({
-    app, model, drafts, place, coach: createCoach({ storage: coachStorage }), api, now: () => clock.now,
+    app, model, drafts, place, coach: createCoach({ storage: coachStorage }), api, now: () => clock.now, onRetrySession,
     scenarios: { index: async () => index, results: createResults({ storage: recordingStorage() }) },
   });
   const $ = (selector) => dock.querySelector(selector);
@@ -760,4 +760,71 @@ test("a lost session turns the bar back into the way to sign in, with the Drafts
   assert.equal(m.text('[data-pr="signin"]'), "Sign in with GitHub to save");
   assert.equal(barMessage(m), "1 draft on this device · not saved yet");
   assert.equal(m.drafts.ids().length, 1);
+});
+
+// --- a session that could not be read ---------------------------------------------------------------------------------
+
+test("a session that could not be read is not signed out: the sheet says so, keeps the Drafts and offers no sign-in", () => {
+  const m = mount();
+  holdDrafts(m, [3.5, 3.6, null]);
+  m.sheet.open({ kind: "q", i: 0 });
+  m.sheet.setSessionError("network");
+  for (const screen of [{ kind: "q", i: 0 }, { kind: "review" }]) {
+    m.sheet.go(screen);
+    assert.doesNotMatch(m.text('[data-pr="account"]'), /Not signed in/, JSON.stringify(screen));
+    assert.equal(m.text('[data-pr="account"]'), "Could not check your account · Try again");
+    assert.equal(barMessage(m), "2 drafts kept on this device · Could not reach the server. Check your connection and try again.");
+    assert.equal(m.$('[data-pr="save-error"]').getAttribute("role"), "alert", "the bar uses the save error's alert");
+    assert.equal(m.$('[data-pr="signin"]'), null);
+    assert.equal(m.$('[data-pr="account-signin"]'), null);
+    assert.equal(m.$('[data-pr="save"]'), null, "nothing can be saved until the account is known");
+  }
+  assert.match(m.text('[data-pr="row"][data-i="0"]'), /median 3\.500/, "Review still lists the Draft");
+  assert.equal(m.drafts.ids().length, 2);
+  assert.deepEqual(m.api.calls, []);
+});
+
+test("each way a read can fail has its own words, and a session the Worker says ended is plain signed out", () => {
+  for (const [error, words] of [["timeout", /took too long/], ["internal", /The server failed/], ["http_502", /Something went wrong \(http_502\)/]]) {
+    const m = mount();
+    m.sheet.open({ kind: "q", i: 0 });
+    m.sheet.setSessionError(error);
+    assert.match(barMessage(m), words, error);
+  }
+  const ended = mount();
+  ended.sheet.open({ kind: "q", i: 0 });
+  ended.sheet.setSessionError("no_session");
+  assert.equal(ended.text('[data-pr="account"]'), "Not signed in · Sign in with GitHub to save");
+});
+
+test("Try again asks once, says it is checking, and a good answer puts the signed-in sheet back with the Drafts", () => {
+  let asked = 0;
+  const m = mount({ onRetrySession: () => asked++ });
+  holdDrafts(m, [3.5, null, null]);
+  m.sheet.open({ kind: "review" });
+  m.sheet.setSessionError("network");
+  m.$('[data-pr="retry"]').click();
+  m.$('[data-pr="retry"]')?.click();
+  assert.equal(asked, 1, "a second press while checking asks nothing more");
+  assert.equal(m.text('[data-pr="account"]'), "Checking your account…");
+  assert.equal(m.$('[data-pr="retry"]').hasAttribute("disabled"), true);
+
+  m.sheet.setSessionError("network");
+  assert.equal(m.text('[data-pr="account"]'), "Could not check your account · Try again", "a second failure is shown the same way");
+  m.$('[data-pr="account-retry"]').click();
+  assert.equal(asked, 2);
+
+  m.sheet.setSession(PLAYER, []);
+  assert.equal(m.text('[data-pr="account"]'), "Signed in as Ada");
+  assert.equal(m.$('[data-pr="retry"]'), null);
+  assert.equal(m.text('[data-pr="save"]'), "Save 1 Forecast");
+  assert.equal(m.drafts.ids().length, 1);
+});
+
+test("a visitor back from GitHub whose first read failed still gets the name form when the retry answers", () => {
+  const m = mount();
+  m.sheet.open({ kind: "q", i: 0 });
+  m.sheet.setSessionError("network");
+  m.sheet.setSession(NO_PLAYER, []);
+  assert.ok(m.$('[data-pr="signup"]'), "the name form opens on the first answer that is not an error");
 });

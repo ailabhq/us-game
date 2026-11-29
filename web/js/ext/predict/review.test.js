@@ -198,6 +198,41 @@ test("writes with no body still say they are JSON, because the Worker refuses a 
   assert.equal(del.calls[0].init.headers["Content-Type"], "application/json");
 });
 
+test("a session read answers the parsed session, and a host with no Worker reads as signed out", async () => {
+  const player = fakeFetch(() => ({ body: { player: { id: "p", kind: "human", display_name: "Ada" }, has_saved_forecast: true } }));
+  assert.deepEqual(await createApi({ fetchFn: player.fetchFn }).session(), {
+    ok: true, session: { player: { id: "p", kind: "human", name: "Ada" }, signedIn: true, hasSavedForecast: true },
+  });
+  assert.equal(player.calls[0].init.credentials, "same-origin");
+  const signedOut = { ok: true, session: { player: null, signedIn: false, hasSavedForecast: false } };
+  const noWorker = fakeFetch(() => ({ status: 404 }));
+  assert.deepEqual(await createApi({ fetchFn: noWorker.fetchFn }).session(), signedOut);
+  const page = async () => ({ ok: true, status: 200, json: async () => JSON.parse("<!doctype html>") });
+  assert.deepEqual(await createApi({ fetchFn: page }).session(), signedOut, "the host's own page for a path it does not have");
+});
+
+test("a read that fails is an error, never a signed-out visitor or an empty list", async () => {
+  for (const [what, fetchFn, error] of [
+    ["a 500 the Worker explained", fakeFetch(() => ({ status: 500, body: { error: "internal" } })).fetchFn, "internal"],
+    ["a 503 page", fakeFetch(() => ({ status: 503 })).fetchFn, "http_503"],
+    ["a 401", fakeFetch(() => ({ status: 401, body: { error: "no_session" } })).fetchFn, "no_session"],
+    ["a dead network", async () => { throw new TypeError("offline"); }, "network"],
+  ]) {
+    const api = createApi({ fetchFn });
+    assert.deepEqual(await api.session(), { ok: false, error }, `session: ${what}`);
+    assert.deepEqual(await api.forecasts("2026-W49"), { ok: false, error }, `forecasts: ${what}`);
+    assert.deepEqual(await api.agents(), { ok: false, error }, `agents: ${what}`);
+  }
+});
+
+test("the saved Forecasts of a Turn are asked for by Turn and answered as the sheet reads them", async () => {
+  const { fetchFn, calls } = fakeFetch(() => ({ body: { forecasts: [{ question: "EIA-CA/2026-12-07", low: 1, median: 2, high: 3, version: 4, receipt: "r", extra: "no" }] } }));
+  assert.deepEqual(await createApi({ fetchFn }).forecasts("2026-W50"), {
+    ok: true, forecasts: [{ question: "EIA-CA/2026-12-07", low: 1, median: 2, high: 3, version: 4, receipt: "r" }],
+  });
+  assert.equal(calls[0].path, "/api/forecasts?turn=2026-W50");
+});
+
 test("registering sends the display name and answers the new session", async () => {
   const { fetchFn, calls } = fakeFetch(() => ({ status: 201, body: { player: { id: "p1", kind: "human", display_name: "Ada" }, has_saved_forecast: false } }));
   const res = await createApi({ fetchFn }).register("Ada");

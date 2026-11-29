@@ -5,6 +5,8 @@
 // It reads current.json, the open Turn's packet and, for the strip's Warm-up link, scenarios/index.json. It never
 // reads series.json (about 1.7 MB once every source has landed): a Question carries its own Series header.
 
+import { createLoader } from "../../app/loader.js";
+
 const ROOT = "data/game/";
 const TURN_ID = /^\d{4}-W\d{2}$/;
 const ET = "America/New_York";
@@ -204,16 +206,9 @@ export function normalizeScenario(packet) {
 }
 
 export function createData({ fetchFn = (...a) => globalThis.fetch(...a), root = ROOT } = {}) {
-  async function getJson(path) {
-    const res = await fetchFn(root + path, { cache: "no-cache" });
-    if (res.status === 404) return null;
-    if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
-    try {
-      return await res.json();
-    } catch {
-      return null; // a host that answers a missing file with its own page
-    }
-  }
+  const loader = createLoader({ fetchFn });
+  // A file that is not there, or that the host answers with its own page, reads as null. A request that failed throws.
+  const getJson = (path) => loader.read(root + path, { optional: true, init: { cache: "no-cache" } });
   let scenarios = null;
   return {
     /** {open, previous} or null when no Turn has opened. */
@@ -226,11 +221,15 @@ export function createData({ fetchFn = (...a) => globalThis.fetch(...a), root = 
       if (!packet) throw new Error(`${id} has no packet`);
       return normalizeTurn(packet);
     },
-    /** The Scenario list [{id, title, brief, questions}], or null when there is no index. Asked once per page. */
+    /** The Scenario list [{id, title, brief, questions}], or null when there is no index. A failed request reads as none for now and is asked again next time. */
     scenarioIndex() {
       scenarios ??= getJson("scenarios/index.json").then(
         (index) => (Array.isArray(index?.scenarios) ? index.scenarios.filter((s) => SCENARIO_ID.test(s?.id ?? "")) : null),
-        () => null,
+        (err) => {
+          scenarios = null;
+          console.warn("predict: the Scenario list did not load", err);
+          return null;
+        },
       );
       return scenarios;
     },

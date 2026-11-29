@@ -11,6 +11,7 @@ const SIGN_IN_AGAIN = "Sign in with GitHub again";
 
 const ERRORS = {
   network: "Could not reach the server. Check your connection and try again.",
+  timeout: "The server took too long to answer. Try again in a moment.",
   no_session: `${SESSION_ENDED} ${SIGN_IN_AGAIN}.`,
   forbidden: "The server refused this request. Reload the page and try again.",
   name_taken: "That name is taken. Names are unique, ignoring case.",
@@ -96,8 +97,8 @@ export function renderSignup(parent, { api, name, onRegistered, onRules }) {
     state.busy = false;
     if (res.ok) return onRegistered(res.session);
     if (res.error === "already_registered") {
-      const session = await api.session();
-      if (session.player) return onRegistered(session);
+      const read = await api.session();
+      if (read.ok && read.session.player) return onRegistered(read.session);
     }
     state.error = res.error;
     draw();

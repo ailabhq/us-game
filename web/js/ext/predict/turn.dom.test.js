@@ -362,3 +362,48 @@ for (const [what, failure] of [
     assert.deepEqual(m.replaced.at(-1), [null, "", "/"], "the address went back to the map's own");
   });
 }
+
+// --- an account that does not answer ----------------------------------------------------------------------------------
+
+const refusedWith = (status, error) => () => ({ ok: false, status, json: async () => ({ error }) });
+
+test("a session read that fails reads as an outage, not as signed out: the Draft stays and Try again signs the visitor in with no reload", async () => {
+  let session = refusedWith(500, "internal");
+  const custom = (path) => (path === "/api/session" ? () => session() : SIGNED_IN[path] ?? null);
+  const m = await boot({ landing: true, custom });
+  const sheet = () => m.$('[data-pr="sheet"]').textContent;
+  assert.doesNotMatch(sheet(), /Not signed in/);
+  assert.match(sheet(), /Could not check your account/);
+  assert.match(sheet(), /The server failed/);
+  assert.equal(m.$('[data-pr="signin"]'), null, "no way to sign in is offered to a visitor who may be signed in already");
+  typeIn(m, "3.5");
+  assert.equal(liveDraft(m), 3.5);
+
+  session = SIGNED_IN["/api/session"];
+  m.$('[data-pr="account-retry"]').click();
+  await settle();
+  assert.match(sheet(), /Signed in as Ada/);
+  assert.equal(m.$('[data-pr="account-retry"]'), null);
+  assert.equal(liveDraft(m), 3.5, "the Draft is where it was");
+  assert.equal(m.requested.filter((p) => p === "/api/session").length, 2, "the second read was a new request");
+});
+
+test("a host with no Worker still reads as signed out, because a missing session path is not an outage", async () => {
+  const m = await boot({ landing: true, custom: (path) => (path === "/api/session" ? () => ({ ok: false, status: 404, json: async () => { throw new SyntaxError("not json"); } }) : null) });
+  assert.match(m.$('[data-pr="sheet"]').textContent, /Not signed in/);
+  assert.equal(m.$('[data-pr="account-retry"]'), null);
+});
+
+test("saved Forecasts that do not load are an outage too, not an empty Turn", async () => {
+  let forecasts = refusedWith(503, "internal");
+  const custom = (path) => (path === "/api/forecasts?turn=2026-W49" ? () => forecasts() : SIGNED_IN[path] ?? null);
+  const m = await boot({ landing: true, custom });
+  assert.match(m.$('[data-pr="sheet"]').textContent, /Could not check your account/);
+  assert.doesNotMatch(m.$('[data-pr="sheet"]').textContent, /Signed in as Ada/, "the visitor is not shown as signed in with nothing saved");
+
+  forecasts = () => ({ ok: true, status: 200, json: async () => ({ forecasts: [FORECAST(LIVE_Q1, 3.1, 1)] }) });
+  m.$('[data-pr="account-retry"]').click();
+  await settle();
+  assert.match(m.$('[data-pr="sheet"]').textContent, /Signed in as Ada/);
+  assert.equal(chipTexts(m).short, "1 saved");
+});

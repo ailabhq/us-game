@@ -746,12 +746,28 @@ Extensions live in `web/js/ext/<name>/index.js` and export `install(app)`; `ext/
 `layers` (roads, rail, forts, ports, airports, wonders and trade routes). The API:
 
 **Data.**
-* `app.data.<name>`: the core files (`world`, `cities`, `states`, `nation`, `lenses`, `resources`, `sources`) are loaded
-  before anything runs. Optional files: `undefined` until loaded, `null` when missing (404) or invalid.
-* `app.loadData(name) → Promise<data | null>`: loads `data/<name>.json` once (cached promise; later calls return the same
-  promise) and sets `app.data[name]`. Emits `"data"` `{name, data}` when it arrives. `infrastructure`, `military`,
-  `wonders`, `trade` are requested automatically right after the first frame; `citizens`, `districts`, `disasters` (and
-  `counties`) only when something calls `loadData`. `app.loadCounties()` = `app.loadData("counties")`.
+* `app.data.<name>`: the core files (`world`, `cities`, `states`, `nation`, `lenses`, `resources`, `sources`) are read
+  before anything runs. Missing (404, or a host's own page instead of JSON) is told apart from failed (network, a 5xx,
+  no answer in 20 seconds), and the two are not handled alike:
+  * `world`, `cities`, `nation` are required. Missing stops the page: "Could not load the map data (data/world.json is
+    missing). Run "uv run python -m pipeline all"…". Failed is not the build's fault, so the splash reads "Could not reach
+    the server, retrying…" with the file and the error, a **Try now** button (`data-pr=boot-retry`), and asks again after 5,
+    15, then every 30 seconds; the map starts when they answer.
+  * `lenses`, `resources`, `sources`, `states` are optional. Missing loads as `null` (`sources` as `[]`) and says nothing.
+    Failed does not stop the page: the map starts without the file, a toast names it ("Lenses did not load. Trying
+    again…"), and the console logs the error. The file is asked again after 5, 15, then every 30 seconds, and at once when
+    something needs it (opening a state, the `L` key for lenses, the `R` key for resources). When it answers, the page applies
+    it where it would have been at the start (lens dock, resources layer and button, state panels, search, reports,
+    Almanac), sets `app.data.<name>` and toasts "Lenses loaded.". A lens an extension registered under the same id stays.
+    Code that keeps `app.data.states` or `app.data.resources` across calls sees `null` until then, so read them when you use them.
+  Optional map-layer files: `undefined` until loaded, `null` when missing.
+* `app.loadData(name) → Promise<data | null>`: loads `data/<name>.json` and sets `app.data[name]`. Once it has answered, later
+  calls return the same answer without a request. It resolves `null` when the file is missing and rejects when the request
+  failed (network, a 5xx, no answer in 20 seconds); a failure is not kept, so the next call asks again, and a caller that
+  asks on every camera move must wait between asks. Emits `"data"` `{name, data}` once, when the answer arrives.
+  `infrastructure`, `military`, `wonders`, `trade` are requested automatically right after the first frame; `citizens`,
+  `districts`, `disasters` (and `counties`) only when something calls `loadData`. `app.loadCounties()` =
+  `app.loadData("counties")`.
 
 **Static map layers** (art that belongs in the cached map, drawn once per cache render):
 

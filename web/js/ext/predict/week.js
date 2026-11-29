@@ -6,6 +6,7 @@
 // since the Lock), turns/T/scores.json (Prints, Naive, Spread and every Player's Points), turns/T/changes.json, and
 // league.json (names, kinds, Titles). The Print is shown only once the clock has passed its Release, so a page whose
 // clock is early never reads one that the files already hold.
+import { createLoader } from "../../app/loader.js";
 import { normalizeTurn } from "./data.js";
 
 const ROOT = "data/game/";
@@ -34,19 +35,13 @@ export function nextTurnId(turnId) {
 }
 
 export function createWeekData({ fetchFn = (...a) => globalThis.fetch(...a), root = ROOT } = {}) {
+  const loader = createLoader({ fetchFn });
   const locked = new Map(); // turn -> {packet, dump}: the two files that never change once the Lock has passed are read once
   const seen = new Map(); // path -> {text, value} for the files a poll rereads: one that has not changed answers with the object it answered before
+  // A file that is not there, or that the host answers with its own page, reads as null. A request that failed throws.
   async function getJson(path, track = false) {
-    const res = await fetchFn(root + path, { cache: "no-cache" });
-    if (res.status === 404) return null;
-    if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
-    let value;
-    try {
-      value = await res.json();
-    } catch {
-      return null; // a host that answers a missing file with its own page
-    }
-    if (!track) return value;
+    const value = await loader.read(root + path, { optional: true, init: { cache: "no-cache" } });
+    if (!track || value === null) return value;
     const text = JSON.stringify(value);
     const before = seen.get(path);
     if (before?.text === text) return before.value;

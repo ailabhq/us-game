@@ -327,7 +327,10 @@ const F4 = (key, label, format, o = {}) => ({ key, label, format, unit: o.unit |
 
 export async function extendData(data, names) {
   const app = data.app;
-  const files = Object.fromEntries(await Promise.all(names.map(async (n) => [n, await app.loadData(n).catch(() => null)])));
+  const files = Object.fromEntries(await Promise.all(names.map(async (n) => [n, await app.loadData(n).catch((err) => {
+    console.warn(`advisors: ${n}.json did not load, so its columns are left out until the next open`, err);
+    return null;
+  })])));
   data.extended ??= new Set();
   for (const n of names) {
     if (data.extended.has(n) || !files[n]) continue;
