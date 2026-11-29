@@ -72,6 +72,7 @@ by a small Python pipeline that uses only the standard library, from public down
   entirely in the browser (WebCodecs H.264 and AAC, and a small hand-written MP4 writer, with no tools to install).
   Its soundtrack is an original score synthesised in code with the Web Audio API and timed to the cuts
   (`web/dev/trailer/score.js`). The shots, captions, title and URL are in `web/dev/trailer/storyboard.js`.
+- **Share image for link previews**: `python3 web/dev/og_image.py` redraws `web/og-image.png` with the share renderer at 1200×630, captioned with the host `game.ailab.to`. It needs Playwright and Chromium.
 
 ## Quick start
 
