@@ -357,12 +357,19 @@ The stamp writes `lock_stamps`.
 `/t/<turn>`, `/t/<turn>/<question>`, `/r/<player>/<turn>` and `/r/<player>/<turn>/<question>` are answered by the Worker, which serves the app's `index.html` with `<base href="/">` added to the head and the `og:title`, `og:description`, `twitter:title`, `twitter:description`, `og:url` and canonical link rewritten (#21, #24 item 18). `<question>` is a Question id with its `/`, such as `EIA-BOSTON/2026-12-07`, and `<player>` is a Player's id from `league.json`. `og:image` is the page's own static one. The text reads `data/game/turns/<turn>/packet.json`, `scores.json` and `league.json` from the assets, as the page does.
 
 ```sh
+base=http://127.0.0.1:$port
+player=$(python3 -c 'import json, sys; print(next(p["id"] for p in json.load(open(sys.argv[1]))["players"] if p["name"] == "Ada"))' "$scratch/game/league.json")
 curl -s -H 'X-Dev-Now: 2026-12-09T05:00:00.000Z' "$base/r/$player/2026-W50" | grep -E 'og:(title|description)'
+curl -s -H 'X-Dev-Now: 2026-12-09T05:00:00.000Z' "$base/t/2026-W51/EIA-DENVER/2026-12-14" | grep -E 'og:(title|description)'
+curl -s -o /dev/null -w '%{http_code}\n' -H 'X-Dev-Now: 2026-12-09T05:00:00.000Z' "$base/r/$player/2026-W51"
 ```
 
-- **The clock** is the Worker's, so `X-Dev-Now` applies to a link the way it does to an API call. A browser cannot send it on its own, so a lane routes the page's own request: `page.route("**/r/**", lambda r: r.continue_(headers={**r.request.headers, "X-Dev-Now": "2026-12-09T05:00:00.000Z"}))`. Playwright's page clock does not reach the Worker.
+`$port` is the Worker's port from the boot section and `$scratch` the scratch site, here at the cycle's printed state: Turn 2026-W50 locked with five of its Questions landed, and 2026-W51 open. The first command prints the Player's Points and Title, `Ada +367 pts on Turn 2026-W50 · Settler`. The second prints the Question's name and its Lock, `Locks Mon 14 Dec 00:00 ET`, and no number. The third prints `404`, because 2026-W51 has not locked.
+
+- **The clock** is the Worker's, so `X-Dev-Now` applies to a link the way it does to an API call. A browser cannot send it on its own, so a lane routes the page's own request: `page.route(re.compile(r"^http://127\.0\.0\.1:\d+/[tr]/"), lambda r: r.continue_(headers={**r.request.headers, "X-Dev-Now": "2026-12-09T05:00:00.000Z"}))`. Playwright's page clock does not reach the Worker, so set both.
 - **Before the Lock** `/t/<turn>` and `/t/<turn>/<question>` answer with a preview that names the Turn or the Question and its Lock, and holds no Print, no Points, no value and no Player. `/r/...` answers 404 `{"error":"not_found"}`, as do a Turn with no packet, a Question the Turn does not hold, and a Player `scores.json` does not list.
 - **After the Lock** `/r/<player>/<turn>` reads "Ada +142 pts on Turn 2026-W48 · Prince", with the Points of the Questions whose Release time has passed, and the Title from `league.json` (an Excluded Player reads "excluded", a deleted account "An anonymous Player"). A Question whose Release has not come reads "The Print is due Tue 8 Dec 10:00 ET." and no figure.
+- **What the Worker reads.** `packet.json` and the app's own `index.html` always. After the Lock it also reads `scores.json`, and `league.json` only for a link that names Players: any `/r/...` and `/t/<turn>`, never `/t/<turn>/<question>`. Nothing from the API, the database or a session is read, so a link can never show a Draft or a field only the Player holds. A missing `scores.json` reads as no Print yet, and `/r/...` is then 404. A damaged file serves the page with its static preview text.
 - **The origin** of the canonical link and `og:url` is the request's own, so the same Worker answers for any host. `og:image` still names the static image of `index.html`.
 
 ## Serve pristine usaciv as the baseline
@@ -828,6 +835,17 @@ The rules it applies:
 
 `python3 -m game feeds build --site <origin> [--now <ISO>] [--data <dir>]` writes `locks.ics`, `turn.ics` and `feed.xml` directly under `--data`. `--site` is required: it is the origin every link is built on, such as `https://game.example.com` or `http://127.0.0.1:9901`. `http` is accepted for a loopback host only, and a path, query or login in it exits 1. No host is written into the code, so a lane passes its own Worker's origin. The command prints `locks.ics written, turn.ics written, feed.xml written`, or `unchanged` for a file whose bytes did not change, so a second run at the same `--now` writes nothing.
 
+```sh
+python3 -m game feeds build --site http://127.0.0.1:$port --now 2026-12-09T05:00Z --data "$scratch/game"
+xmllint --noout "$scratch/game/feed.xml"
+curl -s -o /dev/null -w '%{http_code} %{content_type}\n' "http://127.0.0.1:$port/data/game/locks.ics"
+venv=<a folder of your own>
+python3 -m venv "$venv" && "$venv/bin/pip" install icalendar
+"$venv/bin/python" -c 'import sys; from icalendar import Calendar; [print(e["SUMMARY"], e["DTSTART"].dt, e["DTEND"].dt, len(list(e.walk("VALARM")))) for e in Calendar.from_ical(open(sys.argv[1], "rb").read()).walk("VEVENT")]' "$scratch/game/locks.ics"
+```
+
+The first build prints `locks.ics written, turn.ics written, feed.xml written` and a rerun at the same `--now` prints `locks.ics unchanged, turn.ics unchanged, feed.xml unchanged`. `xmllint` prints nothing, the `curl` prints `200 text/calendar; charset=utf-8`, and the last line prints one row per event, such as `Last call. Turn 2026-W51 locks 00:00 ET 2026-12-13 23:00:00+00:00 2026-12-14 05:00:00+00:00 1`. The files sit under `data/game/`, so a Worker that serves the scratch site answers them at `/data/game/locks.ics`, `/data/game/turn.ics` and `/data/game/feed.xml`, and the sheet's reminder links point there.
+
 - **The open Turn** is the one after the Turn whose week holds `--now`, as for `turn open`. `locks.ics` holds one event for it and one for each of the next 4 Turns. An event is "Last call. Turn <id> locks 00:00 ET", from Sunday 18:00 ET to the Lock, Monday 00:00 ET, written as UTC instants (`20261206T230000Z` to `20261207T050000Z` for 2026-W50, and `20260308T220000Z` to `20260309T040000Z` in the week the clocks go forward). It is free time (`TRANSP:TRANSPARENT`), links to `<site>/t/<turn>` and carries a `VALARM` with `TRIGGER:PT0S`, at its start.
 - **`turn.ics`** holds those events and, once the open Turn's packet exists, one event per Release in it at the Release's own time, 30 minutes long, with the same link and alarm. A Question that `moved_to` a later Turn does not count.
 - **`feed.xml`** is Atom, newest first, over the last 8 Turns that have a packet. A Turn that has opened has a "Turn 2026-W50 opened" entry. A Release whose Questions have all landed has a "<name> landed" entry with each Print, Naive's miss, whether Spread's range caught the Print, the median Player Forecast and the best Player. A Turn with no Question pending has a "Turn 2026-W50 settled" entry with the top 3 by Turn Points, the best Agent and the best human, and the Governors in its `changes.json`. An Excluded Player is in none of these lists, and a deleted account reads "anonymous Player". A Print appears only once `--now` has reached its Release time and its snapshot's `fetched_at`, so a feed built early never shows a Print early.
@@ -989,6 +1007,40 @@ Things that cost a lane time:
 | `[data-pr=play-next]` | "Play Turn 2026-W51 · locks Mon 00:00 ET", fixed at the foot of every post-Lock view. It has `aria-disabled="true"` while the sheet's Turn is locked and no next Turn is open, and a click then does nothing. |
 | `.lp-tile[data-id=game_record]`, `.lp-tile[data-id=game_governors]` | My record and Governors in the lens picker, under the "Game" group. A lens is registered only when there is something to show: Governors once `league.json` is read, My record once a signed-in Player has a record. |
 | `[data-pr=governor-filter]`, `[data-pr=governor-kind][data-kind]` | The All, Humans and Agents buttons under the Governors legend. A kind hides the Governors of the other kind: their states have no colour, and no other Player takes them. Hovering a state names its own Governor, even one the legend files under "Other Governors". |
+
+### Share, path links and reminders
+
+A result shares as a link and as a 1600 by 900 PNG card (#21). The link is a path on the page's own origin, so nothing in the code names a host, and it opens the view in the Worker's page (`/t/...` and `/r/...`, above). Reading a card's text and saving its file go through the page:
+
+```python
+page.add_init_script("""(() => { window.__drawn = []; const f = CanvasRenderingContext2D.prototype.fillText;
+  CanvasRenderingContext2D.prototype.fillText = function (t, ...a) { window.__drawn.push(String(t)); return f.call(this, t, ...a); }; })()""")
+page.click("[data-pr=share-turn]")
+with page.expect_download() as d:
+    page.click("[data-pr=share-download]")
+d.value.save_as("turn-card.png")
+card = [t for t in page.evaluate("window.__drawn") if "pts" in t or "settled" in t]   # ["+367 pts · ", "5 of 10 settled"]
+```
+
+The init script runs before the page's own, so every string a card draws is in `window.__drawn`: Playwright cannot read text out of a PNG. The map draws its labels on a canvas too, so the list holds those as well, and the filter picks the card's. The saved file is named `turn-<turn>.png`, `question-<question id with each / as ->.png` or `scenario-<id>.png`, and `d.value.suggested_filename` has it. Grant `clipboard-read` and `clipboard-write` to read what Copy link wrote with `page.evaluate("navigator.clipboard.readText()")`.
+
+- **A card** is "Ada +367 pts · 5 of 10 settled" with one bar per Question and "due" for a Print not in yet, "void" for a Void Question. A Question card has the Question's history, the Naive mark, Spread's band, the Player's range and the Print, with the Points. An Agent's card reads "Agent of Ada", an Excluded Player's carries the "Excluded" mark and no Title, and a deleted account reads "anonymous Player". A Scenario's card is stamped "Scenario · practice" and reads "not counted in any League". A card is drawn when Download image or Share… is pressed, never before, and the popover's `data-draw-ms` holds the milliseconds to draw and encode it.
+- **A link before the Lock** carries no value and no sign of whether the sharer forecast. `/r/...` before the Lock is a 404, so no Player's link names a result that has not landed.
+- **Where a link lands.** `/t/<open turn>` opens the sheet on the first screen and `/t/<open turn>/<question>` on that Question, with the first-visit strip. `/t/<locked turn>` opens that Turn's Release week, and `/t/<locked turn>/<question>` the same week with that Question's card open and its place on the map. `/r/<player>/<locked turn>[/<question>]` is that Player's Release week. A deep link overrides the landing rule that opens the sheet on the Turn. Leaving the view puts the address bar back at `/`.
+
+| Handle | Meaning |
+|---|---|
+| `[data-pr=share-turn]` | "Share this Turn", in the Release-week summary. It opens the popover for the Turn card of the Player the week is for, with the link `/r/<player>/<turn>`, or `/t/<turn>` for a visitor with no result. |
+| `[data-pr=share-question]` | "Share" on a landed Question's card. Its popover has the Question card and `/r/<player>/<turn>/<question>`. A pending or void Question has no button. |
+| `[data-pr=share-player][data-id]` | "Share" on a League row (not on a Baseline's), for that Player's Turn card and link. |
+| `[data-pr=share-scenario]` | "Share" on a Scenario's results. The link is `<origin>/#scenario=<id>`, which opens the Scenario, never an `/r/` path. |
+| `[data-pr=share-pop]`, `[data-pr=share-what]` | The popover, a `role=dialog` fixed under its button, above it when the viewport has no room below. `data-draw-ms` appears once a card has been drawn. `share-what` names the card as text: "Turn card · 2026-W50". Escape and a press outside close it. |
+| `[data-pr=share-copy]`, `[data-pr=share-download]`, `[data-pr=share-native]` | Copy link, Download image ("1600×900 PNG"), and "Share…", which exists only where `navigator.canShare({files})` takes a PNG. Headless Chromium has none. |
+| `[data-pr=share-status]`, `[data-pr=share-url]` | The status line ("Link copied to the clipboard", "Drawing the card…", "Saved turn-2026-W50.png") and the read-only link box that opens when the clipboard refuses. |
+| `[data-pr=week-who]` | "Ada's results · Settler. Their Forecasts are public since the Lock.", at the top of a Release week built for another Player, and absent from the visitor's own. |
+| `[data-pr=remind]`, `[data-pr=remind-dismiss]` | "Remind me before Lock?" under the rows a Player saved in their first saved Turn, once per device: `localStorage["predict:remind"]` is `{"v":1,"offered":true}` after it shows. "No thanks" closes it. A second save, a reload and a new session do not show it again. |
+| `[data-pr=remind-line]`, `[data-pr=remind-rules]` | The same links as a line in the visitor's own Release-week summary and in Rules. |
+| `[data-pr=remind-links]`, `[data-pr=remind-webcal]`, `[data-pr=remind-google]`, `[data-pr=remind-atom]` | "Add to your calendar" (`webcal://<host>/data/game/locks.ics`), "Google Calendar" (`https://calendar.google.com/calendar/r?cid=<that webcal link>`, opens a new tab) and "Atom feed" (`<origin>/data/game/feed.xml`). The host is the page's own. |
 
 `node --test web/js/ext/predict/` runs the unit tests. On Node 22 and later `package.json` points the directory at `run-tests.js`, which imports every `*.test.js`, because those versions would otherwise load `index.js` as the test file and pass with no test run. A new test file needs nothing added.
 
