@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { BuildMissing } from "./coreFiles.js";
 import { boot } from "./boot.js";
-import { bootPage, dataLoader, fakeWidgets, installPage, stubPaint, until } from "./testkit.js";
+import { bootPage, bootWithLateLenses, dataLoader, fakeWidgets, installPage, stubPaint, until } from "./testkit.js";
 
 // What the extensions in web/js/ext/ and docs/DATA_CONTRACTS.md ("Browser extension API") rely on from `app`, by kind.
 // An extension that calls something missing from here fails at install, in the visitor's browser, with nothing to catch it.
@@ -121,10 +121,7 @@ test("the small map-layer files are asked for after the first frame, once, and n
 });
 
 test("a core file that failed at boot is adopted when it arrives, and the page says so", async (t) => {
-  let tries = 0;
-  const { app, made, page } = await bootPage(t, {
-    loaderOverride: { lenses: async () => (tries++ ? dataLoader().load("data/lenses.json") : { status: "failed", error: "network" }) },
-  });
+  const { app, made, page } = await bootWithLateLenses(t);
   assert.equal(app.data.lenses.lenses.length, 0);
   t.mock.timers.tick(5000);
   await until(() => app.data.lenses.lenses.length > 0);

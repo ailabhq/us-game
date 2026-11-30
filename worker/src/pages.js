@@ -8,31 +8,12 @@
 // the Turn and its Lock. `/r/` does not exist before the Lock. A Print counts only once the Release time has passed, as
 // the app shows it, so a preview never reads a Print early.
 import { etLabel, normalizeTurn, periodLabel } from "../../web/js/ext/predict/data.js";
-import { pointsText, resultLine, shownName, valueText } from "../../web/js/ext/predict/results.js";
+import { parseRoute } from "../../web/js/ext/predict/link.js";
+import { pointsText, resultLine, shownName, valueText, verdict } from "../../web/js/ext/predict/results.js";
 import { HttpError, fail, now } from "./http.js";
-import { turnPattern } from "./util.js";
 
-const PLAYER = /^[0-9A-Za-z_-]{1,64}$/;
-const QUESTION = /^[A-Za-z0-9._-]+\/\d{4}-\d{2}(-\d{2})?$/;
 const ROOT = "/data/game/";
 const MAX_TEXT = 200;
-
-/** The link's parts, or null for a path that is not one of the four forms. */
-export function parseLink(pathname) {
-  let parts;
-  try {
-    parts = pathname.split("/").slice(1).map(decodeURIComponent);
-  } catch {
-    return null;
-  }
-  if (parts.at(-1) === "") parts.pop();
-  const [kind, ...rest] = parts;
-  const link = kind === "t" ? { kind, turn: rest[0], rest: rest.slice(1) } : kind === "r" ? { kind, player: rest[0], turn: rest[1], rest: rest.slice(2) } : null;
-  if (!link || !turnPattern.test(link.turn ?? "") || (link.kind === "r" && !PLAYER.test(link.player ?? ""))) return null;
-  const question = link.rest.join("/");
-  if (link.rest.length && !QUESTION.test(question)) return null;
-  return { kind: link.kind, turn: link.turn, player: link.player ?? null, question: link.rest.length ? question : null };
-}
 
 async function readJson(env, request, path) {
   const res = await env.ASSETS.fetch(new Request(new URL(ROOT + path, request.url)));
@@ -63,6 +44,9 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 /** What the Player's name reads as at the start of a preview: a deleted account is an anonymous Player (results.js `shownName`). */
 const nameOf = (row) => (shownName(row.name) === row.name ? row.name : "An anonymous Player");
 
+/** `nameOf` for a Player who may be missing from the League. */
+const playerName = (row) => (row ? nameOf(row) : "A Player");
+
 /** The Questions of the packet that have landed at `at`, as {q, row}: settled in scores.json and past their Release. */
 function landedOf(model, scores, at) {
   const rows = new Map((scores?.questions ?? []).map((r) => [r.id, r]));
@@ -76,6 +60,12 @@ function voidLine(scores, question) {
   const line = resultLine({ status: "void", reason: row.void });
   return line.endsWith(".") ? line : `${line}.`;
 }
+
+/** The landed row of one Question, or undefined while it has not landed. */
+const landedQuestion = (model, scores, at, question) => landedOf(model, scores, at).find((c) => c.q.id === question.id);
+
+/** What a Question that has not landed says: its void reason, else when the Print is due. */
+const unlandedLine = (scores, question) => voidLine(scores, question) ?? `The Print is due ${etLabel(question.release.at)}.`;
 
 function questionLine(c) {
   const { q, row } = c;
@@ -106,10 +96,10 @@ function afterLockTurn({ model, scores, league, turn, at }) {
 }
 
 function afterLockQuestion({ model, scores, turn, question, at }) {
-  const hit = landedOf(model, scores, at).find((c) => c.q.id === question.id);
+  const hit = landedQuestion(model, scores, at, question);
   return {
     title: `${question.title}, ${periodLabel(question.period)} \u00b7 Turn ${turn}`,
-    description: voidLine(scores, question) ?? (hit ? `${questionLine(hit)}.` : `The Print is due ${etLabel(question.release.at)}.`),
+    description: hit ? `${questionLine(hit)}.` : unlandedLine(scores, question),
   };
 }
 
@@ -119,8 +109,8 @@ function playerTurn({ model, scores, league, turn, player, at }) {
   const done = landedOf(model, scores, at);
   const played = done.filter(({ q }) => mine.forecasts[q.id]);
   const points = played.reduce((n, { q }) => n + mine.forecasts[q.id].points, 0);
-  const caught = played.filter(({ q, row: r }) => mine.forecasts[q.id].low <= r.print && r.print <= mine.forecasts[q.id].high).length;
-  const name = row ? nameOf(row) : "A Player";
+  const caught = played.filter(({ q, row: r }) => verdict(mine.forecasts[q.id], r.print) === "caught").length;
+  const name = playerName(row);
   const chip = row?.excluded ? "excluded" : row?.title ?? null;
   const voided = (scores.questions ?? []).filter((r) => r.status === "void").length;
   const who = row?.kind === "agent" && row.owner ? `Agent of ${shownName(row.owner)}. ` : "";
@@ -131,14 +121,12 @@ function playerTurn({ model, scores, league, turn, player, at }) {
 }
 
 function playerQuestion({ model, scores, league, turn, player, question, at }) {
-  const row = league.byId.get(player);
   const entry = scores.players[player].forecasts[question.id];
-  const hit = landedOf(model, scores, at).find((c) => c.q.id === question.id);
-  const name = row ? nameOf(row) : "A Player";
+  const hit = landedQuestion(model, scores, at, question);
+  const name = playerName(league.byId.get(player));
   const what = `${question.title}, ${periodLabel(question.period)}`;
-  if (!hit) return { title: `${name} on ${what} \u00b7 Turn ${turn}`, description: voidLine(scores, question) ?? `The Print is due ${etLabel(question.release.at)}.` };
-  const caught = entry && entry.low <= hit.row.print && hit.row.print <= entry.high;
-  const result = entry ? `${pointsText(entry.points)}, ${caught ? "range caught the Print" : "range missed the Print"}` : "skipped, counted as Naive";
+  if (!hit) return { title: `${name} on ${what} \u00b7 Turn ${turn}`, description: unlandedLine(scores, question) };
+  const result = entry ? `${pointsText(entry.points)}, ${verdict(entry, hit.row.print) === "caught" ? "range caught the Print" : "range missed the Print"}` : "skipped, counted as Naive";
   return { title: `${name} ${entry ? pointsText(entry.points) : "0 pts"} on ${what}`, description: `${result}. ${questionLine(hit)}.` };
 }
 
@@ -187,7 +175,7 @@ function rewrite(shell, request, text) {
 /** The app's page for a path link. A path that is not a link, an unknown Turn or Question, and `/r/` before the Lock answer 404. */
 export async function servePage(request, env) {
   if (request.method !== "GET" && request.method !== "HEAD") throw fail("not_found");
-  const link = parseLink(new URL(request.url).pathname);
+  const link = parseRoute(new URL(request.url).pathname);
   if (!link) throw fail("not_found");
   const at = now(request, env);
   const [packet, shell] = await Promise.all([

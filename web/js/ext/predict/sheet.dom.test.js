@@ -37,6 +37,27 @@ function mount({ api = recordingApi(), index = null, codes, overrides, onRetrySe
 
 const holdDrafts = (m, medians) => medians.forEach((v, i) => v !== null && m.drafts.set(m.model.questions[i].id, { median: v, low: null, high: null }));
 
+// Gestures the sheet's tests repeat: each does what the visitor does, then lets the answer land.
+const save = async (m) => {
+  m.$('[data-pr="save"]').click();
+  await settle();
+};
+const withdraw = async (m) => {
+  m.$('[data-pr="withdraw"]').click();
+  await settle();
+};
+const signUp = async (m, name) => {
+  m.$('[data-pr="signup-name"]').enter(name);
+  m.$('[data-pr="signup-form"]').submit();
+  await settle();
+};
+const createAgent = async (m, name) => {
+  m.$('[data-pr="agent-name"]').enter(name);
+  m.$('[data-pr="agent-attest"]').check(true);
+  m.$('[data-pr="agent-form"]').submit();
+  await settle();
+};
+
 test("typing or drawing a Draft, and editing a saved Forecast, send nothing until Save", async () => {
   const m = mount();
   const saved = { question: m.model.questions[2].id, low: 3, median: 3.1, high: 3.2, version: 7, receipt: "ab12" };
@@ -53,8 +74,7 @@ test("typing or drawing a Draft, and editing a saved Forecast, send nothing unti
   assert.deepEqual(m.api.calls, [], "no request left the page");
   assert.equal(m.drafts.ids().length, 3, "the Drafts are on the device");
 
-  m.$('[data-pr="save"]').click();
-  await settle();
+  await save(m);
   const sent = new Map(m.api.named("saveForecast").map((c) => [c[1], c[2]]));
   assert.deepEqual(sent.get(m.model.questions[0].id), { low: 3.5, median: 3.5, high: 3.5 });
   assert.deepEqual(sent.get(m.model.questions[1].id), { low: 3.4, median: 3.4, high: 3.4 });
@@ -67,15 +87,13 @@ test("the saved version a visitor reads is the one the server answered", async (
   m.sheet.setSession(PLAYER, []);
   holdDrafts(m, [3.5, null, null]);
   m.sheet.open({ kind: "review" });
-  m.$('[data-pr="save"]').click();
-  await settle();
+  await save(m);
   assert.match(m.text('[data-pr="row"][data-i="0"]'), /· v7 · receipt 7ab9…/);
   m.sheet.go({ kind: "q", i: 0 });
   assert.match(m.text('[data-pr="saved-text"]'), /· v7 · receipt 7ab9…/);
   m.$('[data-pr="edit-saved"]').click();
   m.sheet.go({ kind: "review" });
-  m.$('[data-pr="save"]').click();
-  await settle();
+  await save(m);
   assert.match(m.text('[data-pr="row"][data-i="0"]'), /· v8 · /, "the second save shows the second version");
 });
 
@@ -110,8 +128,7 @@ test("a save the server answers with no_session sends the visitor to sign in", a
   holdDrafts(m, [3.5, null, null]);
   m.sheet.open({ kind: "review" });
   assert.ok(m.$('[data-pr="save"]'));
-  m.$('[data-pr="save"]').click();
-  await settle();
+  await save(m);
   assert.equal(m.$('[data-pr="save"]'), null, "there is nothing to press that cannot work");
   const link = m.$('[data-pr="signin"]');
   assert.equal(link.getAttribute("href"), "/auth/github?return=%2F%23turn%3Dreview");
@@ -171,9 +188,7 @@ test("registering lands on Review with the Save button, under the name chosen", 
   holdDrafts(m, [3.5, null, null]);
   m.sheet.open({ kind: "review" });
   m.sheet.setSession(NO_PLAYER, []);
-  m.$('[data-pr="signup-name"]').enter("Ada");
-  m.$('[data-pr="signup-form"]').submit();
-  await settle();
+  await signUp(m, "Ada");
   assert.deepEqual(m.api.named("register"), [["register", "Ada"]]);
   assert.ok(m.$('[data-pr="review"]'));
   assert.ok(m.$('[data-pr="save"]'));
@@ -230,10 +245,7 @@ test("Retire asks first, and Cancel retires nothing", async () => {
 test("an Agent's token is shown once and is written to no storage, no URL and no history", async () => {
   const m = mount({ api: recordingApi({ agents: { ok: true, agents: [BOT] } }) });
   await openAgents(m);
-  m.$('[data-pr="agent-name"]').enter("Bot");
-  m.$('[data-pr="agent-attest"]').check(true);
-  m.$('[data-pr="agent-form"]').submit();
-  await settle();
+  await createAgent(m, "Bot");
   const token = m.text('[data-pr="token"]');
   assert.match(token, /^TOKEN-never-stored/, "it is on screen");
   assert.deepEqual(m.api.named("createAgent"), [["createAgent", "Bot", true]]);
@@ -260,8 +272,7 @@ test("a save the server answers 404 says the Question is not open for saving, no
   m.sheet.setSession(PLAYER, []);
   holdDrafts(m, [3.5, null, null]);
   m.sheet.open({ kind: "review" });
-  m.$('[data-pr="save"]').click();
-  await settle();
+  await save(m);
   const row = m.text('[data-pr="row"][data-i="0"]');
   assert.ok(row.includes(errorText("not_found", "forecast")), "the row carries the text for a Forecast save that met a 404");
   assert.doesNotMatch(row, /Agent/);
@@ -274,9 +285,7 @@ test("a lost session on the sign-up form offers sign-in", async () => {
   const m = mount({ api: recordingApi({ register: refused("no_session", 401) }) });
   m.sheet.open({ kind: "review" });
   m.sheet.setSession(NO_PLAYER, []);
-  m.$('[data-pr="signup-name"]').enter("Ada");
-  m.$('[data-pr="signup-form"]').submit();
-  await settle();
+  await signUp(m, "Ada");
   assert.equal(m.$('[data-pr="signin"]').getAttribute("href"), SIGN_IN);
   assert.equal(m.$('[data-pr="signup-error"]').hidden, false);
 });
@@ -284,10 +293,7 @@ test("a lost session on the sign-up form offers sign-in", async () => {
 test("a lost session on My Agents offers sign-in", async () => {
   const m = mount({ api: recordingApi({ createAgent: refused("no_session", 401) }) });
   await openAgents(m);
-  m.$('[data-pr="agent-name"]').enter("Bot");
-  m.$('[data-pr="agent-attest"]').check(true);
-  m.$('[data-pr="agent-form"]').submit();
-  await settle();
+  await createAgent(m, "Bot");
   assert.equal(m.$('[data-pr="signin"]').getAttribute("href"), SIGN_IN);
   assert.equal(m.$('[data-pr="agents-error"]').hidden, false);
 });
@@ -347,8 +353,7 @@ test("a DELETE that fails keeps the saved Forecast on screen and says why", asyn
   const m = mount({ api: recordingApi({ deleteForecast: refused("internal") }) });
   m.sheet.setSession(PLAYER, [savedOn(m, 1)]);
   m.sheet.open({ kind: "q", i: 1 });
-  m.$('[data-pr="withdraw"]').click();
-  await settle();
+  await withdraw(m);
   assert.equal(m.$('[data-pr="saved"]').hidden, false);
   assert.match(m.text('[data-pr="saved-text"]'), /v7/);
   assert.equal(m.$('[data-pr="withdraw-error"]').hidden, false);
@@ -379,8 +384,7 @@ test("a DELETE the server answers with its own reason shows that reason", async 
     const m = mount({ api: recordingApi({ deleteForecast: refused(error, status) }) });
     m.sheet.setSession(PLAYER, [savedOn(m, 0)]);
     m.sheet.open({ kind: "q", i: 0 });
-    m.$('[data-pr="withdraw"]').click();
-    await settle();
+    await withdraw(m);
     assert.match(m.text('[data-pr="withdraw-error"]'), words, error);
     assert.equal(m.$('[data-pr="saved"]').hidden, false, error);
   }
@@ -390,8 +394,7 @@ test("a DELETE with no session offers sign-in and still shows the saved Forecast
   const m = mount({ api: recordingApi({ deleteForecast: refused("no_session", 401) }) });
   m.sheet.setSession(PLAYER, [savedOn(m, 0)]);
   m.sheet.open({ kind: "q", i: 0 });
-  m.$('[data-pr="withdraw"]').click();
-  await settle();
+  await withdraw(m);
   assert.equal(m.$('[data-pr="signin"]').getAttribute("href"), SIGN_IN);
   assert.equal(m.$('[data-pr="saved"]').hidden, false);
   assert.match(m.text('[data-pr="account"]'), /^Not signed in/);
@@ -401,8 +404,7 @@ test("Skip after a withdraw and an edit reads as a skip again", async () => {
   const m = mount();
   m.sheet.setSession(PLAYER, [savedOn(m, 0)]);
   m.sheet.open({ kind: "q", i: 0 });
-  m.$('[data-pr="withdraw"]').click();
-  await settle();
+  await withdraw(m);
   m.$('[data-pr="field-median"]').enter("3.2");
   m.$('[data-pr="field-median"]').blur();
   m.sheet.go({ kind: "q", i: 0 });
@@ -432,8 +434,7 @@ test("the skip tip is for Skip, so a saved Question 1 does not show it", async (
   m.sheet.setSession(PLAYER, [savedOn(m, 0)]);
   reachSkipTip(m);
   assert.equal(m.$('[data-pr="coach"]'), null, "Skip is not on screen, so there is nothing to point at");
-  m.$('[data-pr="withdraw"]').click();
-  await settle();
+  await withdraw(m);
   assert.equal(m.$('[data-pr="coach"]'), null, "and a withdraw is the answer the tip was about");
 });
 
@@ -690,8 +691,7 @@ test("with ten Questions answered the bar reads 10 saved, and an edit of one add
   m.sheet.open({ kind: "review" });
   assert.deepEqual(barFacts(m), { state: "todo", drafts: 10, saved: 0, failed: 0 });
   assert.equal(m.dock.querySelectorAll('[data-pr="save"]').length, 1, "Review has one Save");
-  m.$('[data-pr="save"]').click();
-  await settle();
+  await save(m);
   assert.deepEqual(barFacts(m), { state: "done", drafts: 0, saved: 10, failed: 0 });
   assert.equal(m.$('[data-pr="save"]'), null);
   m.sheet.go({ kind: "q", i: 4 });
@@ -718,8 +718,7 @@ test("a refused save is counted in the bar, the rows keep their reasons, and Sav
   m.sheet.setSession(PLAYER, []);
   holdDrafts(m, [3.5, 3.6, 3.7]);
   m.sheet.open({ kind: "q", i: 0 });
-  m.$('[data-pr="save"]').click();
-  await settle();
+  await save(m);
   assert.deepEqual(barFacts(m), { state: "error", drafts: 0, saved: 0, failed: 1 });
   assert.equal(bar(m).dataset.state, "error");
   assert.equal(m.text('[data-pr="save"]'), "Save 1 Forecast");
@@ -767,8 +766,7 @@ test("a lost session turns the bar back into the way to sign in, with the Drafts
   m.sheet.setSession(PLAYER, []);
   holdDrafts(m, [3.5, null, null]);
   m.sheet.open({ kind: "q", i: 0 });
-  m.$('[data-pr="save"]').click();
-  await settle();
+  await save(m);
   assert.equal(m.$('[data-pr="save"]'), null);
   assert.ok(m.$('[data-pr="signin"]'), "the bar offers sign-in again");
   assert.deepEqual(barFacts(m), { state: "todo", drafts: 1, saved: 0, failed: 0 });

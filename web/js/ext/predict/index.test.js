@@ -2,12 +2,12 @@ import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { afterEach, test } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { install } from "./index.js";
+import { swapGlobals } from "./testkit.js";
 
-const realLocation = globalThis.location;
-afterEach(() => { globalThis.location = realLocation; });
+const set = swapGlobals(["location", "history", "__predictBoot"]);
 
 function fakeApp() {
   const calls = { hash: {}, on: {} };
@@ -21,7 +21,7 @@ function fakeApp() {
 test("install needs no module but index.js, and the Turn module loads only after the extensions event", async () => {
   const dir = mkdtempSync(join(tmpdir(), "predict-boot-"));
   const seen = { loaded: false, app: null };
-  globalThis.__predictBoot = seen;
+  set("__predictBoot", seen);
   try {
     writeFileSync(join(dir, "package.json"), '{"type":"module"}');
     copyFileSync(new URL("./index.js", import.meta.url), join(dir, "index.js"));
@@ -32,7 +32,7 @@ test("install needs no module but index.js, and the Turn module loads only after
         return { run: async () => {} };
       }`);
     const boot = await import(pathToFileURL(join(dir, "index.js")).href);
-    globalThis.location = { hash: "", search: "", pathname: "/" };
+    set("location", { hash: "", search: "", pathname: "/" });
     let lifted = 0;
     const { app, calls } = fakeApp();
     app.endSplash = () => { lifted++; };
@@ -45,13 +45,12 @@ test("install needs no module but index.js, and the Turn module loads only after
     assert.equal(seen.loaded, true, "the extensions event loads the Turn");
     assert.equal(seen.app, app, "and starts it on the app");
   } finally {
-    delete globalThis.__predictBoot;
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
 test("install registers its hooks and waits for the extensions event to load the Turn", () => {
-  globalThis.location = { hash: "" };
+  set("location", { hash: "" });
   const { app, calls } = fakeApp();
   install(app);
   assert.deepEqual(Object.keys(calls.hash), ["turn", "scenario"]);
@@ -61,7 +60,7 @@ test("install registers its hooks and waits for the extensions event to load the
 });
 
 test("a link's turn= survives in the hash until the Turn has loaded", () => {
-  globalThis.location = { hash: "#turn=3" };
+  set("location", { hash: "#turn=3" });
   const { app, calls } = fakeApp();
   install(app);
   assert.equal(calls.hash.turn.get(), "3", "a hash write before the Turn loads keeps the key");
@@ -72,7 +71,7 @@ test("a link's turn= survives in the hash until the Turn has loaded", () => {
 });
 
 test("a link's scenario= is registered with core's hash state and survives until the Turn module has loaded", () => {
-  globalThis.location = { hash: "#scenario=warmup-2019" };
+  set("location", { hash: "#scenario=warmup-2019" });
   const { app, calls } = fakeApp();
   install(app);
   assert.equal(calls.hash.scenario.get(), "warmup-2019", "core keeps only registered keys, so a write before the load keeps this one");
@@ -85,29 +84,24 @@ test("a link's scenario= is registered with core's hash state and survives until
 
 test("a return from GitHub is taken off the URL at install, and the rest of the URL stays", () => {
   const writes = [];
-  const realHistory = globalThis.history;
-  globalThis.history = { state: null, replaceState: (...args) => writes.push(args) };
-  try {
-    globalThis.location = { pathname: "/", search: "?signin_error=account_too_new&joins_at=2026-12-12T00%3A00%3A00.000Z&x=1", hash: "#turn=review" };
-    install(fakeApp().app);
-    assert.deepEqual(writes, [[null, "", "/?x=1#turn=review"]]);
+  set("history", { state: null, replaceState: (...args) => writes.push(args) });
+  set("location", { pathname: "/", search: "?signin_error=account_too_new&joins_at=2026-12-12T00%3A00%3A00.000Z&x=1", hash: "#turn=review" });
+  install(fakeApp().app);
+  assert.deepEqual(writes, [[null, "", "/?x=1#turn=review"]]);
 
-    writes.length = 0;
-    globalThis.location = { pathname: "/", search: "?signup_name=Ada", hash: "#turn=review" };
-    install(fakeApp().app);
-    assert.deepEqual(writes, [[null, "", "/#turn=review"]]);
+  writes.length = 0;
+  set("location", { pathname: "/", search: "?signup_name=Ada", hash: "#turn=review" });
+  install(fakeApp().app);
+  assert.deepEqual(writes, [[null, "", "/#turn=review"]]);
 
-    writes.length = 0;
-    globalThis.location = { pathname: "/", search: "?x=1", hash: "" };
-    install(fakeApp().app);
-    assert.deepEqual(writes, [], "a URL with none of them is left alone");
-  } finally {
-    globalThis.history = realHistory;
-  }
+  writes.length = 0;
+  set("location", { pathname: "/", search: "?x=1", hash: "" });
+  install(fakeApp().app);
+  assert.deepEqual(writes, [], "a URL with none of them is left alone");
 });
 
 test("the splash held for a sign-in return is lifted when the Turn cannot start", async () => {
-  globalThis.location = { hash: "", search: "", pathname: "/" };
+  set("location", { hash: "", search: "", pathname: "/" });
   let lifted = 0;
   const { app, calls } = fakeApp();
   app.endSplash = () => { lifted++; };

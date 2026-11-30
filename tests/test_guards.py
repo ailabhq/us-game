@@ -106,6 +106,89 @@ class Ratchet(unittest.TestCase):
         self.assertEqual(guards.pruned("file-size", scan, baseline)["files"], {"big.js": 40})
 
 
+class OwnedRules(unittest.TestCase):
+    """A rule with one home fails when it is written out again, and passes when the home is called."""
+
+    def found(self, files):
+        return guards.scan_owned(files=files).found
+
+    def test_a_range_check_written_beside_verdict_fails_and_a_call_to_it_passes(self):
+        bad = "const caught = entry.low <= hit.row.print && hit.row.print <= entry.high;\n"
+        good = 'const caught = verdict(entry, hit.row.print) === "caught";\n'
+        self.assertEqual(self.found({"worker/src/pages.js": bad}), {"worker/src/pages.js | range-verdict": 2})
+        self.assertEqual(self.found({"worker/src/pages.js": good}), {})
+
+    def test_the_owner_may_write_its_own_rule(self):
+        own = 'export const verdict = (f, print) => (print < f.low ? "below" : print > f.high ? "above" : "caught");\n'
+        self.assertEqual(self.found({"web/js/ext/predict/results.js": own}), {})
+        self.assertEqual(self.found({"web/js/ext/cityView/districts.js": own}), {"web/js/ext/cityView/districts.js | range-verdict": 2})
+
+    def test_a_sign_picked_by_hand_for_a_percent_fails_and_signedPct_passes(self):
+        bad = 'const signed = (x) => (x == null ? "\u2013" : `${x >= 0 ? "+" : "\u2212"}${Math.abs(x * 100).toFixed(1)}%`);\n'
+        good = 'import { signedPct } from "../../format.js";\nconst growth = signedPct(c.growth);\n'
+        self.assertEqual(self.found({"web/js/ext/cityView/districts.js": bad}), {"web/js/ext/cityView/districts.js | signed-percent": 1})
+        self.assertEqual(self.found({"web/js/ext/cityView/districts.js": good}), {})
+
+    def test_a_test_that_saves_and_restores_a_global_by_hand_fails_and_swapGlobals_passes(self):
+        bad = (
+            'const had = Object.getOwnPropertyDescriptor(globalThis, "location");\n'
+            'Object.defineProperty(globalThis, "location", { value: loc, configurable: true });\n'
+            "delete globalThis.document;\n"
+            "globalThis.history = { state: null };\n"
+        )
+        good = 'const set = swapGlobals(["location"]);\nset("location", loc);\n'
+        self.assertEqual(self.found({"web/js/ext/predict/x.test.js": bad}), {"web/js/ext/predict/x.test.js | test-globals": 4})
+        self.assertEqual(self.found({"web/js/ext/predict/x.test.js": good}), {})
+
+    def test_a_rule_for_tests_leaves_production_alone_and_a_rule_for_production_leaves_tests_alone(self):
+        self.assertEqual(self.found({"web/js/app/boot.js": "globalThis.location = home;\n"}), {})
+        bad = "const caught = e.low <= row.print;\n"
+        self.assertEqual(self.found({"web/js/ext/predict/x.test.js": bad, "web/js/ext/predict/testkit.js": bad}), {})
+
+    def test_a_finding_beyond_the_baseline_fails_and_names_the_owner(self):
+        scan = guards.scan_owned(files={"worker/src/pages.js": "ok = e.low <= print;\n"})
+        fails, _ = guards.judge("owned-rules", scan, {"owned-rules": {}})
+        self.assertIn("FAIL owned-rules  worker/src/pages.js:1", fails[0])
+        self.assertIn("verdict", fails[0])
+
+
+@unittest.skipUnless(shutil.which("npx"), "jscpd runs through npx")
+class CopiesSeeTestsAndShortBlocks(unittest.TestCase):
+    BLOCK = "  const a = open(1);\n  const b = read(a, 2);\n  const c = join(b, a, 3);\n  check(c, a, b, 4);\n  close(a, b, c);\n"
+
+    def scan(self, files):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            for rel, text in files.items():
+                path = root / rel
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text)
+            return guards.scan_copies(root).found
+
+    def test_a_block_copied_between_two_test_files_is_found(self):
+        files = {
+            "web/js/a.test.js": f"export function one() {{\n{self.BLOCK}}}\n",
+            "web/js/b.test.js": f"export function two() {{\n{self.BLOCK}}}\n",
+        }
+        self.assertEqual(list(self.scan(files)), ["web/js/a.test.js <> web/js/b.test.js"])
+
+    def test_a_copy_one_line_under_the_old_floor_is_found_and_two_different_files_are_not(self):
+        four = (
+            "  const total = add(alpha, beta, gamma) + mul(delta, epsilon, zeta) - div(eta, theta);\n"
+            "  const mean = total / count(alpha, beta) + spread(gamma, delta, epsilon) * scale(zeta);\n"
+            "  const rest = mean % limit(eta, theta, iota) + clamp(kappa, lambda, mu) - floor(nu, xi);\n"
+            "  return finish(total, mean, rest, omicron, pi, rho, sigma);\n"
+        )
+        self.assertEqual(len(four.splitlines()), guards.COPY_MIN_LINES)
+        copied = {f"web/js/{n}.js": f"export function {n}() {{\n{four}}}\n" for n in ("a", "b")}
+        self.assertEqual(list(self.scan(copied)), ["web/js/a.js <> web/js/b.js"])
+        distinct = {
+            "web/js/a.js": "export const a = (x) => x + 1;\n",
+            "web/js/b.js": "export const b = (y) => `${y} and more`;\n",
+        }
+        self.assertEqual(self.scan(distinct), {})
+
+
 @unittest.skipUnless(shutil.which("npx"), "knip runs through npx")
 class DeadCodeSeesTheExtensions(unittest.TestCase):
     def test_exports_behind_the_extension_loader_are_checked_and_a_stray_file_is_flagged(self):

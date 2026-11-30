@@ -8,12 +8,6 @@ import { createResults } from "./scenarios.js";
 import { LOCK, NOW, recordingStorage, refusingStorage, swapGlobals } from "./testkit.js";
 
 const set = swapGlobals(["localStorage"]);
-const refuseOnTouch = () => Object.defineProperty(globalThis, "localStorage", {
-  configurable: true,
-  get() {
-    throw new DOMException("denied", "SecurityError");
-  },
-});
 
 test("a value written reads back as it was, and a key that is not there reads null", () => {
   const storage = memoryStorage();
@@ -58,7 +52,7 @@ test("the keys come back as a list that stays put while the caller removes them"
 });
 
 test("a browser that refuses localStorage, on the first touch or on use, gets a store that works for the page", () => {
-  for (const arrange of [refuseOnTouch, () => set("localStorage", refusingStorage())]) {
+  for (const arrange of [() => set.deny("localStorage"), () => set("localStorage", refusingStorage())]) {
     arrange();
     const storage = deviceStorage();
     assert.equal(writeJson(storage, "k", 5), true);

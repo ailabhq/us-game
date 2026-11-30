@@ -3,6 +3,7 @@
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { makeGrid } from "../hex.js";
+import { swapGlobals } from "../ext/predict/testkit.js";
 
 /** A canvas 2D context that records every call and accepts any property. */
 export function recordingContext() {
@@ -73,14 +74,7 @@ export function installPage(t, { width = 1600, height = 900, mobile = false, sea
     "document", "window", "location", "history", "matchMedia", "requestAnimationFrame", "innerWidth", "innerHeight",
     "requestIdleCallback", "cancelIdleCallback", "Path2D",
   ];
-  const real = new Map(names.map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
-  t.after(() => {
-    for (const [k, d] of real) {
-      if (d) Object.defineProperty(globalThis, k, d);
-      else delete globalThis[k];
-    }
-  });
-  const set = (k, v) => Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
+  const set = swapGlobals(names, (restore) => t.after(restore));
 
   const els = new Map();
   const el = (id) => {
@@ -124,8 +118,8 @@ export function installPage(t, { width = 1600, height = 900, mobile = false, sea
   set("matchMedia", (q) => ({ matches: /max-width: 700px/.test(q) ? page.mobile : false }));
   set("requestAnimationFrame", (fn) => queue.push(fn));
   set("Path2D", class { constructor() { return new Proxy(this, { get: (o, k) => (k in o ? o[k] : () => {}) }); } });
-  delete globalThis.requestIdleCallback;
-  delete globalThis.cancelIdleCallback;
+  set.remove("requestIdleCallback");
+  set.remove("cancelIdleCallback");
   return page;
 }
 
@@ -256,6 +250,14 @@ export async function bootPage(t, { search = "", hash = "", width = 1600, height
   });
   await installing;
   return { app, page, made, loader, widgets, paint: stub.calls, seen };
+}
+
+/** bootPage where the lens file fails the first time it is asked for and arrives on the retry. */
+export function bootWithLateLenses(t) {
+  let tries = 0;
+  return bootPage(t, {
+    loaderOverride: { lenses: async () => (tries++ ? dataLoader().load("data/lenses.json") : { status: "failed", error: "network" }) },
+  });
 }
 
 /** The screen position (css px) of the centre of city `id`'s cell at the camera as it is. */

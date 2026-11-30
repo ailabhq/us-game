@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createSharedWeek, leaveRoute, linkPath, parseRoute, planRoute } from "./routes.js";
+import { linkPath, parseRoute } from "./link.js";
+import { createSharedWeek, leaveRoute, planRoute } from "./routes.js";
 import { createWeekData, lockName } from "./week.js";
 import { AFTER_PRINT, WEEK_LOCK, WEEK_PLAYER as P, weekFiles } from "./testkit.js";
 

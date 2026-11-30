@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks that stop known bad shapes from growing: copied blocks, swallowed errors, god files, dead exports, broken doc links, unrecorded fork edits.
+"""Checks that stop known bad shapes from growing: copied blocks, helpers written twice, swallowed errors, god files, dead exports, broken doc links, unrecorded fork edits.
 
     python3 scripts/guards.py            # all rules, what CI runs
     python3 scripts/guards.py --only file-size,copies
@@ -9,7 +9,11 @@ Each rule counts findings per stable key and compares them with scripts/guards.b
 the guards landed. More findings than the baseline allows fails. Fewer only warns, naming the entry to lower or delete,
 so a PR that removes baselined debt never breaks another open PR, whichever lands first. The baseline only shrinks.
 
-copies            jscpd over web/js, worker/src and game; key is a file pair, value its duplicated lines
+copies            jscpd over web/js, worker/src and game, test files and the test kit included; key is a file pair,
+                  value its duplicated lines. A block of COPY_MIN_LINES lines and COPY_MIN_TOKENS tokens counts
+owned-rules       a rule that has one home (`verdict`, `signedPct`, `swapGlobals`) written out again elsewhere; jscpd
+                  cannot see these, they are a line or three. Key is file and rule, value the matches. Add an entry
+                  to OWNED when review finds a shared helper written a second time
 swallowed-errors  `.catch(() => null)` and friends, and `catch {}` with nothing inside, in web/js and worker/src
 file-size         line budget per file; a few named files have their own, every other file has the default
 dead-code         knip (web/js, worker/src) and vulture (game); knip runs in production mode, so an export only a
@@ -56,13 +60,16 @@ JS_ROOTS = ("web/js", "worker/src")
 PY_ROOTS = ("game",)
 NON_PRODUCTION = ("*.test.js", "testkit.js", "run-tests.js")
 TOOL_TIMEOUT = 120
-RULES = ("copies", "swallowed-errors", "file-size", "dead-code", "cron-weekdays", "doc-links", "fork-ledger")
+COPY_MIN_LINES = 4
+COPY_MIN_TOKENS = 50
+RULES = ("copies", "owned-rules", "swallowed-errors", "file-size", "dead-code", "cron-weekdays", "doc-links", "fork-ledger")
 NO_BASELINE = ("doc-links", "fork-ledger")
 DEFAULT_CEILING = 2400
 NAMED_BUDGETS = ("web/js/main.js", "web/js/app/boot.js", "web/js/ext/predict/sheet.js", "game/__main__.py")
 
 FIXES = {
-    "copies": "extract the shared block into one helper both places call. A copy is not a baseline entry; the baseline only holds copies that already existed.",
+    "copies": "extract the shared block into one helper both places call; a test's repeated setup goes in web/js/ext/predict/testkit.js. A copy is not a baseline entry; the baseline only holds copies that already existed.",
+    "owned-rules": "call the owner named on the line instead of writing the rule again. A rule that must differ from the owner's is a change to the owner, not a second copy.",
     "swallowed-errors": "log the error (console.warn with what failed) or let it reach the loader in web/js/app/loader.js. A catch that must stay silent needs a comment saying why.",
     "file-size": f"put the new code in its own module instead of growing this file. Budgets only go down: edit {BASELINE_REL} to lower one, or run `python3 scripts/guards.py --prune`.",
     "cron-weekdays": "spell the day of the week MON..SUN (a range is MON-FRI, a list MON,WED). Cloudflare numbers weekdays 1 = Sunday to 7 = Saturday and GitHub numbers 0 = Sunday to 6 = Saturday, so the same digit means two days.",
@@ -88,10 +95,10 @@ class Scan:
         self.sites.setdefault(key, []).append((where, detail))
 
 
-def run(cmd: list[str], env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+def run(cmd: list[str], env: dict[str, str] | None = None, cwd: Path = ROOT) -> subprocess.CompletedProcess[str]:
     try:
         return subprocess.run(
-            cmd, cwd=ROOT, capture_output=True, text=True, timeout=TOOL_TIMEOUT, env={**os.environ, **(env or {})}
+            cmd, cwd=cwd, capture_output=True, text=True, timeout=TOOL_TIMEOUT, env={**os.environ, **(env or {})}
         )
     except FileNotFoundError:
         raise ToolError(f"`{cmd[0]}` is not on PATH") from None
@@ -124,12 +131,14 @@ def line_of(text: str, offset: int) -> int:
 # -- copies --------------------------------------------------------------------------------------------------------
 
 
-def scan_copies() -> Scan:
+def scan_copies(directory: Path = ROOT) -> Scan:
     with tempfile.TemporaryDirectory() as out:
-        ignore = ",".join(f"**/{g}" for g in (*NON_PRODUCTION, "node_modules/**", "__pycache__/**"))
+        ignore = ",".join(f"**/{g}" for g in ("node_modules/**", "__pycache__/**"))
         proc = run(
-            ["npx", "--yes", JSCPD, *JS_ROOTS, *PY_ROOTS, "--format", "javascript,python", "--min-lines", "5",
-             "--min-tokens", "50", "--ignore", ignore, "--absolute", "--silent", "--reporters", "json", "--output", out]
+            ["npx", "--yes", JSCPD, *(r for r in (*JS_ROOTS, *PY_ROOTS) if (directory / r).is_dir()), "--format", "javascript,python", "--min-lines", str(COPY_MIN_LINES),
+             "--min-tokens", str(COPY_MIN_TOKENS), "--ignore", ignore, "--absolute", "--silent", "--reporters", "json",
+             "--output", out],
+            cwd=directory,
         )
         report = Path(out) / "jscpd-report.json"
         if not report.exists():
@@ -138,11 +147,69 @@ def scan_copies() -> Scan:
     scan = Scan()
     for c in clones:
         a, b = c["firstFile"], c["secondFile"]
-        pa, pb = (Path(f["name"]).resolve().relative_to(ROOT).as_posix() for f in (a, b))
+        pa, pb = (Path(f["name"]).resolve().relative_to(directory.resolve()).as_posix() for f in (a, b))
         first, second = sorted([(pa, a["start"], a["end"]), (pb, b["start"], b["end"])])
         key = f"{first[0]} <> {second[0]}"
         where = f"{first[0]}:{first[1]}-{first[2]}"
         scan.add(key, where, f"copied at {second[0]}:{second[1]}-{second[2]} ({c['lines']} lines)", c["lines"])
+    return scan
+
+
+# -- owned rules ---------------------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Owned:
+    """A rule written once, in `owner`. `pattern` finds it written out again; `tests` picks which files are searched."""
+
+    name: str
+    pattern: re.Pattern[str]
+    owner: str
+    use: str
+    tests: bool = False
+
+
+OWNED = (
+    Owned(
+        "signed-percent",
+        re.compile(r'\?\s*"\+"\s*:\s*"\u2212"'),
+        "web/js/format.js",
+        "call `signedPct` from web/js/format.js, which writes a signed percent",
+    ),
+    Owned(
+        "range-verdict",
+        re.compile(r"\bprint\b\s*[<>]=?\s*[\w.]*\.(?:low|high)\b|\.(?:low|high)\s*[<>]=?\s*[\w.]*\bprint\b"),
+        "web/js/ext/predict/results.js",
+        "call `verdict` from web/js/ext/predict/results.js, which says whether a range caught the Print, ends included",
+    ),
+    Owned(
+        "test-globals",
+        re.compile(
+            r"Object\.(?:getOwnPropertyDescriptor|defineProperty)\(\s*globalThis\b|\bdelete\s+globalThis\.\w"
+            r"|\bglobalThis\.(?:document|location|history|localStorage|sessionStorage|navigator|window|fetch|__\w+)\s*=(?!=)"
+        ),
+        "web/js/ext/predict/testkit.js",
+        "call `swapGlobals` from web/js/ext/predict/testkit.js, which sets a browser global for a test and puts the real one back",
+        tests=True,
+    ),
+)
+
+
+def owned_in(text: str, rule: Owned) -> list[int]:
+    return [line_of(text, m.start()) for m in rule.pattern.finditer(text)]
+
+
+def scan_owned(rules: tuple[Owned, ...] = OWNED, files: dict[str, str] | None = None) -> Scan:
+    """`files` maps a path to its text; by default every .js file under JS_ROOTS."""
+    if files is None:
+        files = {path: read(path) for path in source_files(JS_ROOTS, (".js",))}
+    scan = Scan()
+    for path, text in files.items():
+        for rule in rules:
+            if path == rule.owner or rule.tests != is_test_support(path):
+                continue
+            for line in owned_in(text, rule):
+                scan.add(f"{path} | {rule.name}", f"{path}:{line}", f"writes the rule again; {rule.use}")
     return scan
 
 
@@ -425,7 +492,7 @@ def scan_fork_ledger() -> Scan:
     return scan
 
 
-SCANS = {"copies": scan_copies, "swallowed-errors": scan_swallowed, "file-size": scan_sizes, "dead-code": scan_dead,
+SCANS = {"copies": scan_copies, "owned-rules": scan_owned, "swallowed-errors": scan_swallowed, "file-size": scan_sizes, "dead-code": scan_dead,
          "cron-weekdays": scan_cron_weekdays, "doc-links": scan_doc_links, "fork-ledger": scan_fork_ledger}
 
 # -- baseline and verdict ------------------------------------------------------------------------------------------

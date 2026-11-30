@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createModel, loadCore, waitToRetry } from "./data.js";
 import { RETRY_MS } from "./coreFiles.js";
-import { bootPage, dataLoader, El, until } from "./testkit.js";
+import { bootPage, bootWithLateLenses, dataLoader, El, until } from "./testkit.js";
 
 const ok = (value) => ({ status: "ok", value });
 
@@ -78,10 +78,7 @@ test("the model falls back to an empty lens file, no sources and no state detail
 });
 
 test("a lens file that arrives late adds its lenses and groups, but a lens an extension registered under the same id stays", async (t) => {
-  let tries = 0;
-  const { app, made, page } = await bootPage(t, {
-    loaderOverride: { lenses: async () => (tries++ ? dataLoader().load("data/lenses.json") : { status: "failed", error: "network" }) },
-  });
+  const { app, made, page } = await bootWithLateLenses(t);
   const full = (await dataLoader().load("data/lenses.json")).value;
   const mine = { ...full.lenses[0], name: "Mine" };
   app.registerLens(mine);

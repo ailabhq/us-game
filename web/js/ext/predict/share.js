@@ -5,7 +5,7 @@
 // The links are paths on the page's own origin (routes.js writes them). A link before the Lock carries no Forecast
 // value and no sign of whether the sharer forecast. A Scenario's link opens the Scenario, never an /r/ path.
 import { esc } from "../../format.js";
-import { linkPath } from "./routes.js";
+import { linkPath } from "./link.js";
 
 /** `https://host/r/<player>/<turn>/<question>`, or `/t/<turn>...` with no player. */
 export const resultLink = (origin, target) => `${origin}${linkPath(target)}`;
