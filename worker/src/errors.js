@@ -37,6 +37,7 @@ const clients = {
   bad_owner: 422,
   model_required: 422,
   bad_model: 422,
+  placeholder_model: 422,
   bad_rationale: 422,
 };
 

@@ -9,6 +9,9 @@ const maxModelLength = 200;
 const forecastColumns =
   "player_id, question_id, version, low, median, high, model, rationale, server_time, receipt, tombstone";
 
+// A model in the form of web/agents.md's placeholders, `<like this>`, is a template the Agent did not fill in.
+const templateMarker = /^<[^<>]*>$/;
+
 function isText(value, maxLength) {
   return typeof value === "string" && value.isWellFormed() && [...value].length <= maxLength;
 }
@@ -21,6 +24,7 @@ function parseForecast(body, player) {
   }
   const model = body.model ?? null;
   if (model !== null && !(isText(model, maxModelLength) && model.trim())) throw fail("bad_model");
+  if (model !== null && templateMarker.test(model.trim())) throw fail("placeholder_model");
   if (model === null && player.kind === "agent") throw fail("model_required");
   const rationale = body.rationale ?? null;
   if (rationale !== null && !isText(rationale, maxRationaleLength)) throw fail("bad_rationale");
