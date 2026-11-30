@@ -1,9 +1,9 @@
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { createCoach } from "./coach.js";
 import { createSheet } from "./sheet.js";
 import { createResults } from "./scenarios.js";
-import { draftBook, fakePage, LOCK, NOW, recordingApi, recordingStorage, settle, swapGlobals, turnOf } from "./testkit.js";
+import { draftBook, fakePage, gasQuestion, LOCK, NOW, recordingApi, recordingStorage, settle, swapGlobals, turnOf } from "./testkit.js";
 import { errorText } from "./account.js";
 
 const set = swapGlobals(["document", "location", "localStorage", "sessionStorage", "history"]);
@@ -518,6 +518,27 @@ test("a Series that can be negative takes a negative median", () => {
   typed(m, "median", "-50");
   assert.equal(m.$('[data-pr="field-error"]').hidden, true);
   assert.equal(m.drafts.get(m.model.questions[0].id).median, -50);
+});
+
+test("a packet written before series.source_name and series.non_negative still opens the sheet, floors at 0 and says so once", () => {
+  const codes = ["CA", "FL", "OH"];
+  const overrides = Object.fromEntries(codes.map((c) => {
+    const { source_name, non_negative, ...series } = gasQuestion(c).series;
+    return [c, { series }];
+  }));
+  const warn = mock.method(console, "warn", () => {});
+  const m = mount({ codes, overrides });
+  assert.deepEqual(warn.mock.calls.map((c) => c.arguments[0]).sort(), [
+    "predict: packet 2026-W49 has no series.non_negative on some Questions; reading its default",
+    "predict: packet 2026-W49 has no series.source_name on some Questions; reading its default",
+  ]);
+  warn.mock.restore();
+  codes.forEach((code, i) => {
+    m.sheet.open({ kind: "q", i });
+    assert.match(m.text('[data-pr="question"]'), new RegExp(`State ${code}`), `Question ${i} renders`);
+  });
+  m.$('[data-pr="field-median"]').enter("-50");
+  assert.match(m.text('[data-pr="field-error"]'), /can't be negative/, "a missing flag reads as the pipeline's default, true");
 });
 
 const permitsBelowZero = {

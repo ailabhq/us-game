@@ -1,4 +1,4 @@
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { AFTER_PRINT, BEFORE_PRINT, WEEK_PLAYER as P, weekFiles } from "./testkit.js";
 import { buildWeek, changeLines, createWeekData, landedIds, lockName, nextTurnId, pillsOf } from "./week.js";
@@ -34,6 +34,15 @@ test("a Release reads landed when every Question of it has, and pending otherwis
   assert.deepEqual(w.releases.map((r) => r.name), ["EIA gasoline prices", "DOL weekly claims"]);
   const partial = buildWeek({ files: weekFiles(), now: BEFORE_PRINT });
   assert.equal(partial.releases[0].state, "pending");
+});
+
+test("a packet without series.source_name still builds the week, each Release headed by its id", () => {
+  const { packet } = weekFiles();
+  const questions = packet.questions.map(({ series: { source_name, non_negative, ...series }, ...q }) => ({ ...q, series }));
+  const warn = mock.method(console, "warn", () => {});
+  const w = week({ packet: { ...packet, questions } });
+  warn.mock.restore();
+  assert.deepEqual(w.releases.map((r) => [r.name, r.cards.length]), [["eia-2026-12-08", 2], ["dol_claims-2026-12-05", 1]]);
 });
 
 test("a Player with Forecasts in the Turn sees their own Points, ranges caught and a skip read as Naive", () => {

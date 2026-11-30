@@ -132,15 +132,21 @@ const finite = (x, what) => {
   return x;
 };
 
-function question(raw, index, scenario) {
+function question(raw, index, scenario, absent) {
   const s = raw.series;
   const series = {
-    id: s.id, source: s.source, sourceName: s.source_name, unit: s.unit, decimals: s.decimals, adjustment: s.adjustment,
-    cadence: s.cadence, nonNegative: s.non_negative,
+    id: s.id, source: s.source, unit: s.unit, decimals: s.decimals, adjustment: s.adjustment, cadence: s.cadence,
+    nonNegative: s.non_negative, sourceName: s.source_name,
   };
   if (!Number.isInteger(series.decimals) || series.decimals < 0) throw new Error(`packet: ${raw.id} has no decimals`);
-  if (typeof series.nonNegative !== "boolean") throw new Error(`packet: ${raw.id} has no non_negative`);
-  if (typeof series.sourceName !== "string" || !series.sourceName) throw new Error(`packet: ${raw.id} has no source_name`);
+  if (typeof series.nonNegative !== "boolean") {
+    absent.add("non_negative");
+    series.nonNegative = true; // the pipeline's default: a Series is floored at 0 unless its source says it can go below
+  }
+  if (typeof series.sourceName !== "string" || !series.sourceName) {
+    absent.add("source_name");
+    series.sourceName = raw.release.id;
+  }
   // History is what printed before the asked period. Periods are ISO dates or months, which sort as text.
   const history = raw.history
     .filter((h) => String(h.period) < String(raw.period))
@@ -184,7 +190,12 @@ export function normalizeTurn(packet, { scenario = false } = {}) {
   const lockAt = Date.parse(packet.lock_at);
   if (!Number.isFinite(lockAt)) throw new Error("packet: lock_at is not a time");
   if (!Array.isArray(packet.questions) || !packet.questions.length) throw new Error("packet: no Questions");
-  return { turn: packet.turn, lockAt, asOf: Date.parse(packet.as_of), questions: packet.questions.map((raw, i) => question(raw, i, scenario)) };
+  const absent = new Set();
+  const questions = packet.questions.map((raw, i) => question(raw, i, scenario, absent));
+  // A packet a pipeline run wrote before these fields existed can reach main after them, so a missing field is read as
+  // its default and said once, never a sheet that does not open.
+  for (const field of absent) console.warn(`predict: packet ${packet.id ?? packet.turn} has no series.${field} on some Questions; reading its default`);
+  return { turn: packet.turn, lockAt, asOf: Date.parse(packet.as_of), questions };
 }
 
 const SCENARIO_ID = /^[a-z0-9][a-z0-9-]*$/;
