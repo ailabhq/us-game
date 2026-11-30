@@ -209,6 +209,6 @@ To see an exceeded-CPU error, open the dashboard at Workers & Pages → `us-game
 ## When something breaks
 
 - A deploy failed, or the site is wrong after one. [Read a failed deploy](agents/drive.md#read-a-failed-deploy), then [Roll back](agents/drive.md#roll-back). A rollback lasts only until the next push to `main`, so revert the bad commit too.
-- A scheduled job failed. [Read a failed run](agents/drive.md#read-a-failed-run) maps each failing step to its cause.
+- A scheduled job failed. [Read a failed run](agents/drive.md#read-a-failed-run) maps each failing step to its cause. A scheduled run that failed has opened, or commented on, an issue titled `<workflow>: scheduled run failed` with the failing step and the end of its log.
 - A job never starts, or sits queued. Check the runner, as in step 6.
 - Stop the game. Delete `GAME_LIVE`. The map and the sheet keep serving, and no job touches the Worker, an agency or `main`.
