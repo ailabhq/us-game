@@ -25,7 +25,7 @@ from . import players, settlement
 from .clock import ET, lock_at, turn_id
 from .common import parse_instant, read_json, write_bytes
 from .settlement import scores_path
-from .turns import next_turn, previous_turn
+from .turns import next_turn, previous_turn, release_names
 
 LOCKS_AHEAD = 4
 ENTRY_TURNS = 8
@@ -196,14 +196,16 @@ def _slate(packet: Mapping) -> list[dict]:
 
 def release_events(packet: Mapping, site: str, host: str) -> list[Event]:
     turn = packet["turn"]
+    slate = _slate(packet)
+    heads = release_names(turn, slate)
     held: dict[str, dict] = {}
-    for q in _slate(packet):
-        r = held.setdefault(q["release"]["id"], {"at": q["release"]["at"], "name": q["series"]["source_name"], "n": 0})
+    for q in slate:
+        r = held.setdefault(q["release"]["id"], {"at": q["release"]["at"], "n": 0})
         r["n"] += 1
     events = []
     for rid, r in sorted(held.items(), key=lambda kv: (kv[1]["at"], kv[0])):
         at = parse_instant(r["at"])
-        name = r["name"]
+        name = heads[rid]
         events.append(Event(
             uid=f"release-{rid}@{host}", stamp=lock_at(previous_turn(turn)), start=at, end=at + RELEASE_EVENT,
             summary=f"{name} Release: {r['n']} Question{'s' if r['n'] != 1 else ''} of Turn {turn}",
@@ -343,6 +345,7 @@ def _turn_entries(data: Path, turn: str, site: str, names: Names, now: datetime)
     scores = read_json(path)
     rows = {q["id"]: q for q in scores["questions"]}
     landed = {q["id"]: _landed(data, turn, q, rows.get(q["id"]), now) for q in slate}
+    heads = release_names(turn, slate)
     by_release: dict[str, list[dict]] = {}
     for q in slate:
         by_release.setdefault(q["release"]["id"], []).append(q)
@@ -352,7 +355,7 @@ def _turn_entries(data: Path, turn: str, site: str, names: Names, now: datetime)
             continue
         at = max(landed[q["id"]] for q in qs)
         updated.append(at)
-        name = qs[0]["series"]["source_name"]
+        name = heads[rid]
         entries.append(Entry(
             id=f"{link}#release-{rid}", title=f"{name} landed: Turn {turn}", updated=at, link=link,
             lines=tuple(line for q in qs for line in _question_lines(q, rows[q["id"]], scores, names)),

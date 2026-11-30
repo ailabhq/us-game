@@ -15,6 +15,7 @@ Files under the data folder, default web/data/game:
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable, Container, Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
@@ -386,6 +387,24 @@ def packet_series(s: Series) -> dict:
     """The Series as a packet and a Scenario carry it: its ledger fields, and the two facts about its
     source that the browser reads and does not decide for itself."""
     return series_json(s) | {"source_name": source_name(s.source), "non_negative": non_negative(s.source)}
+
+
+def release_names(turn: str, questions: Iterable[Mapping]) -> dict[str, str]:
+    """How each Release of a packet's Questions reads to a Player, by Release id: its first Question's `series.source_name`.
+    A packet a pipeline run wrote before that key existed can reach main after it, so a Question without it heads its
+    Release by the Release's id, as the browser does, and one line on stderr names the packet."""
+    names: dict[str, str] = {}
+    missing = False
+    for q in questions:
+        rid = q["release"]["id"]
+        name = q["series"].get("source_name")
+        if not isinstance(name, str) or not name:
+            missing = True
+            name = rid
+        names.setdefault(rid, name)
+    if missing:
+        print(f"packet {turn} has no series.source_name on some Questions; reading its default", file=sys.stderr)
+    return names
 
 
 def question(s: Series, target: Period, release: dict, led: Ledger | None, now: datetime,

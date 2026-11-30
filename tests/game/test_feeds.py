@@ -193,7 +193,8 @@ class TestCalendars(unittest.TestCase):
         self.assertEqual(releases["release-eia-2026-12-08"]["DTSTART"], "20261208T150000Z")
         self.assertEqual(releases["release-dol-2026-12-05"]["DTSTART"], "20261211T133000Z")
         self.assertTrue(all(e["ALARM"] for e in both))
-        self.assertIn("2 Questions of Turn 2026-W51", releases["release-eia-2026-12-08"]["SUMMARY"])
+        self.assertEqual(releases["release-eia-2026-12-08"]["SUMMARY"], "EIA gasoline prices Release: 2 Questions of Turn 2026-W51")
+        self.assertEqual(releases["release-dol-2026-12-05"]["SUMMARY"], "DOL weekly claims Release: 1 Question of Turn 2026-W51")
         self.assertEqual(releases["release-eia-2026-12-08"]["URL"], f"{SITE}/t/2026-W51")
 
     def test_a_turn_with_no_packet_yet_has_no_release_events(self):
@@ -212,6 +213,49 @@ class TestCalendars(unittest.TestCase):
         folded = feeds._fold("X:" + "é" * 80)
         self.assertTrue(all(len(p.encode()) <= 75 for p in folded))
         self.assertEqual("".join(p if i == 0 else p[1:] for i, p in enumerate(folded)), "X:" + "é" * 80)
+
+
+class TestPacketWithoutSeriesFields(unittest.TestCase):
+    """A packet a pipeline run wrote before `series.source_name` and `series.non_negative` can reach main after them, and
+    the game-turn workflow runs `feeds build` over it."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.site = Site(self._tmp.name)
+
+    def strip(self, turn):
+        path = self.site.data / "turns" / turn / "packet.json"
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        for q in doc["questions"]:
+            del q["series"]["source_name"]
+            q["series"].pop("non_negative", None)
+        path.write_text(json.dumps(doc), encoding="utf-8")
+
+    def build(self, now=AFTER_EIA):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            out = build(self.site, now)
+        return out, err.getvalue()
+
+    def test_the_open_turns_calendar_heads_each_release_by_its_id_and_the_run_names_the_packet(self):
+        self.site.turn("2026-W51")
+        self.strip("2026-W51")
+        out, err = self.build()
+        summaries = {e["UID"].split("@")[0]: e["SUMMARY"] for e in events(out["turn.ics"]) if e["UID"].startswith("release-")}
+        self.assertEqual(summaries, {
+            "release-eia-2026-12-08": "eia-2026-12-08 Release: 2 Questions of Turn 2026-W51",
+            "release-dol-2026-12-05": "dol-2026-12-05 Release: 1 Question of Turn 2026-W51",
+        })
+        self.assertEqual(err, "packet 2026-W51 has no series.source_name on some Questions; reading its default\n")
+
+    def test_a_landed_release_reads_by_its_id_in_the_feed(self):
+        self.site.settled_week()
+        self.strip("2026-W50")
+        out, err = self.build()
+        (e,) = [e for e in entries(out["feed.xml"]) if e["id"].endswith("#release-eia-2026-12-08")]
+        self.assertEqual(e["title"], "eia-2026-12-08 landed: Turn 2026-W50")
+        self.assertIn("packet 2026-W50 has no series.source_name", err)
 
 
 class TestAtom(unittest.TestCase):
