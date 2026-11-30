@@ -1,7 +1,10 @@
 """scripts/guards.py: what counts as a swallowed error, and how a baseline gates findings."""
 
+import hashlib
 import importlib.util
+import json
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -135,6 +138,93 @@ class DeadCodeSeesTheExtensions(unittest.TestCase):
         scan.add(f"web/js/x.js | {guards.UNREACHABLE}", "web/js/x.js:1", "")
         scan.add("web/js/y.js#f", "web/js/y.js:2", "")
         self.assertEqual(guards.fresh("dead-code", scan, {}), {"web/js/y.js#f": 1})
+
+
+class DocLinks(unittest.TestCase):
+    GOOD = {
+        "docs/a.md": "# Title\n\n## Deploy it\n\n## The `GAME_LIVE` switch\n\n## Again\n\n## Again\n\n```sh\n# not a heading\n```\n",
+        "README.md": (
+            "See [switch](docs/a.md#the-game_live-switch), [twice](docs/a.md#again-1), docs/a.md, "
+            'and docs/a.md, "Deploy" or `docs/a.md` "Deploy it".\n'
+        ),
+        "docs/b.md": "A sibling, [a](a.md#deploy-it), and one from the root, docs/a.md.\n",
+        "web/js/x.js": "// served at the site root: agents.md. A URL such as https://example.com/gone.md is not a link.\n",
+        "web/agents.md": "# Agents\n",
+    }
+
+    def problems(self, texts):
+        paths = set(self.GOOD) | set(texts)
+        return guards.doc_link_problems({**self.GOOD, **texts}, paths)
+
+    def test_links_that_resolve_pass(self):
+        self.assertEqual(guards.doc_link_problems(self.GOOD, set(self.GOOD)), [])
+
+    def test_a_missing_file_a_missing_anchor_and_a_missing_heading_each_fail_at_their_line(self):
+        bad = {
+            "src/x.js": (
+                "// fine: docs/a.md\n"
+                "// gone: docs/gone.md\n"
+                "// https://example.com/long/url so the next line's offset is not shifted\n"
+                "// anchor: docs/a.md#no-such-heading\n"
+                '// quoted: docs/a.md, "Core files"\n'
+            ),
+        }
+        found = [(path, line) for path, line, _, _ in self.problems(bad)]
+        self.assertEqual(found, [("src/x.js", 2), ("src/x.js", 4), ("src/x.js", 5)])
+
+    def test_a_heading_inside_a_code_fence_is_not_an_anchor(self):
+        problems = self.problems({"src/y.js": "// docs/a.md#not-a-heading\n"})
+        self.assertEqual([p[0] for p in problems], ["src/y.js"])
+
+    def test_a_bare_name_that_exists_only_in_another_folder_fails(self):
+        texts = {"docs/c.md": "Read `b.md` here.\n", "docs/e.md": "Read `f.md` here.\n", "docs/sub/f.md": "# F\n"}
+        problems = self.problems(texts)
+        self.assertEqual([(p[0], p[3]) for p in problems], [("docs/e.md", "no file `f.md`")])
+
+    def test_the_repo_has_no_broken_doc_link(self):
+        self.assertEqual(guards.scan_doc_links().found, {})
+
+    def test_a_baseline_entry_cannot_allow_a_broken_link_or_an_unrecorded_edit(self):
+        for rule in ("doc-links", "fork-ledger"):
+            scan = guards.Scan()
+            scan.add("src/x.js | docs/gone.md", "src/x.js:2", "no file `docs/gone.md`")
+            fails, _ = guards.judge(rule, scan, {rule: {"src/x.js | docs/gone.md": 1}})
+            self.assertTrue(fails[0].startswith(f"FAIL {rule}  src/x.js:2"))
+            self.assertTrue(fails[-1].lstrip().startswith("fix:"))
+
+
+class ForkLedger(unittest.TestCase):
+    FORK = (
+        "| Commit | Files | Why | Upstreamable |\n|---|---|---|---|\n"
+        "| `fix: b` | `web/b.js`, `web/b2.js` | Changed `web/c.js` too. | Yes |\n"
+        "Prose naming `web/d.js` is not a row.\n"
+    )
+
+    def test_a_changed_or_deleted_file_without_a_row_is_named_and_a_recorded_one_is_not(self):
+        upstream = {"web/a.js": "1", "web/b.js": "2", "web/c.js": "3", "web/d.js": "4", "web/e.js": "5"}
+        now = {"web/a.js": "1", "web/b.js": "x", "web/c.js": "y", "web/d.js": None, "web/e.js": "5"}
+        self.assertEqual(guards.unrecorded_edits(upstream, now, self.FORK), ["web/c.js", "web/d.js"])
+
+    def test_an_untouched_file_needs_no_row(self):
+        self.assertEqual(guards.unrecorded_edits({"web/a.js": "1"}, {"web/a.js": "1"}, ""), [])
+
+    def test_every_edited_usaciv_file_has_a_row_at_head(self):
+        self.assertEqual(guards.scan_fork_ledger().found, {})
+
+    @unittest.skipUnless(
+        subprocess.run(["git", "cat-file", "-e", "06b0b540^{commit}"], cwd=guards.ROOT, capture_output=True).returncode == 0,
+        "the import commit is not in this clone's history",
+    )
+    def test_the_recorded_hashes_are_those_of_the_import_commit(self):
+        recorded = json.loads(guards.USACIV_PATH.read_text())
+        commit = recorded["commit"]
+        listed = subprocess.run(
+            ["git", "show", "--name-only", "--format=", commit], cwd=guards.ROOT, capture_output=True, text=True, check=True
+        ).stdout.split()
+        self.assertEqual(sorted(listed), sorted(recorded["files"]))
+        for path, digest in recorded["files"].items():
+            blob = subprocess.run(["git", "show", f"{commit}:{path}"], cwd=guards.ROOT, capture_output=True, check=True).stdout
+            self.assertEqual(hashlib.sha256(blob).hexdigest(), digest, path)
 
 
 if __name__ == "__main__":

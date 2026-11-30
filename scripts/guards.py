@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Four ratchets that stop known bad shapes from growing: copied blocks, swallowed errors, god files, dead exports.
+"""Checks that stop known bad shapes from growing: copied blocks, swallowed errors, god files, dead exports, broken doc links, unrecorded fork edits.
 
-    python3 scripts/guards.py            # all four rules, what CI runs
+    python3 scripts/guards.py            # all rules, what CI runs
     python3 scripts/guards.py --only file-size,copies
     python3 scripts/guards.py --prune    # lower or delete baseline entries the code has outgrown
 
@@ -18,6 +18,10 @@ dead-code         knip (web/js, worker/src) and vulture (game); knip runs in pro
 cron-weekdays     a cron expression in worker/wrangler.toml or .github/workflows with a number in its day-of-week
                   field; Cloudflare counts 1 as Sunday and GitHub counts 1 as Monday, so a copied cron runs on the
                   wrong day. Spell the day MON..SUN, which both read the same
+doc-links         every `<path>.md`, `<path>.md#anchor` and `<path>.md, "Heading"` in code and docs must name a file
+                  and a heading that exist. No baseline: a broken link is fixed, never allowed
+fork-ledger       a file of the usaciv import that no longer matches it needs a row in FORK.md. The import is
+                  recorded in scripts/usaciv-files.json (path to sha256), so CI needs no history. No baseline
 
 Needs node (npx), and uvx or pip for vulture. Tool versions are pinned below.
 """
@@ -25,6 +29,7 @@ Needs node (npx), and uvx or pip for vulture. Tool versions are pinned below.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -36,6 +41,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parent.parent
 BASELINE_PATH = Path(__file__).with_name("guards.baseline.json")
@@ -49,7 +55,8 @@ JS_ROOTS = ("web/js", "worker/src")
 PY_ROOTS = ("game",)
 NON_PRODUCTION = ("*.test.js", "testkit.js", "run-tests.js")
 TOOL_TIMEOUT = 120
-RULES = ("copies", "swallowed-errors", "file-size", "dead-code", "cron-weekdays")
+RULES = ("copies", "swallowed-errors", "file-size", "dead-code", "cron-weekdays", "doc-links", "fork-ledger")
+NO_BASELINE = ("doc-links", "fork-ledger")
 DEFAULT_CEILING = 2400
 NAMED_BUDGETS = ("web/js/main.js", "web/js/ext/predict/sheet.js", "game/__main__.py")
 
@@ -58,7 +65,9 @@ FIXES = {
     "swallowed-errors": "log the error (console.warn with what failed) or let it reach the loader in web/js/app/loader.js. A catch that must stay silent needs a comment saying why.",
     "file-size": f"put the new code in its own module instead of growing this file. Budgets only go down: edit {BASELINE_REL} to lower one, or run `python3 scripts/guards.py --prune`.",
     "cron-weekdays": "spell the day of the week MON..SUN (a range is MON-FRI, a list MON,WED). Cloudflare numbers weekdays 1 = Sunday to 7 = Saturday and GitHub numbers 0 = Sunday to 6 = Saturday, so the same digit means two days.",
-    "dead-code": "delete the export (the function too, if nothing calls it, and any test that only pinned it). If a framework calls it by name, say so in the PR and add it to the baseline.",
+    "dead-code": "delete the export (the function too, if nothing calls it, and any test that only pinned it). If a framework calls it by name, make its file an entry in KNIP_WEB or KNIP_WORKER in scripts/guards.py with a comment saying who calls it. Never add it to the baseline.",
+    "doc-links": "point the reference at a file and heading that exist: fix the path or the anchor, or move the text it names. A heading is its GitHub slug (lower case, punctuation dropped, spaces as hyphens).",
+    "fork-ledger": "add a row to the table in FORK.md: the commit title, the file's path, why the edit was needed, and whether usaciv could take it. One row may list several files.",
 }
 
 
@@ -295,8 +304,127 @@ def scan_cron_weekdays() -> Scan:
     return scan
 
 
+# -- doc links -----------------------------------------------------------------------------------------------------
+
+DOC_SUFFIXES = (".md", ".js", ".py", ".html", ".toml", ".yml")
+DOC_SKIP_DIRS = ("web/data/", "tests/")
+# Files whose `.md` paths are not links: a generated file names inputs this repo may not hold, and a skill's template
+# shows an example tree.
+DOC_SKIP_FILES = ("review-forge.md", "docs/agents/domain.md")
+# A path ending in .md, then optionally `#anchor` or a quoted heading, as in `<path>.md, "Section"`. A URL is blanked first.
+DOC_REF = re.compile(
+    r"(?<![\w/.:@-])((?:[\w.-]+/)*[\w-][\w.-]*\.md)(?!\w)(?:#([\w%-]+)|[`)\]]*,?[ \t]+(?:section[ \t]+)?[\"“]([^\"”\n]+)[\"”])?"
+)
+HEADING = re.compile(r"^#{1,6}[ \t]+(.*?)[ \t]*#*[ \t]*$")
+
+
+def headings_of(text: str) -> list[str]:
+    """Heading texts of a Markdown file, with inline links and code marks reduced to their words."""
+    out, fenced = [], False
+    for line in text.splitlines():
+        if line.lstrip().startswith(("```", "~~~")):
+            fenced = not fenced
+        elif not fenced and (m := HEADING.match(line)):
+            out.append(re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", m[1]).replace("`", ""))
+    return out
+
+
+def slugs_of(headings: list[str]) -> set[str]:
+    """GitHub's anchors: lower case, anything but letters, digits, `_`, `-` and spaces dropped, spaces to hyphens, a
+    repeated heading numbered from -1."""
+    seen: dict[str, int] = {}
+    out = set()
+    for h in headings:
+        slug = re.sub(r"[^\w\- ]", "", h.lower()).replace(" ", "-")
+        n = seen.get(slug, 0)
+        seen[slug] = n + 1
+        out.add(slug if n == 0 else f"{slug}-{n}")
+    return out
+
+
+def doc_link_problems(texts: dict[str, str], paths: set[str]) -> list[tuple[str, int, str, str]]:
+    """(file, line, reference, what is wrong) for each reference in `texts` (path to content) that does not resolve.
+    `paths` is every file that exists. A path is tried beside the file that names it, from the repo root, and from web/,
+    which the site serves as its root."""
+    heads: dict[str, list[str]] = {}
+    problems = []
+    for path, text in texts.items():
+        if path in DOC_SKIP_FILES or path.startswith(DOC_SKIP_DIRS) or not path.endswith(DOC_SUFFIXES):
+            continue
+        here = path.rsplit("/", 1)[0] + "/" if "/" in path else ""
+        for m in DOC_REF.finditer(re.sub(r"https?://\S+", lambda u: " " * len(u[0]), text)):
+            ref, anchor, title = m[1], m[2], m[3]
+            target = next((c for c in (here + ref, ref, "web/" + ref) if c in paths), None)
+            line = line_of(text, m.start())
+            shown = m[0].strip()
+            if target is None:
+                problems.append((path, line, shown, f"no file `{ref}`"))
+            elif anchor or title:
+                if target not in heads:
+                    heads[target] = headings_of(texts.get(target, ""))
+                if anchor and unquote(anchor) not in slugs_of(heads[target]):
+                    problems.append((path, line, shown, f"`{target}` has no heading with the anchor `#{anchor}`"))
+                elif title and not any(h.lower().startswith(title.strip().lower()) for h in heads[target]):
+                    problems.append((path, line, shown, f"`{target}` has no heading \"{title}\""))
+    return problems
+
+
+def tracked_files() -> list[str]:
+    proc = run(["git", "ls-files", "-z"])
+    if proc.returncode:
+        raise ToolError(f"git ls-files failed: {proc.stderr.strip()[-400:]}")
+    return [p for p in proc.stdout.split("\0") if p and (ROOT / p).is_file()]
+
+
+def scan_doc_links() -> Scan:
+    files = tracked_files()
+    texts = {}
+    for p in files:
+        if p.endswith(DOC_SUFFIXES) and not p.startswith(DOC_SKIP_DIRS):
+            texts[p] = read(p)
+    scan = Scan()
+    for path, line, shown, why in doc_link_problems(texts, set(files)):
+        scan.add(f"{path} | {shown}", f"{path}:{line}", why)
+    return scan
+
+
+# -- fork ledger ---------------------------------------------------------------------------------------------------
+
+USACIV_PATH = Path(__file__).with_name("usaciv-files.json")
+FORK_PATH = "FORK.md"
+
+
+def fork_rows(fork_text: str) -> set[str]:
+    """Every path named in the Files column of FORK.md's table."""
+    rows: set[str] = set()
+    for line in fork_text.splitlines():
+        cells = line.split("|")
+        if line.startswith("| `") and len(cells) > 3:
+            rows.update(re.findall(r"`([^`]+)`", cells[2]))
+    return rows
+
+
+def unrecorded_edits(upstream: dict[str, str], now: dict[str, str | None], fork_text: str) -> list[str]:
+    """Paths of the import that differ from it now (`now` maps a path to its sha256, None when deleted) and that no
+    row of FORK.md names."""
+    rows = fork_rows(fork_text)
+    return sorted(p for p, digest in upstream.items() if now.get(p) != digest and p not in rows)
+
+
+def scan_fork_ledger() -> Scan:
+    upstream = json.loads(USACIV_PATH.read_text())["files"]
+    now = {}
+    for p in upstream:
+        f = ROOT / p
+        now[p] = hashlib.sha256(f.read_bytes()).hexdigest() if f.is_file() else None
+    scan = Scan()
+    for p in unrecorded_edits(upstream, now, read(FORK_PATH)):
+        scan.add(p, f"{p}:1", f"differs from the usaciv import and has no row in {FORK_PATH}")
+    return scan
+
+
 SCANS = {"copies": scan_copies, "swallowed-errors": scan_swallowed, "file-size": scan_sizes, "dead-code": scan_dead,
-         "cron-weekdays": scan_cron_weekdays}
+         "cron-weekdays": scan_cron_weekdays, "doc-links": scan_doc_links, "fork-ledger": scan_fork_ledger}
 
 # -- baseline and verdict ------------------------------------------------------------------------------------------
 
@@ -306,7 +434,9 @@ def load_baseline() -> dict:
 
 
 def budgets(baseline: dict, rule: str) -> tuple[dict[str, int], int]:
-    """The per-key allowance and the allowance for a key the baseline does not name."""
+    """The per-key allowance and the allowance for a key the baseline does not name. A rule in NO_BASELINE has none."""
+    if rule in NO_BASELINE:
+        return {}, 0
     if rule == "file-size":
         entry = baseline.get("file-size", {})
         return entry.get("files", {}), entry.get("default", DEFAULT_CEILING)
@@ -388,7 +518,7 @@ def main() -> int:
     baseline = load_baseline()
     if args.rebaseline or args.prune:
         build = fresh if args.rebaseline else pruned
-        for rule in rules:
+        for rule in (r for r in rules if r not in NO_BASELINE):
             baseline[rule] = build(rule, scans[rule], baseline)
         write_baseline(baseline)
         print(f"wrote {BASELINE_REL}")
