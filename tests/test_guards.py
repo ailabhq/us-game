@@ -159,6 +159,15 @@ class DocLinks(unittest.TestCase):
     def test_links_that_resolve_pass(self):
         self.assertEqual(guards.doc_link_problems(self.GOOD, set(self.GOOD)), [])
 
+    def test_a_file_relative_import_with_a_query_resolves_and_a_wrong_one_fails(self):
+        good = {
+            "worker/test/f.test.js": 'import a from "../../web/agents.md?raw";\nimport b from "./local.md?raw";\n',
+            "worker/test/local.md": "# Local\n",
+        }
+        self.assertEqual(self.problems(good), [])
+        bad = {"worker/test/g.test.js": 'import a from "../web/agents.md?raw";\nimport b from "../../web/gone.md?raw";\n'}
+        self.assertEqual([(p[0], p[1]) for p in self.problems(bad)], [("worker/test/g.test.js", 1), ("worker/test/g.test.js", 2)])
+
     def test_a_missing_file_a_missing_anchor_and_a_missing_heading_each_fail_at_their_line(self):
         bad = {
             "src/x.js": (

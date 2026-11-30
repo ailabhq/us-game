@@ -32,6 +32,7 @@ import argparse
 import hashlib
 import json
 import os
+import posixpath
 import re
 import shutil
 import subprocess
@@ -344,8 +345,9 @@ def slugs_of(headings: list[str]) -> set[str]:
 
 def doc_link_problems(texts: dict[str, str], paths: set[str]) -> list[tuple[str, int, str, str]]:
     """(file, line, reference, what is wrong) for each reference in `texts` (path to content) that does not resolve.
-    `paths` is every file that exists. A path is tried beside the file that names it, from the repo root, and from web/,
-    which the site serves as its root."""
+    `paths` is every file that exists. A path is tried beside the file that names it (`./` and `../` resolved), from the
+    repo root, and from web/, which the site serves as its root. A `?query` after the path, as in an import ending in
+    `.md?raw`, is not part of it."""
     heads: dict[str, list[str]] = {}
     problems = []
     for path, text in texts.items():
@@ -354,7 +356,7 @@ def doc_link_problems(texts: dict[str, str], paths: set[str]) -> list[tuple[str,
         here = path.rsplit("/", 1)[0] + "/" if "/" in path else ""
         for m in DOC_REF.finditer(re.sub(r"https?://\S+", lambda u: " " * len(u[0]), text)):
             ref, anchor, title = m[1], m[2], m[3]
-            target = next((c for c in (here + ref, ref, "web/" + ref) if c in paths), None)
+            target = next((c for c in (posixpath.normpath(here + ref), ref, "web/" + ref) if c in paths), None)
             line = line_of(text, m.start())
             shown = m[0].strip()
             if target is None:
