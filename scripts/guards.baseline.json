@@ -25,7 +25,7 @@
     "default": 2400,
     "files": {
       "web/js/main.js": 1439,
-      "web/js/ext/predict/sheet.js": 1009,
+      "web/js/ext/predict/sheet.js": 400,
       "game/__main__.py": 755
     }
   },
