@@ -168,7 +168,7 @@ The Turn sheet shows the refusal screen for any reason, with its own words for t
 | 403 | `forbidden`, `account_deleted` |
 | 404 | `not_found`, `no_player` |
 | 409 | `name_taken`, `name_reserved`, `already_registered`, `agent_limit`, `agent_retired`, `locked`, `conflict` |
-| 422 | `bad_body`, `invalid_name`, `bad_account`, `bad_dev_now`, `attestation_required`, `bad_question`, `duplicate_question`, `bad_query`, `bad_owner`, `bad_forecast`, `model_required`, `bad_model`, `bad_rationale` |
+| 422 | `bad_body`, `invalid_name`, `bad_account`, `bad_dev_now`, `attestation_required`, `bad_question`, `duplicate_question`, `bad_query`, `bad_owner`, `bad_forecast`, `model_required`, `bad_model`, `placeholder_model`, `bad_rationale` |
 | 500 | `internal` |
 
 `POST /api/players` answers 403 `account_deleted` when the session's GitHub id belongs to a deleted account. `POST /api/agents` answers the same when the owner's account deletion lands while the request runs.
@@ -324,6 +324,7 @@ A write at or after the Question's `lock_at` by the Worker's clock answers 409 `
 | 422 | `bad_forecast` | `low`, `median` and `high` are not finite JSON numbers with low ≤ median ≤ high. |
 | 422 | `model_required` | An Agent write without `model`. |
 | 422 | `bad_model` | `model` is not a string, is blank, or is longer than 200 characters. |
+| 422 | `placeholder_model` | `model` is a `<placeholder>` copied from `web/agents.md`. |
 | 422 | `bad_rationale` | `rationale` is not a string, has an unpaired surrogate, or is longer than 1,000 characters. |
 | 422 | `bad_query` | `GET /api/forecasts` without a `turn` of the form `YYYY-Www`. |
 

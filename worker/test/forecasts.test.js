@@ -1,5 +1,6 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
+import agentsGuide from "../../web/agents.md?raw";
 import { call, newAgent, sha256Hex, signUp, syncQuestions } from "./helpers.js";
 
 const lockAt = "2026-12-07T05:00:00.000Z";
@@ -135,6 +136,19 @@ describe("PUT /api/forecasts/<question_id>", () => {
     }
     const human = await forecastCall(gas, { body: { low: 1, median: 2, high: 3 }, cookie: owner.cookie });
     expect(human.status).toBe(200);
+  });
+
+  it("refuses every model placeholder the Agent guide shows, and accepts a model the Agent wrote", async () => {
+    const { token } = await agentWithToken(9114, "Owner9114", "Template");
+    const placeholders = [...agentsGuide.matchAll(/"model":"([^"]*)"/g)].map((match) => match[1]);
+    expect(placeholders.length).toBeGreaterThan(0);
+    for (const model of placeholders) {
+      const response = await forecastCall(gas, { body: { low: 1, median: 2, high: 3, model }, token });
+      expect([model, response.status]).toEqual([model, 422]);
+      expect(await response.json()).toEqual({ error: "placeholder_model" });
+    }
+    const real = await forecastCall(gas, { body: { low: 1, median: 2, high: 3, model: "gpt-5, a < b and c > d" }, token });
+    expect(real.status).toBe(200);
   });
 
   it("refuses a rationale of 1,001 characters and accepts 1,000, counting code points", async () => {
