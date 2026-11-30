@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks that stop known bad shapes from growing: copied blocks, helpers written twice, swallowed errors, god files, dead exports, facts kept equal by a comment, broken doc links, unrecorded fork edits.
+"""Checks that stop known bad shapes from growing: copied blocks, helpers written twice, swallowed errors, god files, dead exports, facts kept equal by a comment, broken doc links, unrecorded fork edits, time decisions on two clocks.
 
     python3 scripts/guards.py            # all rules, what CI runs
     python3 scripts/guards.py --only file-size,copies
@@ -29,6 +29,9 @@ fork-ledger       a file of the usaciv import that no longer matches it needs a 
 keep-in-sync      a comment that says two files must be kept equal ("keep in sync", "mirrors x.py", "same as x.js"), in
                   web/js, worker/src and game; the fact has one owner the other side reads, or a test that fails on
                   drift. No baseline
+two-clocks        a function in web/js that compares a clock read (`performance.now()`, `Date.now()` or a name the
+                  module assigns one to) and also waits on setTimeout or setInterval. A mocked timer keeps the clock
+                  real, so the outcome depends on how fast the machine runs. No baseline
 
 Needs node (npx), and uvx or pip for vulture. Tool versions are pinned below.
 """
@@ -65,8 +68,8 @@ NON_PRODUCTION = ("*.test.js", "testkit.js", "run-tests.js")
 TOOL_TIMEOUT = 120
 COPY_MIN_LINES = 4
 COPY_MIN_TOKENS = 50
-RULES = ("copies", "owned-rules", "swallowed-errors", "file-size", "dead-code", "cron-weekdays", "doc-links", "fork-ledger", "keep-in-sync")
-NO_BASELINE = ("doc-links", "fork-ledger", "keep-in-sync")
+RULES = ("copies", "owned-rules", "swallowed-errors", "file-size", "dead-code", "cron-weekdays", "doc-links", "fork-ledger", "keep-in-sync", "two-clocks")
+NO_BASELINE = ("doc-links", "fork-ledger", "keep-in-sync", "two-clocks")
 DEFAULT_CEILING = 2400
 NAMED_BUDGETS = ("web/js/main.js", "web/js/app/boot.js", "web/js/ext/predict/sheet.js", "game/__main__.py")
 
@@ -80,6 +83,7 @@ FIXES = {
     "doc-links": "point the reference at a file and heading that exist: fix the path or the anchor, or move the text it names. A heading is its GitHub slug (lower case, punctuation dropped, spaces as hyphens).",
     "fork-ledger": "add a row to the table in FORK.md: the commit title, the file's path, why the edit was needed, and whether usaciv could take it. One row may list several files.",
     "keep-in-sync": "a fact held in two places by a comment drifts. Give it one owner: put it in data the other side already loads (the packet carries `series.source_name`), or in a module both import (web/js/ext/predict/link.js); where neither is possible, a test that runs both sides and fails on a difference (tests/test_js_parity.py). Then delete the comment.",
+    "two-clocks": "decide with the timer the follow-up already runs on: a pending timer means the window is still open (createCameraEvents in web/js/app/hit.js, pendingTap in web/js/app/input.js). A clock the decision truly needs is passed in beside the timers, as createChip in web/js/ext/predict/chip.js takes `now` and `timers`.",
 }
 
 
@@ -530,9 +534,130 @@ def scan_sync() -> Scan:
     return scan
 
 
+# -- two clocks ----------------------------------------------------------------------------------------------------
+
+TWO_CLOCK_ROOTS = ("web/js",)
+CLOCK = r"(?:[\w$]+\.)*(?:performance|Date)\.now\(\)"
+CLOCK_NAME = re.compile(rf"([\w$]+)\s*=(?![=>])\s*{CLOCK}")
+TIMER = re.compile(r"\bset(?:Timeout|Interval)\s*\(")
+TERM = r"[\w$.]+(?:\(\))?"
+NOT_FUNCTION = {"if", "for", "while", "switch", "catch", "with"}
+REGEX_AFTER = {"return", "typeof", "case", "do", "else", "in", "of", "new", "delete", "void", "throw", "yield", "await"}
+
+
+def code_only(text: str) -> str:
+    """`text` with the insides of comments, strings, template text and regex literals blanked, offsets and lines kept."""
+    out = list(text)
+    n, i = len(text), 0
+    templates: list[int] = []  # brace depth inside each open `${`
+    prev, word = "", ""
+
+    def blank(a: int, b: int) -> None:
+        for k in range(a, min(b, n)):
+            if out[k] != "\n":
+                out[k] = " "
+
+    def skip(j: int, stop) -> int:
+        while j < n and not stop(j):
+            j += 2 if text[j] == "\\" else 1
+        return j
+
+    while i < n:
+        c = text[i]
+        if text.startswith("//", i):
+            j = skip(i, lambda k: text[k] == "\n")
+            blank(i, j)
+            i = j
+        elif text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            j = n if j < 0 else j + 2
+            blank(i, j)
+            i = j
+        elif c in "'\"":
+            j = skip(i + 1, lambda k: text[k] in (c, "\n"))
+            blank(i + 1, j)
+            i, prev = j + 1, c
+        elif c == "`" or (c == "}" and templates and templates[-1] == 0):
+            if c == "}":
+                templates.pop()
+            j = skip(i + 1, lambda k: text[k] == "`" or text.startswith("${", k))
+            blank(i + 1, j)
+            if text.startswith("${", j):
+                templates.append(0)
+                i, prev = j + 2, "{"
+            else:
+                i, prev = j + 1, "`"
+        elif c == "/" and (not prev or prev in "(,=:[!&|?{};+-*%<>~^" or (prev.isalpha() and word in REGEX_AFTER)):
+            in_class, j = False, i + 1
+            while j < n and text[j] != "\n" and (in_class or text[j] != "/"):
+                in_class = (in_class or text[j] == "[") and text[j] != "]"
+                j += 2 if text[j] == "\\" else 1
+            blank(i + 1, j)
+            i, prev = j + 1, ")"
+        else:
+            if templates and c in "{}":
+                templates[-1] += 1 if c == "{" else -1
+            if not c.isspace():
+                word = word + c if (c.isalnum() or c in "_$") and (prev.isalnum() or prev in "_$") else c
+                prev = c
+            i += 1
+    return "".join(out)
+
+
+def function_bodies(code: str) -> list[tuple[int, int]]:
+    """(start, end) of every `{ … }` that is a function body: after `=>`, or after the `(…)` of a function or method."""
+    opens: dict[int, int] = {}
+    stack: list[int] = []
+    spans = []
+    for i, c in enumerate(code):
+        if c in "({":
+            stack.append(i)
+        elif c in ")}" and stack:
+            start = stack.pop()
+            opens[i] = start
+            if c == "}":
+                j = start - 1
+                while j >= 0 and code[j].isspace():
+                    j -= 1
+                if j > 0 and code[j - 1:j + 1] == "=>":
+                    spans.append((start, i))
+                elif j >= 0 and code[j] == ")" and j in opens:
+                    name = re.search(r"([\w$]+)\s*\*?\s*$", code[max(0, opens[j] - 80):opens[j]])
+                    if name and name[1] not in NOT_FUNCTION:
+                        spans.append((start, i))
+    return spans
+
+
+def two_clocks_in(text: str) -> list[tuple[int, str]]:
+    """(line, comparison) for each comparison of a clock read whose function also waits on setTimeout or setInterval.
+    A clock read is `performance.now()`, `Date.now()`, or a name the module assigns one of them to."""
+    code = code_only(text)
+    names = sorted({m[1] for m in CLOCK_NAME.finditer(code)})
+    clock = rf"(?:{CLOCK}|(?:[\w$]+\.)*(?:{'|'.join(map(re.escape, names))})\b(?!\s*\())" if names else CLOCK
+    side = rf"(?:{clock}(?:\s*[-+]\s*{TERM})?|{TERM}\s*[-+]\s*{clock})"
+    decision = re.compile(rf"(?<![\w$.]){side}\s*(?:<=|>=|<(?!<)|>(?!>))|(?<![=<>])(?:<=|>=|<|>)\s*{side}(?![\w$.(])")
+    bodies = function_bodies(code)
+    found = []
+    for m in decision.finditer(code):
+        start, end = min(((s, e) for s, e in bodies if s < m.start() < e), key=lambda b: b[1] - b[0], default=(0, len(code)))
+        if TIMER.search(code, start, end):
+            found.append((line_of(text, m.start()), re.sub(r"\s+", " ", m.group()).strip()))
+    return found
+
+
+def scan_two_clocks() -> Scan:
+    scan = Scan()
+    for path in source_files(TWO_CLOCK_ROOTS, (".js",)):
+        if is_test_support(path):
+            continue
+        for line, shape in two_clocks_in(read(path)):
+            scan.add(f"{path} | {shape}", f"{path}:{line}", f"`{shape}` reads the clock in a function that also waits on a timer")
+    return scan
+
+
 SCANS = {"copies": scan_copies, "owned-rules": scan_owned, "swallowed-errors": scan_swallowed, "file-size": scan_sizes, "dead-code": scan_dead,
          "cron-weekdays": scan_cron_weekdays, "doc-links": scan_doc_links, "fork-ledger": scan_fork_ledger,
-         "keep-in-sync": scan_sync}
+         "keep-in-sync": scan_sync, "two-clocks": scan_two_clocks}
 
 # -- baseline and verdict ------------------------------------------------------------------------------------------
 

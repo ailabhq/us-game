@@ -99,6 +99,81 @@ class KeepInSync(unittest.TestCase):
         self.assertEqual(guards.scan_sync().found, {})
 
 
+class TwoClocks(unittest.TestCase):
+    def shapes(self, src):
+        return guards.two_clocks_in(src)
+
+    def test_a_clock_window_beside_a_timer_is_found_with_its_line(self):
+        throttle = (
+            "export function createCameraEvents({ events }) {\n"
+            "  let camEmitAt = 0, camTimer = 0;\n"
+            "  return function emitCamera() {\n"
+            "    const now = performance.now();\n"
+            "    const fire = () => { camEmitAt = performance.now(); camTimer = 0; events.emit('camera'); };\n"
+            "    if (now - camEmitAt >= 100) fire();\n"
+            "    else if (!camTimer) camTimer = setTimeout(fire, 100 - (now - camEmitAt));\n"
+            "  };\n"
+            "}\n"
+        )
+        double_tap = (
+            'canvas.addEventListener("pointerup", (e) => {\n'
+            "  const now = Date.now();\n"
+            "  if (lastTap && now - lastTap.t < DOUBLE_MS) return zoom();\n"
+            "  lastTap = { t: now };\n"
+            "  pendingTap = setTimeout(select, DOUBLE_MS);\n"
+            "});\n"
+        )
+        self.assertEqual(self.shapes(throttle), [(6, "now - camEmitAt >=")])
+        self.assertEqual(self.shapes(double_tap), [(3, "now - lastTap.t <")])
+
+    def test_a_clock_decision_whose_own_function_waits_on_no_timer_passes(self):
+        src = (
+            "export function install(app) {\n"
+            "  let rz = 0, failedAt = -Infinity;\n"
+            '  addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(dock, 150); });\n'
+            "  const want = (Rpx) => {\n"
+            "    if (performance.now() - failedAt < RETRY_MS) return;\n"
+            "    load().catch(() => { failedAt = performance.now(); });\n"
+            "  };\n"
+            "}\n"
+        )
+        self.assertEqual(self.shapes(src), [])
+
+    def test_a_timed_measurement_a_timer_only_window_and_words_in_text_pass(self):
+        src = (
+            "function frame() {\n"
+            "  const t0 = performance.now();\n"
+            "  record(perf.frame, performance.now() - t0);\n"
+            "  if (!timer) timer = setTimeout(() => { timer = 0; draw(); }, 33);\n"
+            "  // performance.now() - last < 100 would be wrong here\n"
+            '  const note = `Date.now() > ${limit}`, re = /now() < x/;\n'
+            "}\n"
+        )
+        self.assertEqual(self.shapes(src), [])
+
+    def test_a_finding_fails_even_with_a_baseline_entry(self):
+        scan = guards.Scan()
+        scan.add("web/js/a.js | now - at >=", "web/js/a.js:6", "`now - at >=` reads the clock")
+        fails, _ = guards.judge("two-clocks", scan, {"two-clocks": {"web/js/a.js | now - at >=": 1}})
+        self.assertTrue(fails[0].startswith("FAIL two-clocks  web/js/a.js:6"))
+        self.assertTrue(fails[-1].lstrip().startswith("fix:"))
+
+    def test_the_checked_in_code_has_none(self):
+        self.assertEqual(guards.scan_two_clocks().found, {})
+
+    @unittest.skipUnless(
+        subprocess.run(["git", "cat-file", "-e", "aa84a48d^{commit}"], cwd=guards.ROOT, capture_output=True).returncode == 0,
+        "the commits of the two past mistakes are not in this clone's history",
+    )
+    def test_both_past_mistakes_are_found_as_they_landed(self):
+        def at(rev, path):
+            return subprocess.run(["git", "show", f"{rev}:{path}"], cwd=guards.ROOT, capture_output=True, text=True, check=True).stdout
+
+        self.assertEqual(self.shapes(at("8e7142bb^", "web/js/app/input.js")), [(79, "now - lastTap.t <")])
+        self.assertEqual(self.shapes(at("8e7142bb", "web/js/app/input.js")), [])
+        self.assertEqual(self.shapes(at("aa84a48d", "web/js/app/hit.js")), [(15, "now - camEmitAt >=")])
+
+
 class Ratchet(unittest.TestCase):
     def scan(self, key, count, where="web/js/a.js:3"):
         s = guards.Scan()
