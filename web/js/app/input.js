@@ -19,8 +19,7 @@ export function installPointer({ canvas, cam, w, state, session, hit, view, requ
   const pointers = new Map(); // pointerId -> {x, y}
   let drag = null; // {moved}
   let pinch = null; // {dist, cx, cy}
-  let lastTap = null; // {t, x, y}
-  let pendingTap = 0;
+  let pendingTap = null; // {x, y, timer}: a tap that becomes a single tap when its timer fires, or a double tap if another lands first
 
   canvas.addEventListener("pointerdown", (e) => {
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -75,17 +74,15 @@ export function installPointer({ canvas, cam, w, state, session, hit, view, requ
     drag = null;
     if (!wasTap) return;
     const mx = e.clientX, my = e.clientY;
-    const now = performance.now();
-    if (lastTap && now - lastTap.t < DOUBLE_MS && Math.hypot(mx - lastTap.x, my - lastTap.y) < 12) {
+    if (pendingTap && Math.hypot(mx - pendingTap.x, my - pendingTap.y) < 12) {
       // Double click / double tap: zoom in, never select.
-      clearTimeout(pendingTap);
-      lastTap = null;
+      clearTimeout(pendingTap.timer);
+      pendingTap = null;
       cam.zoomBy(mx, my, 2);
       view.moved();
       requestDraw();
       return;
     }
-    lastTap = { t: now, x: mx, y: my };
     // Resolve the target from the release position now; act once we know it was not a double click.
     const cell = hit.cellAt(mx, my);
     const banner = hit.hitCity(mx, my);
@@ -93,8 +90,10 @@ export function installPointer({ canvas, cam, w, state, session, hit, view, requ
     const city = banner || w.cityByCell.get(cell);
     const owner = cell >= 0 ? w.raw.owner[cell] : -1;
     const resource = hit.hitResource(mx, my);
-    clearTimeout(pendingTap);
-    pendingTap = setTimeout(() => {
+    if (pendingTap) clearTimeout(pendingTap.timer);
+    pendingTap = { x: mx, y: my, timer: 0 };
+    pendingTap.timer = setTimeout(() => {
+      pendingTap = null;
       // Extensions (e.g. a mode) may take the click: a "mapclick" handler that returns true consumes it.
       const ev = {
         cell, city: city || null, resource, state: owner >= 0 ? owner : null, x: mx, y: my, pointerType: e.pointerType,
