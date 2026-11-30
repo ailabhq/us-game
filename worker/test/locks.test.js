@@ -25,8 +25,9 @@ function mockCalendars(answer = (calendar, i) => new Response(pendingAnswer(cale
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const request = new Request(input, init);
     const calendar = request.url.replace(/\/digest$/, "");
-    posts.push({ calendar, method: request.method, body: new Uint8Array(await request.arrayBuffer()) });
-    return answer(calendar, calendars.indexOf(calendar));
+    const body = new Uint8Array(await request.arrayBuffer());
+    posts.push({ calendar, method: request.method, body });
+    return answer(calendar, calendars.indexOf(calendar), body);
   });
   return posts;
 }
@@ -378,6 +379,38 @@ describe("scheduled stamp", () => {
     await runScheduled("2026-02-09T05:10:00.000Z");
     const ots = new Uint8Array((await stampRow(lockAt6)).pending_ots);
     expect([...ots.subarray(65)]).toEqual([0xff, ...replies[0], ...replies[2]]);
+  });
+
+  it("stamps the later Locks when an earlier one fails, reports the failure, and retries only the failed one", async () => {
+    const first = "2026-03-02T05:00:00.000Z";
+    const second = "2026-03-09T05:00:00.000Z";
+    await syncQuestions(
+      [
+        { id: "EIA-PA/2026-03-03", turn: "2026-W10", lock_at: first },
+        { id: "EIA-MI/2026-03-10", turn: "2026-W11", lock_at: second },
+      ],
+      { at: "2026-02-23T06:00:00.000Z" },
+    );
+    const at = "2026-03-09T05:05:00.000Z";
+    const firstDump = await (await getLock("20260302T0500Z", "dump", { at })).text();
+    const firstDigest = await sha256Bytes(firstDump);
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    mockCalendars((calendar, i, body) =>
+      body.join() === firstDigest.join()
+        ? new Response("unavailable", { status: 503 })
+        : new Response(pendingAnswer(calendar, [i, i, i, i])),
+    );
+
+    await expect(runScheduled(at)).rejects.toThrow(/1 of 2 Locks were not stamped.*2026-03-02T05:00:00.000Z/);
+    expect(await stampRow(first)).toBeNull();
+    expect(await stampRow(second)).not.toBeNull();
+    expect(errors.mock.calls.some((call) => String(call[0]).includes(first))).toBe(true);
+
+    vi.restoreAllMocks();
+    const posts = mockCalendars();
+    await runScheduled("2026-03-09T05:10:00.000Z");
+    expect(await stampRow(first)).not.toBeNull();
+    expect(new Set(posts.map((p) => p.body.join()))).toEqual(new Set([firstDigest.join()]));
   });
 });
 

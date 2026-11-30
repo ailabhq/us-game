@@ -15,6 +15,9 @@ file-size         line budget per file; a few named files have their own, every 
 dead-code         knip (web/js, worker/src) and vulture (game); knip runs in production mode, so an export only a
                   test imports counts as dead. A file knip cannot reach from its entries fails too: its exports
                   would go unchecked
+cron-weekdays     a cron expression in worker/wrangler.toml or .github/workflows with a number in its day-of-week
+                  field; Cloudflare counts 1 as Sunday and GitHub counts 1 as Monday, so a copied cron runs on the
+                  wrong day. Spell the day MON..SUN, which both read the same
 
 Needs node (npx), and uvx or pip for vulture. Tool versions are pinned below.
 """
@@ -46,7 +49,7 @@ JS_ROOTS = ("web/js", "worker/src")
 PY_ROOTS = ("game",)
 NON_PRODUCTION = ("*.test.js", "testkit.js", "run-tests.js")
 TOOL_TIMEOUT = 120
-RULES = ("copies", "swallowed-errors", "file-size", "dead-code")
+RULES = ("copies", "swallowed-errors", "file-size", "dead-code", "cron-weekdays")
 DEFAULT_CEILING = 2400
 NAMED_BUDGETS = ("web/js/main.js", "web/js/ext/predict/sheet.js", "game/__main__.py")
 
@@ -54,6 +57,7 @@ FIXES = {
     "copies": "extract the shared block into one helper both places call. A copy is not a baseline entry; the baseline only holds copies that already existed.",
     "swallowed-errors": "log the error (console.warn with what failed) or let it reach the loader in web/js/app/loader.js. A catch that must stay silent needs a comment saying why.",
     "file-size": f"put the new code in its own module instead of growing this file. Budgets only go down: edit {BASELINE_REL} to lower one, or run `python3 scripts/guards.py --prune`.",
+    "cron-weekdays": "spell the day of the week MON..SUN (a range is MON-FRI, a list MON,WED). Cloudflare numbers weekdays 1 = Sunday to 7 = Saturday and GitHub numbers 0 = Sunday to 6 = Saturday, so the same digit means two days.",
     "dead-code": "delete the export (the function too, if nothing calls it, and any test that only pinned it). If a framework calls it by name, say so in the PR and add it to the baseline.",
 }
 
@@ -256,7 +260,43 @@ def scan_dead() -> Scan:
     return merged
 
 
-SCANS = {"copies": scan_copies, "swallowed-errors": scan_swallowed, "file-size": scan_sizes, "dead-code": scan_dead}
+# -- cron weekdays -------------------------------------------------------------------------------------------------
+
+CRON_FILES = ("worker/wrangler.toml",)
+CRON_DIRS = (".github/workflows",)
+TOML_CRONS = re.compile(r"^\s*crons\s*=\s*\[(?P<list>.*?)\]", re.DOTALL | re.MULTILINE)
+QUOTED = re.compile(r"\"([^\"\n]*)\"|'([^'\n]*)'")
+YAML_CRON = re.compile(r"^\s*-?\s*cron:\s*(?:\"(?P<d>[^\"\n]*)\"|'(?P<s>[^'\n]*)'|(?P<p>[^\s#]+(?:[ \t]+[^\s#]+)*))", re.MULTILINE)
+
+
+def crons_in(text: str, path: str) -> list[tuple[int, str]]:
+    """Every cron expression in a wrangler.toml `crons` list or a workflow `cron:` key, with its line."""
+    if path.endswith(".toml"):
+        found = []
+        for block in TOML_CRONS.finditer(text):
+            for q in QUOTED.finditer(block["list"]):
+                found.append((line_of(text, block.start("list") + q.start()), q.group(1) or q.group(2) or ""))
+        return found
+    return [(line_of(text, m.start()), (m["d"] or m["s"] or m["p"]).strip()) for m in YAML_CRON.finditer(text)]
+
+
+def numeric_weekdays_in(text: str, path: str) -> list[tuple[int, str]]:
+    """The crons whose fifth field (day of week) holds a digit, as (line, cron)."""
+    return [(line, cron) for line, cron in crons_in(text, path)
+            if len(cron.split()) == 5 and re.search(r"\d", cron.split()[4])]
+
+
+def scan_cron_weekdays() -> Scan:
+    scan = Scan()
+    paths = [*CRON_FILES, *sorted(p.relative_to(ROOT).as_posix() for d in CRON_DIRS for p in (ROOT / d).glob("*.y*ml"))]
+    for path in paths:
+        for line, cron in numeric_weekdays_in(read(path), path):
+            scan.add(f"{path} | numeric weekday", f"{path}:{line}", f"cron `{cron}` numbers its weekday")
+    return scan
+
+
+SCANS = {"copies": scan_copies, "swallowed-errors": scan_swallowed, "file-size": scan_sizes, "dead-code": scan_dead,
+         "cron-weekdays": scan_cron_weekdays}
 
 # -- baseline and verdict ------------------------------------------------------------------------------------------
 

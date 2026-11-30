@@ -62,6 +62,17 @@ function calendars(env) {
   return env.OTS_CALENDARS ? env.OTS_CALENDARS.split(",").map((url) => url.trim()) : defaultCalendars;
 }
 
+async function stampLock(env, lockAt, nowMs) {
+  const digest = new Uint8Array(await sha256(await buildDump(env, lockAt)));
+  const ots = await stampDigest(digest, calendars(env));
+  await env.DB.prepare(
+    "INSERT OR IGNORE INTO lock_stamps (lock_at, digest, pending_ots, stamped_at) VALUES (?, ?, ?, ?)",
+  )
+    .bind(lockAt, hex(digest), ots, iso(nowMs))
+    .run();
+}
+
+/** Stamp every pending Lock, each on its own. A Lock that fails is logged and the rest still run; the run then throws, so the cron shows red and the next run retries. */
 export async function stampLocks(env, nowMs) {
   const { results } = await env.DB.prepare(
     `SELECT DISTINCT lock_at FROM questions
@@ -70,14 +81,21 @@ export async function stampLocks(env, nowMs) {
   )
     .bind(iso(nowMs - settleMs))
     .all();
+  const failures = [];
   for (const { lock_at: lockAt } of results) {
-    const digest = new Uint8Array(await sha256(await buildDump(env, lockAt)));
-    const ots = await stampDigest(digest, calendars(env));
-    await env.DB.prepare(
-      "INSERT OR IGNORE INTO lock_stamps (lock_at, digest, pending_ots, stamped_at) VALUES (?, ?, ?, ?)",
-    )
-      .bind(lockAt, hex(digest), ots, iso(nowMs))
-      .run();
+    try {
+      await stampLock(env, lockAt, nowMs);
+    } catch (error) {
+      console.error(`locks: stamping ${lockAt} failed`, error);
+      failures.push({ lockAt, error });
+    }
+  }
+  if (failures.length > 0) {
+    const what = failures.map(({ lockAt, error }) => `${lockAt}: ${error.message}`).join("; ");
+    throw new AggregateError(
+      failures.map(({ error }) => error),
+      `${failures.length} of ${results.length} Locks were not stamped, the next run retries them. ${what}`,
+    );
   }
 }
 

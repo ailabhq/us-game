@@ -60,5 +60,9 @@
     "web/js/render/art/water.js#shoreRegions": 1,
     "web/js/render/map.js#cityIsDot": 1,
     "worker/src/errors.js#sheetErrors": 1
+  },
+  "cron-weekdays": {
+    ".github/workflows/game-lock.yml | numeric weekday": 1,
+    ".github/workflows/game-turn.yml | numeric weekday": 1
   }
 }
