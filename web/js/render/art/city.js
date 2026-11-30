@@ -19,7 +19,7 @@
 //     seed       per-city integer for deterministic variation (map.js passes city.cell)
 //   Draws a dot or a tile according to cityIsDot(); the caller checks cityTileVisible() first.
 //   SUBURB_ART = {ground, build}: sprite definitions {box, paint(g, upx, v, kind)} in R units (1 unit = the hex
-//     radius, kind "" or "small"), the same shape as terrain.js SPRITES entries: ground = lawn, cul-de-sac roads,
+//     radius, kind "" or "small"), shaped like the entries of SPRITES in terrain.js: ground = lawn, cul-de-sac roads,
 //     a parking lot or a school field; build = rows of houses, tree clumps, a strip mall or a school.
 //
 // How a city tile is made:

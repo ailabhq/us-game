@@ -39,6 +39,7 @@ from ..model import Adjustment, Cadence, Month, Print, Release, Series
 from ..raw import Get, Raw
 
 NAME = "BLS payrolls"
+LABEL = "Total nonfarm payrolls"
 UNIT = "thousands of jobs"
 LEVEL = re.compile(r"\d{1,3}(?:,\d{3})*\.\d|\d+\.\d")
 FETCH_RELEASES = 3

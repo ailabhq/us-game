@@ -1,10 +1,12 @@
-// The grammar of a path link: `/t/<turn>`, `/t/<turn>/<question>`, `/r/<player>/<turn>` and `/r/<player>/<turn>/<question>`.
-// This is the one place it is written. The app reads the address with `parseRoute` (routes.js), the Worker reads the
-// request path with it (worker/src/pages.js), and share.js builds links with `linkPath`. It imports nothing, so the
-// Worker can load it.
+// The path grammar of a link, written once. Path links (#21) are `/t/<turn>`, `/t/<turn>/<question>`, `/r/<player>/<turn>`
+// and `/r/<player>/<turn>/<question>`. The browser reads them (routes.js) and builds them (share.js), and the Worker
+// answers them (worker/src/pages.js) and checks a Turn id in its API (worker/src/forecasts.js, ops.js), all with the
+// patterns and functions here. The pipeline writes Turn and Player ids in Python (game/clock.py, game/players.py), so
+// tests/test_js_parity.py runs `TURN_ID` and the player segment of `parseRoute` against them. This module imports nothing, so the Worker can
+// bundle it.
 
-const TURN = /^\d{4}-W\d{2}$/;
-const PLAYER = /^[0-9A-Za-z_-]{1,64}$/;
+export const TURN_ID = /^\d{4}-W\d{2}$/;
+const PLAYER_ID = /^[0-9A-Za-z_-]{1,64}$/;
 const QUESTION = /^[A-Za-z0-9._-]+\/\d{4}-\d{2}(-\d{2})?$/;
 
 /** The route a path names, {kind: "t" | "r", turn, player, question}, or null for any other path. */
@@ -20,7 +22,7 @@ export function parseRoute(pathname) {
   if (kind !== "t" && kind !== "r") return null;
   const player = kind === "r" ? rest.shift() : null;
   const [turn, ...tail] = rest;
-  if (!TURN.test(turn ?? "") || (kind === "r" && !PLAYER.test(player ?? ""))) return null;
+  if (!TURN_ID.test(turn ?? "") || (kind === "r" && !PLAYER_ID.test(player ?? ""))) return null;
   const question = tail.length ? tail.join("/") : null;
   if (question !== null && !QUESTION.test(question)) return null;
   return { kind, turn, player, question };

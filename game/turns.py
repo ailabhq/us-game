@@ -30,7 +30,7 @@ from .common import instant_ms, parse_instant, read_json, write_json
 from .ledger import Ledger, path_for, series_json
 from .model import Month, Period, Release, Series
 from .raw import Get
-from .sources import non_negative, source_name
+from .sources import non_negative, source_label, source_name
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "web" / "data" / "game"
 
@@ -384,9 +384,9 @@ def _ask(s: Series, led: Ledger | None, target: Period, now: datetime) -> bl.Bas
 
 
 def packet_series(s: Series) -> dict:
-    """The Series as a packet and a Scenario carry it: its ledger fields, and the two facts about its
-    source that the browser reads and does not decide for itself."""
-    return series_json(s) | {"source_name": source_name(s.source), "non_negative": non_negative(s.source)}
+    """The Series as a packet and a Scenario carry it: its ledger fields, and the three facts about its
+    source that the browser and the feeds read and do not decide for themselves."""
+    return series_json(s) | {"source_name": source_name(s.source), "label": source_label(s.source), "non_negative": non_negative(s.source)}
 
 
 def release_names(turn: str, questions: Iterable[Mapping]) -> dict[str, str]:

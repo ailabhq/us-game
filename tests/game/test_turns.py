@@ -77,9 +77,9 @@ class TurnCase(unittest.TestCase):
                              datetime.combine(d + timedelta(days=6), time(15), UTC)))
         led.save(path_for(self.ledger, CLAIMS.id))
         self.sources = {
-            "gas": SimpleNamespace(NAME="Gas prices", SERIES=tuple(self.gas.values()),
+            "gas": SimpleNamespace(NAME="Gas prices", LABEL="Gas price", SERIES=tuple(self.gas.values()),
                                    schedule=lambda now, get: [gas_release(d) for d in window(now, date(2026, 1, 6))]),
-            "claims": SimpleNamespace(NAME="Claims", NON_NEGATIVE=False, SERIES=(CLAIMS,),
+            "claims": SimpleNamespace(NAME="Claims", LABEL="Claims", NON_NEGATIVE=False, SERIES=(CLAIMS,),
                                       schedule=lambda now, get: [claims_release(d) for d in window(now, date(2026, 1, 9))]),
         }
         registry = mock.patch.dict(sources.SOURCES, self.sources)

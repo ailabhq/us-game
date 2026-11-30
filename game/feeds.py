@@ -40,15 +40,6 @@ _ORIGIN = re.compile(rf"(?P<scheme>https?)://(?P<host>{_LABEL}(?:\.{_LABEL})*)(?
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
 WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
-SERIES_LABELS = {
-    "dollars per gallon": "Regular gasoline price",
-    "percent": "Unemployment rate",
-    "initial claims": "Initial jobless claims",
-    "housing units permitted": "Housing units permitted",
-    "thousands of jobs": "Total nonfarm payrolls",
-}
-
-
 class Refused(Exception):
     pass
 
@@ -236,9 +227,10 @@ def value_text(series: Mapping, v: float) -> str:
 
 
 def question_title(q: Mapping) -> str:
-    place = q["series"]["place"]
+    series = q["series"]
+    place = series["place"]
     where = f"{place['name']} metro" if place["kind"] == "metro" else place["name"]
-    return f"{SERIES_LABELS.get(q['series']['unit'], q['series']['unit'])} in {where}"
+    return f"{series.get('label') or series['unit']} in {where}"
 
 
 @dataclass(frozen=True)

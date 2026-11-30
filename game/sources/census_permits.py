@@ -26,6 +26,7 @@ from ..clock import ET, is_federal_holiday
 from ..model import Adjustment, Cadence, Evidence, Month, Place, Print, Release, Series
 
 NAME = "Census building permits"
+LABEL = "Housing units permitted"
 BASE_URL = "https://www2.census.gov/econ/bps/"
 SCHEDULE_URL = "https://www.census.gov/construction/bps/schedule.html"
 RELEASE_TIME = time(8)

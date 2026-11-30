@@ -1,4 +1,4 @@
-"""Regenerate tests/fixtures/hex_cases.json, the golden hex-grid cases shared with web/js/hex.js.
+"""Regenerate tests/fixtures/hex_cases.json, the golden hex-grid cases test_js_parity runs through web/js/hex.js.
 
     uv run python tests/make_hex_fixture.py
 

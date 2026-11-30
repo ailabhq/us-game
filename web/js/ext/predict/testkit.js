@@ -419,7 +419,7 @@ export const gasQuestion = (code, extra = {}) => {
   for (let i = 0; i < 60; i++, day += 7 * 86400000) history.push({ period: new Date(day).toISOString().slice(0, 10), value: 3 + (i % 5) * 0.05 });
   return {
     id: `EIA-${code}/2027-01-25`, period: "2027-01-25", scale: 0.1, history,
-    series: { id: `EIA-${code}`, source: "eia", source_name: "EIA gasoline prices", non_negative: true, place: { kind: "state", id: "06", name: `State ${code}`, state: code }, unit: "dollars per gallon", decimals: 3, adjustment: "NSA", cadence: "weekly", week_ends: "Monday" },
+    series: { id: `EIA-${code}`, source: "eia", source_name: "EIA gasoline prices", label: "Regular gasoline price", non_negative: true, place: { kind: "state", id: "06", name: `State ${code}`, state: code }, unit: "dollars per gallon", decimals: 3, adjustment: "NSA", cadence: "weekly", week_ends: "Monday" },
     release: { id: "eia-2027-01-26", at: "2027-01-26T15:00:00.000Z" },
     naive: { value: 3.1, period: "2027-01-18", seasonal_year: 2026, years_back: 1 },
     spread: { low: 3.0, median: 3.1, high: 3.25 },
@@ -534,7 +534,7 @@ export function weekFiles(over = {}) {
       weekQuestion("OH", { kind: "state", id: "39", name: "Ohio", state: "OH" }, eia),
       {
         ...weekQuestion("AR", { kind: "state", id: "05", name: "Arkansas", state: "AR" }, dol), id: "DOL-AR/2026-12-05", period: "2026-12-05", scale: 100,
-        series: { id: "DOL-AR", source: "dol_claims", source_name: "DOL weekly claims", non_negative: true, place: { kind: "state", id: "05", name: "Arkansas", state: "AR" }, unit: "initial claims", decimals: 0, adjustment: "NSA", cadence: "weekly", week_ends: "Saturday" },
+        series: { id: "DOL-AR", source: "dol_claims", source_name: "DOL weekly claims", label: "Initial jobless claims", non_negative: true, place: { kind: "state", id: "05", name: "Arkansas", state: "AR" }, unit: "initial claims", decimals: 0, adjustment: "NSA", cadence: "weekly", week_ends: "Saturday" },
         naive: { value: 2000, period: "2026-11-28", seasonal_year: 2025, years_back: 1 }, spread: { low: 1800, median: 2000, high: 2300 },
         history: gasQuestion("AR").history.map((h) => ({ ...h, value: Math.round(h.value * 640) })),
       },

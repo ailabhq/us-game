@@ -1,7 +1,7 @@
 import { publishedForecast, receiptOf } from "./canonical.js";
 import { fail, iso, now, readJson } from "./http.js";
 import { requirePlayer } from "./session.js";
-import { turnPattern } from "./util.js";
+import { TURN_ID } from "../../web/js/ext/predict/link.js";
 
 const maxRationaleLength = 1000;
 const maxModelLength = 200;
@@ -102,7 +102,7 @@ async function getForecast(request, env, params) {
 
 export function turnOf(request) {
   const turn = new URL(request.url).searchParams.get("turn");
-  if (!turnPattern.test(turn ?? "")) throw fail("bad_query");
+  if (!TURN_ID.test(turn ?? "")) throw fail("bad_query");
   return turn;
 }
 

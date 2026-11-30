@@ -64,6 +64,41 @@ class CronWeekdays(unittest.TestCase):
         self.assertNotIn("worker/wrangler.toml | numeric weekday", guards.scan_cron_weekdays().found)
 
 
+class KeepInSync(unittest.TestCase):
+    def lines(self, src):
+        return [line for line, _ in guards.synced_in(src)]
+
+    def test_a_comment_that_ties_one_file_to_another_is_found(self):
+        src = (
+            "// Mirrors pipeline/core/hexgrid.py, keep the two in sync.\n"
+            "// A copy of the table in game/feeds.py.\n"
+            "# the same labels as in web/js/ext/predict/data.js\n"
+            "// these must match the Worker's list\n"
+            "// Keep in step with the pipeline\n"
+        )
+        self.assertEqual(self.lines(src), [1, 2, 3, 4, 5])
+
+    def test_ordinary_uses_of_the_same_words_pass(self):
+        src = (
+            "// Sprites are never mirrored: the light comes from the upper left.\n"
+            "// Both keep the output the same, within two levels.\n"
+            "// A copy of Naive counts as no Forecast.\n"
+            "// Same as before, but faster.\n"
+            "const synced = true; // the clock is in the same place\n"
+        )
+        self.assertEqual(self.lines(src), [])
+
+    def test_any_finding_fails_with_its_location_and_the_fix(self):
+        scan = guards.Scan()
+        scan.add("web/js/a.js | // keep in sync", "web/js/a.js:1", "// keep in sync")
+        fails, _ = guards.judge("keep-in-sync", scan, {})
+        self.assertIn("FAIL keep-in-sync  web/js/a.js:1", fails[0])
+        self.assertTrue(fails[-1].lstrip().startswith("fix:"))
+
+    def test_the_checked_in_code_has_none(self):
+        self.assertEqual(guards.scan_sync().found, {})
+
+
 class Ratchet(unittest.TestCase):
     def scan(self, key, count, where="web/js/a.js:3"):
         s = guards.Scan()

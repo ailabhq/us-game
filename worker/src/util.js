@@ -1,7 +1,5 @@
 const encoder = new TextEncoder();
 
-export const turnPattern = /^\d{4}-W\d{2}$/;
-
 const uniqueFailure = /UNIQUE constraint failed: ([^:]+)/;
 
 export function base64url(bytes) {
