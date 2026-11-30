@@ -19,7 +19,7 @@ name: game-lock
 # pick the job: `gh workflow run game-lock.yml -f job=commit` or `-f job=upgrade`.
 on:
   schedule:
-    - cron: "*/20 4-12 * * 1"
+    - cron: "*/20 4-12 * * MON"
     - cron: "35 * * * *"
   workflow_dispatch:
     inputs:
