@@ -1,14 +1,12 @@
 {
   "copies": {
     "game/sources/bls_ces.py <> game/sources/bls_laus.py": 61,
-    "web/js/ext/advisors/core/fmt.js <> web/js/ui/yieldReport.js": 17,
     "web/js/ext/advisors/core/frame.js <> web/js/main.js": 18,
     "web/js/ext/advisors/views/knowledge.js <> web/js/ext/advisors/views/prosperity.js": 6,
     "web/js/ext/cityView/mapLayer.js <> web/js/ext/cityView/mapLayer.js": 12,
     "web/js/ext/cityView/mapLayer.js <> web/js/ext/predict/pills.js": 8,
     "web/js/ext/cityView/mapLayer.js <> web/js/render/banners.js": 7,
     "web/js/ext/predict/pills.js <> web/js/render/banners.js": 9,
-    "web/js/ext/predict/release.js <> web/js/ext/predict/release.js": 7,
     "web/js/ext/predict/routes.js <> worker/src/pages.js": 6,
     "web/js/icons.js <> web/js/render/banners.js": 7,
     "web/js/render/art/city.js <> web/js/render/art/city.js": 10,
@@ -27,7 +25,7 @@
     "default": 2400,
     "files": {
       "web/js/main.js": 1439,
-      "web/js/ext/predict/sheet.js": 1023,
+      "web/js/ext/predict/sheet.js": 1009,
       "game/__main__.py": 755
     }
   },

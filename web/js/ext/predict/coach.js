@@ -2,6 +2,8 @@
 // device. The strip is dismissed for good by the first Draft. The marks go one at a time, in order, and the first
 // goes with the first Draft too.
 
+import { readJson, writeJson } from "../../storage.js";
+
 const KEY = "predict:coach";
 
 export const MARKS = [
@@ -18,19 +20,9 @@ export const AGENT_LINK = { href: "/agents.md", text: "Bring an Agent → agents
 
 export function createCoach({ storage }) {
   let state = { strip: false, marks: [] };
-  try {
-    const saved = JSON.parse(storage.getItem(KEY) ?? "null");
-    if (saved) state = { strip: saved.strip === true, marks: Array.isArray(saved.marks) ? saved.marks : [] };
-  } catch {
-    /* unreadable: the help shows again */
-  }
-  const save = () => {
-    try {
-      storage.setItem(KEY, JSON.stringify(state));
-    } catch {
-      /* private mode: it shows again next visit */
-    }
-  };
+  const saved = readJson(storage, KEY);
+  if (saved) state = { strip: saved.strip === true, marks: Array.isArray(saved.marks) ? saved.marks : [] };
+  const save = () => void writeJson(storage, KEY, state);
   const dismiss = (id) => {
     if (!state.marks.includes(id)) {
       state = { ...state, marks: [...state.marks, id] };

@@ -7,6 +7,7 @@ import { createTable } from "../core/table.js";
 import { createScatter } from "../core/scatter.js";
 import { section, segmented, selectBox, sourcesHtml, frameBtn } from "../core/view.js";
 import { rowsHighlight, extendData } from "../core/data.js";
+import { deviceStorage, readJson, writeJson } from "../../../storage.js";
 
 const DEFAULT_COLS = {
   states: ["population", "growth", "gdp_pc", "median_income", "unemployment"],
@@ -35,8 +36,9 @@ const OPS = { num: [">", "≥", "<", "≤", "="], text: ["=", "contains", "≠"]
 
 // Remember the explorer's setup per viewer (a convenience; the page works without it).
 const STORE = "advisors.explorer.v1";
-const load = () => { try { return JSON.parse(localStorage.getItem(STORE) || "null"); } catch { return null; } };
-const save = (s) => { try { localStorage.setItem(STORE, JSON.stringify(s)); } catch { /* private mode */ } };
+const store = deviceStorage();
+const load = () => readJson(store, STORE);
+const save = (s) => void writeJson(store, STORE, s);
 
 export async function mount(ctx) {
   const { app, data, el, link } = ctx;

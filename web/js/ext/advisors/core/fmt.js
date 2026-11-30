@@ -1,24 +1,10 @@
 // Number formatting for the advisor kit, built on web/js/format.js.
 // Formats follow lenses.json / counties.json: int | usd | pct (0..1 fraction) | float | minutes | years | km2 | text,
 // plus a few of our own: money (compact $), signed (signed %), lq (×1.23), mw, count, ratio (×4.2).
-import { compact, dollars, int, money, pct } from "../../../format.js";
+import { compact, count3, dollars, int, money, pct, signedPct } from "../../../format.js";
 import { fin } from "./util.js";
 
-export { compact, dollars, int, money, pct };
-
-export const signedPct = (g, d = 1) => (fin(g) ? `${g >= 0 ? "+" : "−"}${Math.abs(g * 100).toFixed(d)}%` : "–");
-
-// Counts to three significant figures (1.12M vs 1.11M rather than 1.1M twice).
-export function count3(n) {
-  if (!fin(n)) return "–";
-  const a = Math.abs(n);
-  const sig = (d, unit) => (n / d).toFixed(a / d >= 100 ? 0 : a / d >= 10 ? 1 : 2) + unit;
-  if (a >= 1e12) return sig(1e12, "T");
-  if (a >= 1e9) return sig(1e9, "B");
-  if (a >= 1e6) return sig(1e6, "M");
-  if (a >= 1e4) return sig(1e3, "K");
-  return int(n);
-}
+export { compact, count3, dollars, int, money, pct, signedPct };
 
 export const mw = (v) => (fin(v) ? (Math.abs(v) >= 10000 ? `${(v / 1000).toFixed(v >= 1e5 ? 0 : 1)} GW` : `${int(v)} MW`) : "–");
 

@@ -7,7 +7,7 @@
 // controls (a name, an owner) is stripped of control and bidi characters in the spec, and canvas text is never markup.
 import { CAPTION_H, IMG_H, IMG_W, siteLabel } from "../../app/share.js";
 import { etLabel, formatValue, periodLabel } from "./data.js";
-import { pointsSign, pointsText, scoreText, shownName, valueText, verdict } from "./results.js";
+import { pointsNumber, pointsSign, pointsText, scoreText, shownName, valueText, verdict } from "./results.js";
 
 export const CARD = { w: IMG_W, h: IMG_H, caption: CAPTION_H, body: IMG_H - CAPTION_H };
 export const SCENARIO_STAMP = "Scenario \u00b7 practice";
@@ -240,7 +240,7 @@ function drawBars(ctx, bars, box) {
       const pos = b.points >= 0;
       ctx.fillStyle = SIGN_COLOR[pointsSign(b.points) + 1];
       ctx.fillRect(cx - bw / 2, pos ? zero - h : zero, bw, h);
-      text(ctx, pointsText(b.points).replace(" pts", ""), cx, pos ? zero - h - 10 : zero + h + 26, { font: `bold 22px ${SANS}`, align: "center", max: slot - 6 });
+      text(ctx, pointsNumber(b.points), cx, pos ? zero - h - 10 : zero + h + 26, { font: `bold 22px ${SANS}`, align: "center", max: slot - 6 });
     } else {
       ctx.save();
       ctx.setLineDash(b.state === "void" ? [8, 6] : []);

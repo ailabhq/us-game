@@ -1,6 +1,7 @@
 // Lens dock: a quick row (Terrain + the 3 most recent lenses), a grouped lens picker, and a rich legend with a
 // histogram of hex values whose ramp can be hovered or dragged to highlight a band of values on the map.
 import { compact, esc } from "../format.js";
+import { deviceStorage, readJson, writeJson } from "../storage.js";
 import { lensScale } from "../world.js";
 import { rampColor, parseHex } from "../color.js";
 import { icon, glyph } from "./icon.js";
@@ -57,17 +58,12 @@ const BINS = 40;
 const HOVER_HALF = 0.08; // half-width of the hover band, in ramp units
 const QUANT = 80; // band edges snap to 1/80 of the ramp so tiny mouse moves don't re-render the map
 
+const store = deviceStorage();
 const loadRecent = () => {
-  try {
-    const v = JSON.parse(localStorage.getItem(RECENT_KEY) || "null");
-    return Array.isArray(v) ? v.filter((x) => typeof x === "string") : null;
-  } catch {
-    return null;
-  }
+  const v = readJson(store, RECENT_KEY);
+  return Array.isArray(v) ? v.filter((x) => typeof x === "string") : null;
 };
-const saveRecent = (ids) => {
-  try { localStorage.setItem(RECENT_KEY, JSON.stringify(ids)); } catch { /* private mode: fine */ }
-};
+const saveRecent = (ids) => void writeJson(store, RECENT_KEY, ids);
 
 /**
  * opts: {lenses (lenses.json), sources (sources.json list), w (prepared world), onPick(lens|null), onBand(band|null)}

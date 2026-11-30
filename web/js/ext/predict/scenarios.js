@@ -2,8 +2,10 @@
 // the first Prints in the packet. Nothing here reaches the Worker, the League or league.json. The best and latest Points
 // of each Scenario live in this device's localStorage under their own keys.
 import { esc } from "../../format.js";
-import { createDrafts, effective, memoryStorage } from "./drafts.js";
+import { memoryStorage, readJson, writeJson } from "../../storage.js";
+import { createDrafts, effective } from "./drafts.js";
 import { etLabel, formatValue, periodLabel } from "./data.js";
+import { pointsNumber, verdict } from "./results.js";
 import { forecast, pointForecast, settle } from "./scoring.js";
 
 /** The label on every Scenario screen (#17 point 8). */
@@ -20,12 +22,6 @@ const FOREVER = Number.MAX_SAFE_INTEGER;
 export const MAX_VALUE = 1e9;
 
 const isNum = (x) => typeof x === "number" && Number.isFinite(x);
-
-/** Points as a Scenario shows them: whole Points, a plus sign above zero, and thousands separators. */
-export function formatPoints(p) {
-  const r = Math.round(p);
-  return r === 0 ? "0" : `${r > 0 ? "+" : "-"}${Math.abs(r).toLocaleString("en-US")}`;
-}
 
 /** A Scenario's Drafts. They are never stored, so a reload starts blank. */
 export function createScenarioDrafts(scenario) {
@@ -73,12 +69,8 @@ export function createPlay(scenario) {
 /** The best and latest Points of each Scenario, one localStorage key each. A key that does not read back is no record. */
 export function createResults({ storage }) {
   const read = (id) => {
-    try {
-      const blob = JSON.parse(storage.getItem(KEY_PREFIX + id) ?? "null");
-      return blob?.v === 1 && isNum(blob.best) && isNum(blob.latest) ? { best: blob.best, latest: blob.latest } : null;
-    } catch {
-      return null;
-    }
+    const blob = readJson(storage, KEY_PREFIX + id);
+    return blob?.v === 1 && isNum(blob.best) && isNum(blob.latest) ? { best: blob.best, latest: blob.latest } : null;
   };
   return {
     get: read,
@@ -90,11 +82,7 @@ export function createResults({ storage }) {
       const old = read(id);
       if (!isNum(total)) return old;
       const next = { best: old ? Math.max(old.best, total) : total, latest: total };
-      try {
-        storage.setItem(KEY_PREFIX + id, JSON.stringify({ v: 1, ...next }));
-      } catch {
-        /* private mode or a full disk: the result shows this once and is not kept */
-      }
+      writeJson(storage, KEY_PREFIX + id, { v: 1, ...next });
       return next;
     },
   };
@@ -102,7 +90,7 @@ export function createResults({ storage }) {
 
 /** "best +12 · latest +3 · practice, not counted", or "not played yet · practice, not counted". */
 export const recordText = (rec) =>
-  `${rec ? `best ${formatPoints(rec.best)} · latest ${formatPoints(rec.latest)}` : "not played yet"} · practice, not counted`;
+  `${rec ? `best ${pointsNumber(rec.best)} · latest ${pointsNumber(rec.latest)}` : "not played yet"} · practice, not counted`;
 
 /** The Scenario list: one button per Scenario with its brief and record. `activeId` marks the one being played. */
 export function listHtml(index, results, activeId) {
@@ -125,7 +113,7 @@ function yoursText(c) {
   const d = q.series.decimals;
   if (!mine) return "Not answered, counts as Naive";
   if (mine.low === mine.high) return `Forecast ${formatValue(mine.median, d)}`;
-  const caught = answer.print >= mine.low && answer.print <= mine.high;
+  const caught = verdict(mine, answer.print) === "caught";
   return `Range ${formatValue(mine.low, d)} to ${formatValue(mine.high, d)}, median ${formatValue(mine.median, d)}, ${caught ? "caught" : "missed"} the Print`;
 }
 
@@ -139,8 +127,8 @@ export function cardHtml(c, i) {
       <p class="pr-printline">Print <b data-pr="print" data-value="${esc(answer.print)}">${esc(formatValue(answer.print, d))}</b> <small>${esc(q.series.unit)}${esc(seen)}</small></p>
       <p class="pr-yours" data-pr="yours">${esc(yoursText(c))}</p>
       <div class="pr-pts">
-        <span class="pr-pt">You <b data-pr="points">${esc(formatPoints(c.yours.points))}</b></span>
-        <span class="pr-pt pr-pt-spread">Spread <b data-pr="spread-points">${esc(formatPoints(c.spread.points))}</b></span>
+        <span class="pr-pt">You <b data-pr="points">${esc(pointsNumber(c.yours.points))}</b></span>
+        <span class="pr-pt pr-pt-spread">Spread <b data-pr="spread-points">${esc(pointsNumber(c.spread.points))}</b></span>
       </div>
       <p class="pr-score">Score ${esc(score3(c.yours.score))} · Naive ${esc(score3(c.yours.scoreNaive))} · Spread ${esc(score3(c.spread.score))}</p>
       <p class="pr-happened" data-pr="happened">${esc(answer.happened)}</p>
@@ -155,8 +143,8 @@ export function resultsHtml({ title, result, record, hasTurn, share = false }) {
   return `<section class="pr-results" data-pr="results">
       <h2 class="pr-q" tabindex="-1">${esc(title)}: results</h2>
       <p class="pr-sub" data-pr="scenario-label">${esc(SCENARIO_LABEL)}</p>
-      <p class="pr-total">You <b data-pr="total-points" data-points="${result.total.toFixed(6)}">${esc(formatPoints(result.total))}</b>
-        <span class="pr-pt-spread">Spread <b data-pr="total-spread">${esc(formatPoints(result.spreadTotal))}</b></span>
+      <p class="pr-total">You <b data-pr="total-points" data-points="${result.total.toFixed(6)}">${esc(pointsNumber(result.total))}</b>
+        <span class="pr-pt-spread">Spread <b data-pr="total-spread">${esc(pointsNumber(result.spreadTotal))}</b></span>
         <small data-pr="total-record">${esc(recordText(record))}</small></p>
       <ol class="pr-cards">${result.cards.map(cardHtml).join("")}</ol>
       <nav class="pr-nav">

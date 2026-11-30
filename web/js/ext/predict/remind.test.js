@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { FEED_PATH, LOCKS_PATH, OFFER_TEXT, createRemind, remindLineHtml, remindLinks, remindLinksHtml, remindOfferHtml } from "./remind.js";
-import { createDocument, recordingStorage } from "./testkit.js";
+import { createDocument, recordingStorage, refusingStorage } from "./testkit.js";
 
 test("the three links are built from the page's own origin and point at the pipeline's files", () => {
   const l = remindLinks("https://usgame.test");
@@ -62,8 +62,7 @@ test("nothing is shown until a save earns it, and an earned offer shows once, ev
 });
 
 test("a storage that refuses or holds junk still shows an earned offer on this page, and never throws", () => {
-  const refusing = { getItem: () => { throw new Error("denied"); }, setItem: () => { throw new Error("denied"); } };
-  const remind = createRemind({ storage: refusing });
+  const remind = createRemind({ storage: refusingStorage() });
   remind.earn();
   assert.equal(remind.show(), true);
   assert.equal(remind.show(), false);

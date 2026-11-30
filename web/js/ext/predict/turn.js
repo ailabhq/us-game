@@ -1,10 +1,11 @@
 // The open Turn on the map: the Turn chip, the sheet, the Drafts and the account. index.js loads this module after the
 // "extensions" event, so none of this is on the boot path.
+import { deviceStorage } from "../../storage.js";
 import { createApi } from "./api.js";
-import { createChip } from "./chip.js";
+import { createChip, questionCounts } from "./chip.js";
 import { createCoach } from "./coach.js";
 import { createData } from "./data.js";
-import { createDrafts, memoryStorage } from "./drafts.js";
+import { createDrafts } from "./drafts.js";
 import { createLenses } from "./lenses.js";
 import { createPlace } from "./place.js";
 import { createPills } from "./pills.js";
@@ -13,7 +14,7 @@ import { createRemind } from "./remind.js";
 import { createSharedWeek, leaveRoute, parseRoute, planRoute } from "./routes.js";
 import { createScenarioDrafts, createScenarios } from "./scenarios.js";
 import { createShare } from "./share.js";
-import { createSheet, questionCounts, screenFromHash, screenToHash } from "./sheet.js";
+import { createSheet, screenFromHash, screenToHash } from "./sheet.js";
 import { createWeekData } from "./week.js";
 
 const RECHECK_MS = 5 * 60_000;
@@ -28,17 +29,6 @@ function loadStyles() {
   });
   document.head.appendChild(link);
   return ready;
-}
-
-/** localStorage, or an in-memory stand-in when the browser refuses it. */
-function deviceStorage() {
-  try {
-    const s = globalThis.localStorage;
-    s.getItem("predict:probe");
-    return s;
-  } catch {
-    return memoryStorage();
-  }
 }
 
 /**

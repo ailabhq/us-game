@@ -1,31 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { keysOf, memoryStorage } from "../../storage.js";
 import { normalizeScenario } from "./data.js";
-import { MAX_VALUE, SCENARIO_LABEL, createPlay, createResults, createScenarioDrafts, formatPoints, listHtml, recordText, resultsHtml, scoreScenario } from "./scenarios.js";
+import { MAX_VALUE, SCENARIO_LABEL, createPlay, createResults, createScenarioDrafts, listHtml, recordText, resultsHtml, scoreScenario } from "./scenarios.js";
+import { pointsNumber } from "./results.js";
 import { pointForecast, settle } from "./scoring.js";
 
 const ROOT = new URL("../../../data/game/scenarios/", import.meta.url);
 const IDS = ["warmup-2019", "lockdown-claims-2020", "payroll-crash-2020", "gas-spike-2022"];
 const load = (id) => normalizeScenario(JSON.parse(readFileSync(new URL(`${id}.json`, ROOT), "utf8")));
 const X = "<img src=x onerror=window.__xss=1>";
-
-const memory = () => {
-  const map = new Map();
-  return { getItem: (k) => map.get(k) ?? null, setItem: (k, v) => void map.set(k, String(v)), removeItem: (k) => void map.delete(k), keys: () => [...map.keys()] };
-};
-
-const exact = (q) => ({ median: q.print, low: q.print, high: q.print });
-
-test("Points read as whole numbers with a sign and thousands separators", () => {
-  assert.equal(formatPoints(97.7778), "+98");
-  assert.equal(formatPoints(-697.78), "-698");
-  assert.equal(formatPoints(0), "0");
-  assert.equal(formatPoints(0.4), "0");
-  assert.equal(formatPoints(-0.4), "0");
-  assert.equal(formatPoints(14249.2), "+14,249");
-  assert.equal(formatPoints(-14249.6), "-14,250");
-});
 
 test("a perfect forecast on every committed Question gives Points the sheet can print", () => {
   let widest = "";
@@ -38,9 +23,9 @@ test("a perfect forecast on every committed Question gives Points the sheet can 
     });
     for (const c of result.cards) {
       assert.ok(Math.abs(c.yours.score) < 1e-9, `${c.q.id} scores 0 on its own Print`);
-      for (const text of [formatPoints(c.yours.points), formatPoints(c.spread.points)]) if (text.length > widest.length) widest = text;
+      for (const text of [pointsNumber(c.yours.points), pointsNumber(c.spread.points)]) if (text.length > widest.length) widest = text;
     }
-    for (const text of [formatPoints(result.total), formatPoints(result.spreadTotal)]) if (text.length > widest.length) widest = text;
+    for (const text of [pointsNumber(result.total), pointsNumber(result.spreadTotal)]) if (text.length > widest.length) widest = text;
   }
   assert.ok(widest.length <= 9, `the widest Points string is ${widest}`);
   assert.ok(widest.length >= 7, `the data does reach the thousands: ${widest}`);
@@ -96,7 +81,7 @@ test("the play hands the sheet the model and the way to settle, and not the Prin
 });
 
 test("best and latest are kept under the Scenario's own keys and nothing else is touched", () => {
-  const storage = memory();
+  const storage = memoryStorage();
   storage.setItem("predict:drafts:2026-W49", "{}");
   const results = createResults({ storage });
   assert.equal(results.get("warmup-2019"), null);
@@ -106,12 +91,12 @@ test("best and latest are kept under the Scenario's own keys and nothing else is
   assert.deepEqual(results.record("warmup-2019", -50), { best: 300, latest: -50 });
   assert.deepEqual(results.get("warmup-2019"), { best: 300, latest: -50 });
   assert.equal(results.get("gas-spike-2022"), null, "each Scenario has its own record");
-  assert.deepEqual(storage.keys().sort(), ["predict:drafts:2026-W49", "predict:scenario:warmup-2019"]);
+  assert.deepEqual(keysOf(storage).sort(), ["predict:drafts:2026-W49", "predict:scenario:warmup-2019"]);
   assert.equal(storage.getItem("predict:drafts:2026-W49"), "{}");
 });
 
 test("a record that does not read back is no record, and a full disk loses only the saving", () => {
-  const storage = memory();
+  const storage = memoryStorage();
   const results = createResults({ storage });
   for (const bad of ["{", "null", '{"v":2,"best":1,"latest":1}', '{"v":1,"best":"1","latest":1}', '{"v":1,"best":1}']) {
     storage.setItem("predict:scenario:warmup-2019", bad);
@@ -122,9 +107,10 @@ test("a record that does not read back is no record, and a full disk loses only 
 });
 
 test("the record reads best, latest and that it does not count", () => {
-  assert.equal(recordText({ best: 120.4, latest: -3.2 }), "best +120 · latest -3 · practice, not counted");
+  assert.equal(recordText({ best: 120.4, latest: -3.2 }), "best +120 · latest \u22123 · practice, not counted");
   assert.equal(recordText(null), "not played yet · practice, not counted");
   assert.equal(recordText({ best: 1234.5, latest: 1234.5 }), "best +1,235 · latest +1,235 · practice, not counted");
+  assert.equal(recordText({ best: -0.5, latest: -14.5 }), "best \u22121 · latest \u221215 · practice, not counted");
 });
 
 const INDEX = [
@@ -172,12 +158,12 @@ test("a result card escapes the Question's own text and the note", () => {
 });
 
 test("a first play that scores below zero is recorded as the best, not clamped at zero", () => {
-  const results = createResults({ storage: memory() });
+  const results = createResults({ storage: memoryStorage() });
   assert.deepEqual(results.record("warmup-2019", -250.5), { best: -250.5, latest: -250.5 });
   assert.deepEqual(results.get("warmup-2019"), { best: -250.5, latest: -250.5 });
   assert.deepEqual(results.record("warmup-2019", -300), { best: -250.5, latest: -300 }, "a worse negative play keeps the better one");
   assert.deepEqual(results.record("warmup-2019", -100), { best: -100, latest: -100 }, "and a better negative play beats it");
-  assert.equal(recordText(results.get("warmup-2019")), "best -100 · latest -100 · practice, not counted");
+  assert.equal(recordText(results.get("warmup-2019")), "best \u2212100 · latest \u2212100 · practice, not counted");
 });
 
 test("a total of cards with both signs counts every card, and so does Spread's", () => {
@@ -201,10 +187,10 @@ test("a total of cards with both signs counts every card, and so does Spread's",
 });
 
 test("a total that is not a finite number is never recorded, and the earlier record stays", () => {
-  const storage = memory();
+  const storage = memoryStorage();
   const results = createResults({ storage });
   for (const bad of [-Infinity, Infinity, NaN, null, undefined, "12"]) assert.equal(results.record("warmup-2019", bad), null, `${bad} with no record`);
-  assert.deepEqual(storage.keys(), [], "nothing was written");
+  assert.deepEqual(keysOf(storage), [], "nothing was written");
   results.record("warmup-2019", 80);
   const before = storage.getItem("predict:scenario:warmup-2019");
   for (const bad of [-Infinity, Infinity, NaN, null, undefined, "12"]) {
@@ -222,10 +208,21 @@ test("the largest figure a field takes still scores to Points a card can hold", 
       const result = scoreScenario(s, () => ({ median: sign * MAX_VALUE, low: sign * MAX_VALUE, high: sign * MAX_VALUE }));
       assert.ok(Number.isFinite(result.total) && Number.isFinite(result.spreadTotal), `${id}: finite`);
       for (const c of result.cards) assert.ok(Number.isFinite(c.yours.points), `${c.q.id}: finite`);
-      for (const text of [result.total, result.spreadTotal, ...result.cards.map((c) => c.yours.points)].map(formatPoints)) {
+      for (const text of [result.total, result.spreadTotal, ...result.cards.map((c) => c.yours.points)].map(pointsNumber)) {
         if (text.length > widest.length) widest = text;
       }
     }
   }
   assert.ok(widest.length <= 24, `the widest Points string is ${widest}`);
+});
+
+test("a Scenario's Points read as the Turn's do: whole, a half rounded away from zero, and a real minus", () => {
+  const s = load("warmup-2019");
+  const result = { ...scoreScenario(s, () => null), total: -14.5, spreadTotal: 14.5 };
+  const record = { best: -0.5, latest: -14.5 };
+  const html = resultsHtml({ title: s.title, result, record, hasTurn: false });
+  assert.match(html, /data-pr="total-points"[^>]*>\u221215</);
+  assert.match(html, /data-pr="total-spread"[^>]*>\+15</);
+  assert.ok(html.includes(recordText(record)), "the card shows the record the one writer produces");
+  assert.ok(!/>-\d/.test(html), "no hyphen stands in for a minus");
 });

@@ -17,6 +17,7 @@ import { createBannerFocus } from "./bannerFocus.js";
 import { render, goToSection } from "./screen.js";
 import { icon } from "../../ui/icon.js";
 import { esc } from "../../format.js";
+import { deviceStorage, readJson, writeJson } from "../../storage.js";
 
 const MODE = "city";
 const CSS_HREF = new URL("../../../css/cityview.css", import.meta.url).href;
@@ -190,10 +191,9 @@ export async function install(app) {
   // desktop the "districts are schematic" line stays visible while folded; on phones only the one line shows.
   const LEGEND_KEY = "cityview.legendOpen";
   let legendOpen = null; // null: not chosen by the viewer yet
-  try {
-    const v = localStorage.getItem(LEGEND_KEY);
-    if (v === "1" || v === "0") legendOpen = v === "1";
-  } catch { /* storage blocked */ }
+  const legendStore = deviceStorage();
+  const stored = readJson(legendStore, LEGEND_KEY);
+  if (stored === 1 || stored === 0) legendOpen = stored === 1;
 
   function updateLegend(m) {
     if (!cv.legend) {
@@ -203,7 +203,7 @@ export async function install(app) {
       cv.legend.addEventListener("click", (e) => {
         if (!e.target.closest(".cv-ml-i")) return;
         legendOpen = !cv.legend.classList.contains("open");
-        try { localStorage.setItem(LEGEND_KEY, legendOpen ? "1" : "0"); } catch { /* storage blocked */ }
+        writeJson(legendStore, LEGEND_KEY, legendOpen ? 1 : 0);
         setLegendOpen(legendOpen);
       });
       document.body.appendChild(cv.legend);

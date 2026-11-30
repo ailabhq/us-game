@@ -3,6 +3,7 @@
 // three ways to subscribe, from the page's own origin, and remembers, per device, that the first-save offer was earned
 // and that it was shown.
 import { esc } from "../../format.js";
+import { readJson, writeJson } from "../../storage.js";
 
 const KEY = "predict:remind";
 export const LOCKS_PATH = "/data/game/locks.ics";
@@ -45,20 +46,8 @@ export function remindLineHtml(origin) {
  */
 export function createRemind({ storage }) {
   let earned = false;
-  const read = () => {
-    try {
-      return JSON.parse(storage.getItem(KEY) ?? "null");
-    } catch {
-      return null;
-    }
-  };
-  const write = (state) => {
-    try {
-      storage.setItem(KEY, JSON.stringify({ v: 1, ...state }));
-    } catch {
-      /* private mode: the offer holds for this page and is gone after a reload */
-    }
-  };
+  const read = () => readJson(storage, KEY);
+  const write = (state) => void writeJson(storage, KEY, { v: 1, ...state });
   return {
     /** A Player's first save landed. Does nothing on a device that has already shown the offer. */
     earn() {

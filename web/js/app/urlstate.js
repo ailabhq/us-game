@@ -1,5 +1,6 @@
 // Shareable URL state:  #lens=income&city=35620&state=06&at=x,y,zoom
 //   at = map-km centre (rounded) and zoom as log2(scale / home-fit scale), so a link frames the same area on any screen.
+// createHashState (api.js) reads and writes it, and adds the keys that extensions register.
 
 export function parseHash(hash) {
   const p = new URLSearchParams(String(hash || "").replace(/^#/, ""));

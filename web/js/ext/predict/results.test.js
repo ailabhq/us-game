@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { pointsSign, pointsText, resultLine, scoreText, valueText, verdict } from "./results.js";
+import { pointsNumber, pointsSign, pointsText, resultLine, scoreText, signName, valueText, verdict } from "./results.js";
 
 const gas = { unit: "dollars per gallon", decimals: 3 };
 const rate = { unit: "percent", decimals: 1 };
@@ -13,6 +13,17 @@ test("Points lead the line, signed, whole and with a real minus", () => {
   assert.equal(pointsText(-0.3), "0 pts", "a value that rounds to zero carries no sign");
   assert.equal(pointsText(1234.6), "+1,235 pts");
   assert.deepEqual([76, -24, 0, -0.3].map(pointsSign), [1, -1, 0, 0], "the colour follows the text");
+});
+
+test("Points as a number alone round a half away from zero, so a gain and a loss of the same size read alike", () => {
+  const read = [97.7778, -697.78, 0, 0.4, -0.4, 14.5, -14.5, 0.5, -0.5, 14249.2, -14249.6].map(pointsNumber);
+  assert.deepEqual(read, ["+98", "\u2212698", "0", "0", "0", "+15", "\u221215", "+1", "\u22121", "+14,249", "\u221214,250"]);
+  assert.ok(!read.some((t) => t.includes("-")), "the minus is the real one, never a hyphen");
+  for (const p of [97.7778, -14.5, 0.4, -0.5, 1234.6]) assert.equal(pointsText(p), `${pointsNumber(p)} pts`, "the line and the bare number are one formatter");
+});
+
+test("the sign a hook carries is the sign the Points show", () => {
+  assert.deepEqual([76, 0.5, -24, -0.5, 0, 0.4, -0.4].map(signName), ["pos", "pos", "neg", "neg", "zero", "zero", "zero"]);
 });
 
 test("a caught Print with negative Points leads with the loss, then says it was caught", () => {

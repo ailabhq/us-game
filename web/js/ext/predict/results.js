@@ -8,17 +8,23 @@ const MINUS = "\u2212";
 /** A whole number of points, with a half rounded away from zero so +14.5 and -14.5 read alike. */
 export const wholePoints = (points) => Math.sign(points) * Math.round(Math.abs(points)) || 0;
 
-/** "+76 pts", "−24 pts" or "0 pts". A value that rounds to 0 carries no sign. */
-export function pointsText(points) {
+/** "+76", "−24" or "0": Points as a number alone. A value that rounds to 0 carries no sign. */
+export function pointsNumber(points) {
   const n = wholePoints(points);
-  return n > 0 ? `+${n.toLocaleString("en-US")} pts` : n < 0 ? `${MINUS}${Math.abs(n).toLocaleString("en-US")} pts` : "0 pts";
+  return n > 0 ? `+${n.toLocaleString("en-US")}` : n < 0 ? `${MINUS}${Math.abs(n).toLocaleString("en-US")}` : "0";
 }
+
+/** "+76 pts", "−24 pts" or "0 pts". */
+export const pointsText = (points) => `${pointsNumber(points)} pts`;
 
 /** What a Player is called on a card, in a share and in a link preview: a deleted account is an anonymous Player. */
 export const shownName = (name) => (/^deleted player/i.test(String(name)) ? "anonymous Player" : String(name));
 
 /** -1, 0 or 1 for the sign the Points show, so a colour never disagrees with the text. */
 export const pointsSign = (points) => Math.sign(wholePoints(points));
+
+/** "neg", "zero" or "pos": the sign the Points show, as the name a `data-sign` hook carries. */
+export const signName = (points) => ["neg", "zero", "pos"][pointsSign(points) + 1];
 
 /** A Print or a baseline value in the Series' own unit: "$2.445", "4.3%" or "20,104". */
 export function valueText(series, v) {

@@ -1,18 +1,10 @@
-import { afterEach, test } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { showCellTooltip } from "../../ui/tooltip.js";
-import { createDocument } from "./testkit.js";
+import { createDocument, swapGlobals } from "./testkit.js";
 import { governorsLens, TOP } from "./lenses.js";
 
-const GLOBALS = ["document", "window"];
-const real = new Map(GLOBALS.map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
-afterEach(() => {
-  for (const [k, descriptor] of real) {
-    if (descriptor) Object.defineProperty(globalThis, k, descriptor);
-    else delete globalThis[k];
-  }
-});
-const set = (k, v) => Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
+const set = swapGlobals(["document", "window"]);
 
 const X = "AgentX <img src=x onerror=__xss=1>";
 
