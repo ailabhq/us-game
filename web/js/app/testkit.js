@@ -252,6 +252,14 @@ export async function bootPage(t, { search = "", hash = "", width = 1600, height
   return { app, page, made, loader, widgets, paint: stub.calls, seen };
 }
 
+/** bootPage where the lens file fails the first time it is asked for and arrives on the retry. */
+export function bootWithLateLenses(t) {
+  let tries = 0;
+  return bootPage(t, {
+    loaderOverride: { lenses: async () => (tries++ ? dataLoader().load("data/lenses.json") : { status: "failed", error: "network" }) },
+  });
+}
+
 /** The screen position (css px) of the centre of city `id`'s cell at the camera as it is. */
 export function cityXY(app, id) {
   const c = app.cityById.get(id);

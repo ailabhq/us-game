@@ -1,7 +1,10 @@
 {
   "copies": {
-    "game/sources/bls_ces.py <> game/sources/bls_laus.py": 61,
-    "web/js/ext/advisors/views/knowledge.js <> web/js/ext/advisors/views/prosperity.js": 6,
+    "game/sources/bls_ces.py <> game/sources/bls_laus.py": 60,
+    "web/js/app/coreFiles.test.js <> web/js/app/coreFiles.test.js": 5,
+    "web/js/ext/advisors/core/charts.js <> web/js/ext/advisors/core/charts.js": 5,
+    "web/js/ext/advisors/core/lenses.js <> web/js/ext/advisors/core/lenses.js": 5,
+    "web/js/ext/advisors/views/knowledge.js <> web/js/ext/advisors/views/prosperity.js": 10,
     "web/js/ext/cityView/mapLayer.js <> web/js/ext/cityView/mapLayer.js": 12,
     "web/js/ext/cityView/mapLayer.js <> web/js/ext/predict/pills.js": 8,
     "web/js/ext/cityView/mapLayer.js <> web/js/render/banners.js": 7,
