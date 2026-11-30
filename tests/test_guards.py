@@ -33,6 +33,34 @@ class SwallowedErrors(unittest.TestCase):
         self.assertEqual(self.shapes(src), [])
 
 
+class CronWeekdays(unittest.TestCase):
+    toml = '[triggers]\ncrons = [\n  "*/5 4-6 * * {day}",\n  "0 12 * * *",\n]\n'
+    yaml = "on:\n  schedule:\n    - cron: \"5 4-12 * * {day}\"\n    - cron: '35 * * * *'\n    - cron: 7 0 * * {day} # note\n"
+
+    def test_a_numeric_weekday_is_found_in_both_file_kinds_with_its_line(self):
+        self.assertEqual(guards.numeric_weekdays_in(self.toml.format(day="1"), "worker/wrangler.toml"),
+                         [(3, "*/5 4-6 * * 1")])
+        self.assertEqual(guards.numeric_weekdays_in(self.yaml.format(day="1"), ".github/workflows/x.yml"),
+                         [(3, "5 4-12 * * 1"), (5, "7 0 * * 1")])
+
+    def test_ranges_lists_and_steps_of_numbers_are_found_too(self):
+        for day in ("1-5", "1,3", "*/2", "7"):
+            self.assertEqual(len(guards.numeric_weekdays_in(self.toml.format(day=day), "wrangler.toml")), 1, day)
+
+    def test_named_weekdays_and_a_star_pass(self):
+        for day in ("MON", "MON-FRI", "SUN,WED", "*"):
+            self.assertEqual(guards.numeric_weekdays_in(self.toml.format(day=day), "wrangler.toml"), [], day)
+            self.assertEqual(guards.numeric_weekdays_in(self.yaml.format(day=day), "x.yml"), [], day)
+
+    def test_a_new_numeric_weekday_fails_the_ratchet_and_the_checked_in_crons_pass(self):
+        scan = guards.Scan()
+        scan.add("worker/wrangler.toml | numeric weekday", "worker/wrangler.toml:3", "cron `*/5 4-6 * * 1`")
+        fails, _ = guards.judge("cron-weekdays", scan, {"cron-weekdays": {}})
+        self.assertIn("FAIL cron-weekdays  worker/wrangler.toml:3", fails[0])
+        self.assertEqual(guards.judge("cron-weekdays", guards.scan_cron_weekdays(), guards.load_baseline())[0], [])
+        self.assertNotIn("worker/wrangler.toml | numeric weekday", guards.scan_cron_weekdays().found)
+
+
 class Ratchet(unittest.TestCase):
     def scan(self, key, count, where="web/js/a.js:3"):
         s = guards.Scan()

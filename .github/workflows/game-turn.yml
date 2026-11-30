@@ -13,7 +13,7 @@ name: game-turn
 # per group, so a run that waits while another waits is dropped, and the next cron run does its work.
 on:
   schedule:
-    - cron: "5 4-12 * * 1"
+    - cron: "5 4-12 * * MON"
   workflow_dispatch:
 
 permissions:

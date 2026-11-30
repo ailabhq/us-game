@@ -13,10 +13,10 @@ JANUARY_MONDAY, JULY_MONDAY = date(2027, 1, 11), date(2026, 7, 13)
 
 
 def monday_ticks(workflow: str, day: date) -> list[datetime]:
-    """The UTC times on `day` that a `m h * * 1` cron of the workflow fires. Supports `a-b`, `a,b` and `*/n`."""
+    """The UTC times on `day` that a `m h * * MON` cron of the workflow fires. Supports `a-b`, `a,b` and `*/n`."""
     text = (WORKFLOWS / workflow).read_text(encoding="utf-8")
     ticks = []
-    for minute_field, hour_field in re.findall(r'cron: "([^ ]+) ([^ ]+) \* \* 1"', text):
+    for minute_field, hour_field in re.findall(r'cron: "([^ ]+) ([^ ]+) \* \* MON"', text):
         minutes, hours = field(minute_field, 60), field(hour_field, 24)
         ticks += [datetime(day.year, day.month, day.day, h, m, tzinfo=UTC) for h in hours for m in minutes]
     return sorted(ticks)
