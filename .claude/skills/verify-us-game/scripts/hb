@@ -2,13 +2,17 @@
 """hb: drive the recorded browser of a verification run (needs HB_PORT; `source <lane>/hb.env` sets it).
 
 By stable handle (what a journey uses):
+  hb click-on <css>           move to the element's centre and click; refuses when something else covers it
   hb fill-in <css> <text>     click a field, select its text, type over it (as a person does; never empties it first)
+  hb download <css>           click-on, and save the file the click downloads to RUN_DIR/downloads/<its name>
   hb wait-for <css> [secs]    wait until the element is visible (default 15 s)
   hb read <css> [attr]        print each match's text (or attribute), one per line; read-only, no shot
   hb box <css>                x y width height of the first match, in screenshot pixels (to aim a drag)
   hb count <css>              number of matches
   hb url                      the current URL
   hb shot <name>              save shots/<name>.png
+  hb card-text                the strings the last share card (a 1600x900 canvas) drew, one per line; read-only
+  hb clipboard                the clipboard's text, e.g. what Copy link wrote; read-only
 
 By pixel or element number (what a fresh tester uses):
   hb look                     screenshot + what is on screen, with numbered elements

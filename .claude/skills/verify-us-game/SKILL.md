@@ -1,6 +1,6 @@
 ---
 name: verify-us-game
-description: Drive the real us-game locally and prove behavior with evidence. Primary surface is the web map and the Turn sheet served by the local Worker (sign in through the real signIn path via a stub GitHub consent page, draft and save Forecasts, register an Agent); second surface is the Agent HTTP API from web/agents.md. Boots an isolated lane (scratch web/ with Turn 2026-W49 open, local D1, own ports), records a captioned video, and reads D1 back. Use to verify a change to the sheet, auth, agents or forecasts end to end, to reproduce a user-facing bug, or to run fresh LLM usability testers. Never production.
+description: Drive the real us-game locally and prove behavior with evidence. Primary surface is the web map and the Turn sheet served by the local Worker (sign in through the real signIn path via a stub GitHub consent page, draft and save Forecasts, register an Agent); second surface is the Agent HTTP API from web/agents.md. Boots an isolated lane (scratch web/ with Turn 2026-W49 open, local D1, own ports), or with --after-lock a post-Lock lane (Turn 2026-W50 locked and partly settled by the game's own pipeline, for Release week, the League, Share cards and /r/ and /t/ links), records a captioned video, and reads D1 back. Use to verify a change to the sheet, auth, agents, forecasts or results end to end, to reproduce a user-facing bug, or to run fresh LLM usability testers. Never production.
 ---
 
 # verify-us-game
@@ -30,6 +30,7 @@ Everything here talks to `http://127.0.0.1:<lane port>` only: `hbserver.py`, `ow
 ```sh
 $S/up.sh v1                        # defaults for any lane: Worker on 8801, inspector 9301
 $S/up.sh v2 --port 8802 --inspector 9302   # a second lane side by side
+$S/up.sh v3 --after-lock --port 8803 --inspector 9303   # a post-Lock lane (below)
 ```
 
 What it does, in order (about 10 s once `worker/node_modules` exists; the first run does `npm ci --prefix worker`):
@@ -48,9 +49,25 @@ READY lane=v1 base=http://127.0.0.1:8801 turn=2026-W49 questions=10 lock_at=2026
 
 On any failure it says where the logs are; run `down.sh <lane>` before retrying.
 
+### Post-Lock lane
+
+`up.sh <lane> --after-lock` boots a lane where a Turn has locked and some of its Prints have landed, for Release week, the League, Share and the `/r/` and `/t/` links (features/release-week-and-share.md). It takes about 12 s. Steps 1 to 5 above run with the changes below, and then the weekly cycle runs on the scratch copy.
+
+1. Of the committed Turns the scratch copy keeps only the 2026-W50 packet, and it drops `league.json` and `records/`, so every result on the lane is its own Players'. `turn open --now 2026-11-30T05:00Z` leaves 2026-W50 open with Lock `2026-12-07T05:00:00.000Z`. It holds 5 EIA Questions (Release Tue 8 Dec 15:00Z) and 5 claims Questions (Release Fri 11 Dec).
+2. `OTS_CALENDARS` in the lane's `dev.vars` points the stamp at `tests/game/stub_calendar.py`, run in tmux session `calendar` on a free port in 46900-47399 until `lock commit` is done.
+3. `seed_week.py` makes the Players through the Worker's API at `X-Dev-Now: 2026-12-02T12:00:00.000Z`. Ada (GitHub id 7101) signs in with `/auth/dev`, takes her name, saves all 10 Questions with her session cookie and registers the Agent "Ada Bot". The Agent saves all 10 with its token, `model` and `rationale`. Grace (GitHub id 7102) saves the 5 EIA Questions. Their ids go to `<lane>/week-players.json`.
+4. The Worker's scheduled handler stamps the Lock at 2026-12-07T05:05Z (`/cdn-cgi/handler/scheduled`). Then `lock commit`, `turn baselines`, `turn open` (2026-W51) and `questions sync` run at 2026-12-07T05:05Z, `tests/game/make_raw.py` saves the EIA pages into `<lane>/raw`, and `prints poll --offline`, `players export`, `settle`, `league build` and `feeds build --site <base>` run at 2026-12-09T05:00Z. Every command writes into `<lane>/game` with `--ledger <lane>/game/series`, and each one and its output go to `<lane>/week.log`.
+5. `lane.env` is rewritten with the pin `PIN=2026-12-09T05:00:00Z`, the open Turn 2026-W51 and `WEEK=2026-W50`, `WEEK_LOCK_AT=2026-12-07T05:00:00.000Z`.
+
+```
+READY lane=v3 base=http://127.0.0.1:8803 turn=2026-W51 questions=10 lock_at=2026-12-14T05:00:00.000Z week=2026-W50 week_lock_at=2026-12-07T05:00:00.000Z settled=5 pending=5 players=3 clock=2026-12-09T05:00:00.770Z checkout=/…/us-game@aa84a48d
+```
+
+The page then shows 2026-W50 as Release week until 2026-W51 locks, five days of lane time.
+
 ### Clock pin
 
-The committed fixtures can open only the Turns around late November 2026, so the lane pins time instead of following the real clock: **pinned now = 2026-11-27T21:00Z + real seconds since `up.sh`**. The page clock starts there (Playwright `clock.install`, then ticks normally) and every `/api/` and `/auth/` request from the browser carries `X-Dev-Now` with the same instant, which the Worker honours because `DEV_CLOCK=1`. The scripted owner, the Agent journey and `clockproxy.py` send it too. With a raw `curl` add `-H "X-Dev-Now: $(source <lane>/lane.env; python3 $S/devnow.py $PIN $T0)"`; without it the Worker uses real time and, after 2026-11-30 05:00Z, answers `409 locked`. The Turn chip reads "locks in 2d 7h" for the first hour of a lane. `doctor.sh` fails once a lane has lived ~2 days.
+The committed fixtures can open only the Turns around late November 2026, so the lane pins time instead of following the real clock: **pinned now = 2026-11-27T21:00Z + real seconds since `up.sh`** (2026-12-09T05:00Z on a post-Lock lane). The page clock starts there (Playwright `clock.install`, then ticks normally) and every `/api/`, `/auth/`, `/t/` and `/r/` request from the browser carries `X-Dev-Now` with the same instant, which the Worker honours because `DEV_CLOCK=1`. The scripted owner, the Agent journey and `clockproxy.py` send it too. With a raw `curl` add `-H "X-Dev-Now: $(source <lane>/lane.env; python3 $S/devnow.py $PIN $T0)"`; without it the Worker uses real time and, after 2026-11-30 05:00Z, answers `409 locked`. The Turn chip reads "locks in 2d 7h" for the first hour of a lane. `doctor.sh` fails once a lane has lived ~2 days.
 
 ## Doctor
 
@@ -58,7 +75,7 @@ The committed fixtures can open only the Turns around late November 2026, so the
 $S/doctor.sh v1
 ```
 
-Read-only. Run it first whenever anything looks off. Each line is `ok`, `FAIL` or `info`; exit 0 means `lane v1: healthy`. It checks: origin is loopback; the lane's tmux `worker` session is alive; the process on the port is **this lane's** Worker (its command line names `--persist-to /tmp/verify-us-game/<lane>/state`); `/api/x` answers `{"error":"not_found"}`; `DEV_AUTH` is on (`/auth/dev` 422 on a bad query); `DEV_CLOCK` is on (`X-Dev-Now: nonsense` → `bad_dev_now`); `current.json` opens the Turn and its packet serves 10 Questions; D1 holds the 10 synced Questions; the pinned clock is before the Lock; the checkout commit; and whether a browser is attached and answering.
+Read-only. Run it first whenever anything looks off. Each line is `ok`, `FAIL` or `info`; exit 0 means `lane v1: healthy`. It checks: origin is loopback; the lane's tmux `worker` session is alive; the process on the port is **this lane's** Worker (its command line names `--persist-to /tmp/verify-us-game/<lane>/state`); `/api/x` answers `{"error":"not_found"}`; `DEV_AUTH` is on (`/auth/dev` 422 on a bad query); `DEV_CLOCK` is on (`X-Dev-Now: nonsense` → `bad_dev_now`); `current.json` opens the Turn and its packet serves 10 Questions; D1 holds the 10 synced Questions; the pinned clock is before the Lock; the checkout commit; and whether a browser is attached and answering. On a post-Lock lane it also checks that the pinned clock is past the Lock of `WEEK`, that `current.json` names it `previous`, that its dump, `scores.json`, `changes.json` and `league.json` are served, that a Print of it has landed by the pinned clock, and that `league.json` lists Players whose record is served.
 
 ## Drive
 
@@ -81,6 +98,9 @@ hb read '#pr-chip' aria-label      # Turn 2026-W49 · locks in 2d 7h · 0 saved
 | `hb wait-for '<css>' [secs]` | waits until visible |
 | `hb read '<css>' [attr]` | text, an attribute, or `value` (the input's live value) of every match; no shot |
 | `hb count '<css>'`, `hb box '<css>'`, `hb url`, `hb shot <name>` | read-only checks (`box` = x y w h, to aim a `hb drag`) and a named screenshot |
+| `hb download '<css>'` | `click-on`, then saves the file the click downloads as `downloads/<the page's file name>` (`-2`, `-3` for a repeat); prints the path and size |
+| `hb card-text` | read-only: the strings the last share card drew, one per line. hbserver keeps every string drawn on a 1600x900 canvas through an init script, which sets no app state |
+| `hb clipboard` | read-only: the clipboard's text, such as the link Copy link wrote |
 | `hb drag x1 y1 x2 y2`, `hb key <Key>`, `hb goto <path>`, `hb reload` | pixel drag, key press, navigation (these print a full `look`) |
 | `hb say <text>` | caption burned into the video; say before each step |
 
@@ -94,6 +114,15 @@ Scripted journeys run in the lane's attached browser, so `browser.sh <lane> star
 $S/journey-save10.sh v1 "Ada V1"           # the acceptance journey: 10 Drafts → sign in → name → Save → D1 proof
 $S/journey-register-agent.sh v1 "Bot V1"   # same browser, after save10: My Agents → token → verified
 $S/browser.sh v1 stop                       # finalizes the video, renders walkthrough.mp4
+```
+
+On a post-Lock lane the browser signs in as Ada, the Player `seed_week.py` made:
+
+```sh
+$S/up.sh v3 --after-lock --port 8803 --inspector 9303 && $S/doctor.sh v3
+$S/browser.sh v3 start week --gh-id 7101 --gh-name "Ada Lovelace"
+$S/journey-week.sh v3    # ~90 s: visitor links, sign in, chip, Release week, League, three Shares, previews, My record
+$S/browser.sh v3 stop
 ```
 
 ### Agent API (second surface)
@@ -127,13 +156,15 @@ Everything lands in **`$VUG_EVIDENCE_ROOT/<UTC stamp>-<lane>-<run>/`**, default 
 | `d1-agent.txt`, `agent-token.txt` | register-agent: Agent, owner, token rows; the throwaway local token |
 | `transcript.txt`, `packet.json` | agent-put10: every request and answer |
 | `lane.env`, `persona.json` | lane, commit, ports, pin; the GitHub persona |
+| `downloads/*.png`, `cards/*.txt` | journey-week: each card file as the page saved it, and its text from `hb card-text` |
+| `previews.txt`, `week-files/`, `d1-week.txt` | journey-week: the Worker's `/r/` and `/t/` preview tags; `scores.json`, `changes.json`, `league.json` and Ada's record; each Player's saved Questions in the locked Turn from D1 |
 
 Proof standards:
 
 - Drive the user path: the sheet's own controls, the real `/auth/github` redirect, the API exactly as `agents.md` shows. Never call `/api/players` or `/api/forecasts` behind the page's back to make a browser journey pass, and never set app state with `page.evaluate`.
 - Capture the action and the result: the shot after each action plus the video; for a save, the rows reading `Saved … · v1 · receipt …`.
 - Confirm side effects in D1, not only on screen: `$S/proof-saved.sh <lane> "<display name>" [expected]` (Forecasts) or `$S/d1.sh <lane> "<sql>"` (any table; read-only, on a copy).
-- The only stand-ins are production boundaries: GitHub (consent stub → `/auth/dev` → `signIn()`), the clock (pin), and the OpenTimestamps calendars (not touched by these journeys). Say so when reporting.
+- The only stand-ins are production boundaries: GitHub (consent stub → `/auth/dev` → `signIn()`), the clock (pin), and the OpenTimestamps calendars (the repo's stub calendar on a post-Lock lane, untouched otherwise). A post-Lock lane's Prints come from saved agency pages (`prints poll --offline`). Say so when reporting.
 - Report a failed journey as failed with its `journey.log` line and `fail.png`. Do not loosen a check to make it pass.
 
 ## Cleanup
@@ -152,13 +183,15 @@ All in `scripts/`, executable:
 
 | Script | Use |
 |---|---|
-| `up.sh <lane> [--port N] [--inspector N]` | launch |
+| `up.sh <lane> [--after-lock] [--port N] [--inspector N]` | launch; `--after-lock` for the post-Lock lane |
 | `doctor.sh <lane>` | health, read-only |
 | `browser.sh <lane> start <run> [--gh-*]` / `stop` | recorded browser + evidence folder |
 | `hb …` | drive the browser (`hb help`) |
 | `journey-save10.sh <lane> ["Name"]` | human path: 10 saved, D1-proved |
 | `journey-register-agent.sh <lane> "<Agent>"` | owner UI: Agent + token, verified |
 | `journey-agent-put10.sh <lane> <token\|@file> [model]` | Agent API: 10 PUTs, D1-proved |
+| `journey-week.sh <lane>` | post-Lock lane: Release week, League, Share, `/r/` and `/t/` links, My record |
+| `seed_week.py <lane> --now ISO` | the post-Lock lane's Players and Forecasts via the API (up.sh runs it) |
 | `proof-saved.sh <lane> "<Name>" [n] [--out f]` | D1: live Forecasts per Player in the Turn |
 | `d1.sh <lane> "<sql>" [-list\|-json]` | D1 query on a copy |
 | `owner.py mint\|serve <lane> …` | scripted owner (token via API) |
@@ -175,9 +208,10 @@ Requirements, checked by the scripts: macOS or Linux shell, `tmux`, `sqlite3`, `
 
 ## Gotchas
 
-- The page requests `data/game/turns/2026-W48/packet.json` (the previous Turn, absent in the scratch copy) and logs a 404 on load and again about once a minute while open (the loader retries a failed file). Expected; any other `http_error` or a `pageerror` in `events.jsonl` is a finding.
+- On the pre-Lock lane the page requests `data/game/turns/2026-W48/packet.json` (the previous Turn, absent in the scratch copy) and logs a 404 on load and again about once a minute while open (the loader retries a failed file). Expected; any other `http_error` or a `pageerror` in `events.jsonl` is a finding. A post-Lock lane logs none.
 - A fresh browser per `browser.sh start`, so each run is a first visit (strip, coach marks, no Drafts). Two runs in one lane share D1: reuse of a display name answers 409 `name_taken` on the name form.
 - Edits under `web/` are live (symlinked) and `wrangler dev` restarts the Worker when `worker/src` changes; rerun a journey that overlapped such a change instead of debugging it.
 - hbserver is single-threaded Playwright: one `hb` command at a time per browser. Never run two `hb` calls in parallel against the same lane.
-- The lane pins time before the Lock, so everything after a Lock is out of reach: Release week, the League, the result cards and Share (`docs/agents/drive.md`, "Release week, the League and the Game lenses" and "Share, path links and reminders"), `/r/…` links (404 before the Lock) and the Lock-day machinery (`lock commit`, stamping, `settle`, `league build`). On a lane `#turn=week` falls back to Question 1. Proving them needs a scratch site with a locked Turn's dump, `scores.json` and `league.json` and a pin after its Lock; `docs/agents/drive.md` "The weekly cycle" builds that against a lane's `$BASE`.
-- The scratch site serves the committed `locks.ics`, `turn.ics` and `feed.xml`, built for real time (Turns from 2026-W50 on), not for the pinned clock.
+- On the pre-Lock lane `#turn=week` falls back to Question 1 and `/r/…` answers 404, because nothing has locked. Use `up.sh --after-lock` for anything after a Lock.
+- The post-Lock lane runs the Lock-day commands only as setup (`up.sh`'s `week.log`). It does not run `lock upgrade`. The claims Release is 56 hours of lane time after the pin and nothing polls for it, so no Print lands while a page is open.
+- The pre-Lock lane serves the committed `locks.ics`, `turn.ics` and `feed.xml`, built for real time (Turns from 2026-W50 on), not for the pinned clock. The post-Lock lane rebuilds them with `feeds build --site <base> --now 2026-12-09T05:00Z`.
