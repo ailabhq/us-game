@@ -75,7 +75,7 @@ test("a static layer's click goes before mapclick, except while a mode owns the 
   app.registerMode("tour", { enter() {} });
   app.setMode("tour");
   t.mock.timers.tick(1000);
-  tap(page, x + 40, y + 40);
+  tap(page, x, y);
   t.mock.timers.tick(DOUBLE_MS);
   assert.deepEqual(order, ["mapclick", "layer:site"], "in a mode, the mode's handlers go first");
 });
