@@ -14,6 +14,12 @@ const decode = (s) =>
 
 const kebab = (s) => s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 
+/** What a browser's number field reads for typed `text`: text that is not a number, such as a lone "-", reads as "" with `badInput`. */
+export function numberFieldReads(text) {
+  const badInput = text.trim() !== "" && !Number.isFinite(Number(text));
+  return { value: badInput ? "" : text, badInput };
+}
+
 class Text {
   constructor(data) {
     this.data = data;
@@ -138,6 +144,10 @@ export class Element extends Target {
   }
   set value(v) {
     this._value = String(v);
+    this._badInput = false;
+  }
+  get validity() {
+    return { badInput: !!this._badInput };
   }
   get checked() {
     return this._checked ?? this.attrs.has("checked");
@@ -269,7 +279,9 @@ export class Element extends Target {
   /** What a visitor does: put `text` in a field, as one `input` event. An inert field takes nothing. */
   enter(text) {
     if (this.inert) return;
-    this.value = text;
+    const read = (this.type ?? this.attrs.get("type")) === "number" ? numberFieldReads(text) : { value: text, badInput: false };
+    this.value = read.value;
+    this._badInput = read.badInput;
     this.ownerDocument.activeElement = this;
     this.dispatchEvent(new Event("input"));
   }

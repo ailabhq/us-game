@@ -134,7 +134,7 @@ test("a figure too large to score is refused in the field and leaves the Draft a
   m.sheet.open({ kind: "q", i: 0 });
   fill(m, "4.3");
   const field = m.$('[data-pr="field-median"]');
-  for (const typed of ["1e308", "-1e308", "1e999", "1000000001"]) {
+  for (const typed of ["1e308", "-1e308", "1000000001"]) {
     field.enter(typed);
     assert.equal(field.getAttribute("aria-invalid"), "true", typed);
     const said = m.text('[data-pr="field-error"]');
@@ -143,11 +143,14 @@ test("a figure too large to score is refused in the field and leaves the Draft a
     assert.equal(m.$('[data-pr="field-error"]').hidden, false);
     assert.equal(m.drafts.get(m.scenario.model.questions[0].id).median, 4.3, `${typed} changed nothing`);
   }
+  field.enter("1e999");
+  assert.equal(m.drafts.get(m.scenario.model.questions[0].id).median, 4.3, "a figure too big to be a number reads as no number yet and changes nothing");
   field.enter("1000000000");
   assert.equal(field.getAttribute("aria-invalid"), null, "the limit itself is taken");
   assert.equal(m.drafts.get(m.scenario.model.questions[0].id).median, 1e9);
   field.enter("-");
   assert.equal(m.$('[data-pr="field-error"]').hidden, true, "half-typed text says nothing");
+  assert.equal(m.drafts.get(m.scenario.model.questions[0].id).median, 1e9, "and keeps the Draft");
 });
 
 test("Reveal on a total that is not a number stays on Review with the reason and writes no record", () => {

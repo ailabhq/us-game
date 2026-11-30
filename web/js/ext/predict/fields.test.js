@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createFields, editField, fieldView, parseField } from "./fields.js";
-import { swapGlobals } from "./testkit.js";
+import { numberFieldReads, swapGlobals } from "./testkit.js";
 
 class El {
   constructor(tag) {
-    Object.assign(this, { tagName: tag.toUpperCase(), children: [], dataset: {}, attrs: new Map(), handlers: {}, className: "", value: "", placeholder: "", disabled: false, textContent: "" });
+    Object.assign(this, { tagName: tag.toUpperCase(), children: [], dataset: {}, attrs: new Map(), handlers: {}, className: "", value: "", validity: { badInput: false }, placeholder: "", disabled: false, textContent: "" });
   }
   appendChild(c) { this.children.push(c); return c; }
   append(...cs) { this.children.push(...cs); }
@@ -33,8 +33,10 @@ function setup(start = null) {
   const find = (name) => host.children[0].children.find((w) => w.className === `pr-field pr-field-${name}`).children[1];
   const inputs = { low: find("low"), median: find("median"), high: find("high") };
   const type = (name, text) => {
+    const { value, badInput } = numberFieldReads(text);
     doc.activeElement = inputs[name];
-    inputs[name].value = text;
+    inputs[name].value = value;
+    inputs[name].validity = { badInput };
     inputs[name].fire("input");
   };
   const leave = (name) => {
@@ -120,10 +122,13 @@ test("clearing Low closes the range end and keeps the median", () => {
   assert.deepEqual(state.draft, { median: 3.7, low: null, high: 3.9 });
 });
 
-test("text that is not a number yet changes nothing", () => {
-  const { state, type } = setup({ median: 3.7, low: null, high: null });
-  type("high", "-");
-  assert.deepEqual(state.draft, { median: 3.7, low: null, high: null });
+test("text that is not a number yet changes nothing, though the browser reads it as an empty field", () => {
+  for (const name of ["low", "median", "high"]) {
+    const { state, inputs, type } = setup({ median: 3.7, low: 3.6, high: 3.9 });
+    type(name, "-");
+    assert.deepEqual(state.draft, { median: 3.7, low: 3.6, high: 3.9 }, name);
+    assert.equal(inputs[name].hasAttribute("aria-invalid"), false, `${name}: half-typed text is not refused`);
+  }
 });
 
 test("a value is rounded to the Series' decimals", () => {

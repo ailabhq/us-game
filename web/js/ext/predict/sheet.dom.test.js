@@ -497,7 +497,7 @@ test("a negative Low, Median or High on a Series that can't be negative is refus
   assert.equal(m.$('[data-pr="field-median"]').getAttribute("aria-invalid"), "true");
   assert.equal(m.drafts.get(id), null, "nothing was stored");
   m.$('[data-pr="field-median"]').blur();
-  assert.equal(m.$('[data-pr="field-error"]').hidden, true, "leaving the field clears the note");
+  assert.equal(m.$('[data-pr="field-error"]').hidden, false, "leaving the field keeps the note until the next edit");
 
   typed(m, "median", "3.5");
   const before = m.drafts.get(id);
@@ -510,6 +510,50 @@ test("a negative Low, Median or High on a Series that can't be negative is refus
   typed(m, "low", "0");
   assert.equal(m.drafts.get(id).low, 0, "0 is allowed");
   assert.deepEqual(m.api.calls, []);
+});
+
+test("a minus typed over a field's text is half a number: the Draft, its range and its dot stay", () => {
+  const m = mount();
+  const id = m.model.questions[0].id;
+  m.sheet.open({ kind: "q", i: 0 });
+  typed(m, "median", "3.5");
+  typed(m, "low", "3.2");
+  typed(m, "high", "3.9");
+  const before = m.drafts.get(id);
+  for (const field of ["median", "low", "high"]) {
+    const input = m.$(`[data-pr="field-${field}"]`);
+    input.enter("-");
+    assert.deepEqual(m.drafts.get(id), before, `${field}: "-" changed nothing`);
+    assert.equal(m.$('[data-pr="field-error"]').hidden, true, `${field}: half-typed text says nothing`);
+    input.enter("-1");
+    assert.match(m.text('[data-pr="field-error"]'), /can't be negative/, field);
+    input.blur();
+    assert.deepEqual(m.drafts.get(id), before, `${field}: leaving the refused value keeps the Draft`);
+    assert.equal(m.$('[data-pr="dot"][data-i="0"]').dataset.state, "draft", field);
+  }
+  assert.deepEqual(
+    ["low", "median", "high"].map((f) => m.$(`[data-pr="field-${f}"]`).value), ["3.200", "3.500", "3.900"],
+    "the fields show the Draft again");
+});
+
+test("leaving a refused value by pressing Next keeps the note above Next in place, and the note goes with the next Question or edit", () => {
+  const m = mount();
+  m.sheet.open({ kind: "q", i: 0 });
+  typed(m, "median", "3.5");
+  const field = m.$('[data-pr="field-median"]');
+  field.enter("-1");
+  assert.equal(m.$('[data-pr="field-error"]').hidden, false);
+  field.blur(); // a press on Next takes focus from the field before the click lands
+  assert.equal(m.$('[data-pr="field-error"]').hidden, false, "the note above Next stays, so Next does not jump away from the press");
+  m.$('[data-pr="next"]').click();
+  assert.deepEqual(m.sheet.screen, { kind: "q", i: 1 });
+  assert.equal(m.$('[data-pr="field-error"]').hidden, true, "the next Question starts without it");
+
+  m.$('[data-pr="back"]').click();
+  m.$('[data-pr="field-median"]').enter("-1");
+  m.$('[data-pr="field-median"]').blur();
+  typed(m, "median", "3.6");
+  assert.equal(m.$('[data-pr="field-error"]').hidden, true, "a valid edit clears it");
 });
 
 test("a Series that can be negative takes a negative median", () => {
