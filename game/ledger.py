@@ -23,6 +23,14 @@ class Conflict(Exception):
     pass
 
 
+class NoLedger(Exception):
+    pass
+
+
+class Refused(Exception):
+    """A hand-recorded Print the ledger will not take. The message is what the operator reads."""
+
+
 @dataclass
 class Ledger:
     series: Series
@@ -145,6 +153,30 @@ def _block(lines: list[str], open_: str, close: str) -> str:
 
 def load_all(directory: Path) -> list[Ledger]:
     return [Ledger.load(p) for p in sorted(directory.glob("*.json"))]
+
+
+def load_one(directory: Path, series_id: str) -> tuple[Path, Ledger]:
+    path = path_for(directory, series_id)
+    if not path.exists():
+        raise NoLedger(f"no ledger for {series_id} in {directory}")
+    return path, Ledger.load(path)
+
+
+def record_manual(path: Path, led: Ledger, period: str, value: float, release: str, now: datetime) -> tuple[Period, bool]:
+    """Adds a first Print by hand, seen at `now`, and saves the file when it is new. Returns the period and whether the
+    ledger took it: False when it already holds that reading. A period it cannot read, or a reading it refuses, is
+    Refused."""
+    try:
+        parsed = led.series.cadence.period(period)
+    except ValueError as exc:
+        raise Refused(str(exc)) from exc
+    try:
+        added = led.record(Print(led.series.id, parsed, value, None, release, now))
+    except (Conflict, ValueError) as exc:
+        raise Refused(f"refused: {exc}") from exc
+    if added:
+        led.save(path)
+    return parsed, added
 
 
 def _reading(p: Print) -> str:

@@ -68,30 +68,26 @@ every page it downloads under --raw, default data/raw/game/<source>. --offline m
 and reads the pages saved under --raw instead, default tests/fixtures/game/raw/<source>.
 """
 
+
 from __future__ import annotations
 
 import argparse
 import math
 import sys
-from dataclasses import replace
 from datetime import UTC, datetime
 from http.client import HTTPException
 from pathlib import Path
 from types import ModuleType
 
-from . import feeds, league, ledger, proofs, raw, scenarios, settlement, turns, worker_client
-from .baselines import WINDOW, Baselines, Ineligible, baselines, printed
-from .clock import ET, lock_at, turn_id
-from .common import instant_exact, instant_ms, parse_instant, read_json, write_json
-from .ledger import Conflict, Ledger
-from .model import Forecast, Period, Print, Week
+from . import feeds, intake, league, ledger, players, proofs, raw, scenarios, settlement, turns, worker_client
+from .baselines import Ineligible
+from .clock import ET, turn_id
+from .common import instant_exact, instant_ms, parse_instant
+from .model import Forecast, Period, Week
 from .scoring import settle
 
-ROOT = Path(__file__).resolve().parents[1]
-LIVE_RAW_DIR = ROOT / "data" / "raw" / "game"
-OFFLINE_RAW_DIR = ROOT / "tests" / "fixtures" / "game" / "raw"
-FETCH_STATE = "fetch-state.json"
-UPCOMING = 5
+TURN_ERRORS = (turns.Refused, OSError, HTTPException, ValueError)
+WORKER_ERRORS = (worker_client.WorkerError, settlement.Refused, OSError, HTTPException, ValueError)
 
 
 def _instant(text: str) -> datetime:
@@ -125,30 +121,50 @@ def _span(later: Period, earlier: Period) -> str:
     return f"{(later.year - earlier.year) * 12 + later.month - earlier.month} months"
 
 
-def _load(directory: Path, series_id: str) -> tuple[Path, Ledger]:
-    path = ledger.path_for(directory, series_id)
-    if not path.exists():
-        sys.exit(f"no ledger for {series_id} in {directory}")
-    return path, Ledger.load(path)
+def _when(t: str) -> str:
+    return f"{parse_instant(t).astimezone(ET):%a %d %b %Y %H:%M} ET"
 
 
-def _next_question(led: Ledger, now: datetime) -> tuple[dict[Period, float], Baselines]:
-    from . import sources
+def _warn(text: str) -> None:
+    print(text, file=sys.stderr)
 
-    prints = led.as_of(now)
-    if not prints:
-        raise Ineligible(f"0 of {WINDOW} printed periods with a Naive")
-    s = turns.current(sources.SERIES.get(led.series.id, led.series), led.series)
-    return printed(prints), baselines(s, prints, max(p.period for p in prints).next())
+
+def _load(args) -> tuple[Path, ledger.Ledger]:
+    try:
+        return ledger.load_one(args.ledger, args.series_id)
+    except ledger.NoLedger as exc:
+        sys.exit(str(exc))
+
+
+def _source(name: str) -> ModuleType:
+    try:
+        return intake.source(name)
+    except intake.UnknownSource as exc:
+        sys.exit(str(exc))
+
+
+def _getter(args, source: str) -> raw.Get:
+    return raw.getter(source, args.offline, args.raw)
+
+
+def _turn_inputs(args) -> turns.Inputs:
+    return intake.turn_inputs(args.data, args.ledger, lambda source: _getter(args, source), args.offline)
+
+
+def _worker(args, operator: bool) -> worker_client.Worker:
+    try:
+        return worker_client.Worker.from_env(getattr(args, "now", None), operator)
+    except ValueError as exc:
+        sys.exit(f"{args.command}: {exc}")
 
 
 def cmd_baselines(args) -> int:
-    _, led = _load(args.ledger, args.series_id)
+    _, led = _load(args)
     s = led.series
     print(f"series: {s.id} ({s.adjustment}, {s.cadence}, {s.unit}, decimals {s.decimals})")
     print(f"as of: {instant_exact(args.now)}")
     try:
-        values, b = _next_question(led, args.now)
+        values, b = intake.next_question(led, args.now)
     except Ineligible as exc:
         print(f"ineligible: {exc}")
         return 1
@@ -184,127 +200,40 @@ def cmd_score(args) -> int:
 
 
 def cmd_eligible(args) -> int:
-    ledgers = [led for led in ledger.load_all(args.ledger) if args.source in (None, led.series.source)]
-    count = 0
-    for led in ledgers:
-        try:
-            _, b = _next_question(led, args.now)
-        except Ineligible as exc:
-            print(f"{led.series.id}: ineligible: {exc}")
-            continue
-        count += 1
-        print(f"{led.series.id}: eligible for {b.target}")
-    print(f"{count} of {len(ledgers)} Series eligible")
+    found = intake.eligibility(args.ledger, args.source, args.now)
+    for led, result in found:
+        if isinstance(result, Ineligible):
+            print(f"{led.series.id}: ineligible: {result}")
+        else:
+            print(f"{led.series.id}: eligible for {result.target}")
+    print(f"{sum(not isinstance(result, Ineligible) for _, result in found)} of {len(found)} Series eligible")
     return 0
 
 
 def cmd_ledger_record(args) -> int:
-    path, led = _load(args.ledger, args.series_id)
+    path, led = _load(args)
     try:
-        period = led.series.cadence.period(args.period)
-    except ValueError as exc:
+        period, added = ledger.record_manual(path, led, args.period, args.value, args.release, args.now)
+    except ledger.Refused as exc:
         sys.exit(str(exc))
-    p = Print(led.series.id, period, args.value, None, args.release, args.now)
-    try:
-        added = led.record(p)
-    except (Conflict, ValueError) as exc:
-        sys.exit(f"refused: {exc}")
     if added:
-        led.save(path)
         print(f"recorded {led.series.id} {period} = {_fmt(args.value)}")
     else:
         print(f"{led.series.id} {period} already holds {_fmt(args.value)}; nothing changed")
     return 0
 
 
-def _source(name: str) -> ModuleType:
-    from . import sources
-
-    if name not in sources.SOURCES:
-        sys.exit(f"unknown source {name!r}; known sources: {', '.join(sorted(sources.SOURCES)) or 'none'}")
-    return sources.SOURCES[name]
-
-
-def _getter(args, source: str) -> raw.Get:
-    if args.offline:
-        return raw.offline((args.raw or OFFLINE_RAW_DIR) / source)
-    return raw.Live((args.raw or LIVE_RAW_DIR) / source)
-
-
-def _record_all(directory: Path, mod: ModuleType, prints: list[Print]) -> tuple[list[tuple[Path, Ledger]], int, list[str]]:
-    """Records the Prints of source `mod` in memory. Returns the ledgers to save, the number of new Prints, and the
-    errata candidates: Prints whose reading differs from the one the ledger holds, which stays.
-
-    With the source's `VOIDS_TO_DISCONTINUE`, a Series whose latest that many Prints are Voids is discontinued
-    and takes no further Void. Its next value lifts the flag. A reason the source declares wins."""
-    by_id = {s.id: s for s in mod.SERIES}
-    voids_to_discontinue = getattr(mod, "VOIDS_TO_DISCONTINUE", None)
-    opened: dict[str, Ledger] = {}
-    changed: set[str] = set()
-    new, candidates = 0, []
-    for p in prints:
-        s = by_id.get(p.series_id)
-        if s is None:
-            raise ValueError(f"a Print for {p.series_id}, which the source does not declare")
-        if s.id not in opened:
-            path = ledger.path_for(directory, s.id)
-            opened[s.id] = Ledger.load(path) if path.exists() else Ledger(s)
-        if p.value is None and _last_value_before_voids(opened[s.id], voids_to_discontinue, p.period):
-            continue
-        try:
-            added = opened[s.id].record(p)
-        except Conflict as exc:
-            candidates.append(str(exc))
-            continue
-        if added:
-            new += 1
-            changed.add(s.id)
-    for sid, led in opened.items():
-        s = by_id[sid]
-        last = None if s.discontinued else _last_value_before_voids(led, voids_to_discontinue)
-        header = replace(s, discontinued=f"not listed after {last}") if last else s
-        if led.series != header:
-            led.series = header
-            changed.add(sid)
-    return [(ledger.path_for(directory, sid), opened[sid]) for sid in sorted(changed)], new, candidates
-
-
-def _last_value_before_voids(led: Ledger, n: int | None, before=None):
-    """The last period with a value, when the ledger's latest `n` Prints, or its latest `n` before
-    period `before`, are all Voids."""
-    if not n:
-        return None
-    periods = sorted(q for q in led.versions if before is None or q < before)
-    if len(periods) < n or any(led.current(q).value is not None for q in periods[-n:]):
-        return None
-    return next((q for q in reversed(periods) if led.current(q).value is not None), None)
-
-
-def _seen_since_the_last_lock(p: Print, now: datetime) -> Print:
-    """A fetch keeps a Print's release time only when no Lock passed between that release and the
-    fetch. Otherwise a late fetch would add a Print to the ledger as of a passed Lock, and the
-    Baselines frozen at that Lock could no longer be rebuilt from the ledger (#24 item 3)."""
-    fetched = p.evidence.fetched_at if p.evidence else now
-    if p.first_seen_at < lock_at(turn_id(fetched)):
-        return replace(p, first_seen_at=fetched)
-    return p
-
-
-def _collect(args, step: str) -> int:
+def _collect(args, step) -> int:
     mod = _source(args.source)
     try:
-        prints = getattr(mod, step)(args.now, _getter(args, args.source))
-        if step == "fetch_latest":
-            prints = [_seen_since_the_last_lock(p, args.now) for p in prints]
-        changed, new, candidates = _record_all(args.ledger, mod, prints)
+        recorded, series = intake.collect(mod, step, args.ledger, args.now, _getter(args, args.source))
     except (OSError, HTTPException, ValueError) as exc:
         sys.exit(f"{args.source} {args.command}: {exc}")
-    for path, led in changed:
-        led.save(path)
-    for c in candidates:
-        print(f"errata candidate: {c}", file=sys.stderr)
-    summary = f"{args.source}: {len({p.series_id for p in prints})} Series, {new} new Prints"
-    print(summary + (f", {len(candidates)} errata candidates" if candidates else ""))
+    recorded.save()
+    for c in recorded.candidates:
+        _warn(f"errata candidate: {c}")
+    summary = f"{args.source}: {series} Series, {recorded.new} new Prints"
+    print(summary + (f", {len(recorded.candidates)} errata candidates" if recorded.candidates else ""))
     return 0
 
 
@@ -319,45 +248,17 @@ def cmd_backfill(args) -> int:
 def cmd_schedule(args) -> int:
     mod = _source(args.source)
     try:
-        releases = mod.schedule(args.now, _getter(args, args.source))
+        releases = intake.upcoming(mod, args.now, _getter(args, args.source))
     except (OSError, HTTPException, ValueError) as exc:
         sys.exit(f"{args.source} schedule: {exc}")
-    upcoming = sorted((r for r in releases if r.at >= args.now), key=lambda r: r.at)[:UPCOMING]
     now = instant_exact(args.now)
-    if not upcoming:
+    if not releases:
         print(f"{args.source}: no Release scheduled at or after {now}")
         return 1
     print(f"{args.source}: next Releases at or after {now}")
-    for r in upcoming:
+    for r in releases:
         print(f"{r.id}: {r.at.astimezone(ET):%a %d %b %Y %H:%M} ET ({instant_exact(r.at)})")
     return 0
-
-
-def _turn_inputs(args) -> turns.Inputs:
-    from . import sources
-
-    return turns.Inputs(args.data, args.ledger, sources.SOURCES, lambda source: _turn_getter(args, source))
-
-
-def _turn_getter(args, source: str) -> raw.Get:
-    get = _getter(args, source)
-    if args.offline:
-        return get
-
-    def live(url: str) -> raw.Raw:
-        try:
-            return get(url)
-        except (OSError, HTTPException) as exc:
-            raise OSError(f"GET {url}: {exc}; to read saved pages instead, run with --offline") from exc
-
-    return live
-
-
-TURN_ERRORS = (turns.Refused, OSError, HTTPException, ValueError)
-
-
-def _when(t: str) -> str:
-    return f"{parse_instant(t).astimezone(ET):%a %d %b %Y %H:%M} ET"
 
 
 def cmd_turn_open(args) -> int:
@@ -410,23 +311,10 @@ def cmd_turn_baselines(args) -> int:
     return 0
 
 
-def _worker(args, operator: bool) -> worker_client.Worker:
-    try:
-        return worker_client.Worker.from_env(getattr(args, "now", None), operator)
-    except ValueError as exc:
-        sys.exit(f"{args.command}: {exc}")
-
-
-WORKER_ERRORS = (worker_client.WorkerError, settlement.Refused, OSError, HTTPException, ValueError)
-
-
 def cmd_questions_sync(args) -> int:
     turn = turns.next_turn(turn_id(args.now))
-    path = args.data / "turns" / turn / "packet.json"
-    if not path.exists():
-        sys.exit(f"questions sync {turn}: {turn} has no packet; run turn open first")
     try:
-        payload = worker_client.questions_payload(read_json(path))
+        payload = worker_client.packet_questions(args.data, turn)
         changed = _worker(args, True).sync_questions(payload)
     except WORKER_ERRORS as exc:
         sys.exit(f"questions sync {turn}: {exc}")
@@ -458,100 +346,14 @@ def cmd_lock_upgrade(args) -> int:
     return 1 if any(r.status == "failed" for r in results) else 0
 
 
-def _fetch_state(data: Path) -> dict[str, str]:
-    """fetch-state.json: each BLS flat file's name and the Last-Modified of the version a `prints poll` last downloaded.
-    The file only saves downloads, so one that cannot be read as that is ignored with a warning rather than refused: the
-    worst case is one more download of each flat file that is due, and the run writes a good file in its place."""
-    path = data / FETCH_STATE
-    if not path.exists():
-        return {}
-    try:
-        doc = read_json(path)
-        if not isinstance(doc, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in doc.items()):
-            raise ValueError("not an object of flat file names and Last-Modified instants")
-        for stamp in doc.values():
-            parse_instant(stamp, "Last-Modified")
-    except (settlement.Refused, OSError, ValueError) as exc:
-        print(f"prints poll: ignoring {path}: {exc}; each flat file that is due is downloaded again", file=sys.stderr)
-        return {}
-    return doc
-
-
 def cmd_prints_poll(args) -> int:
-    from .sources import _bls
-
     try:
-        due = settlement.pending_prints(args.data, args.now)
-        state = _fetch_state(args.data)
-    except (settlement.Refused, OSError, ValueError) as exc:
+        failed = intake.poll(_turn_inputs(args), lambda source: _getter(args, source), args.now, print, _warn)
+    except intake.PollRefused as exc:
         sys.exit(f"prints poll: {exc}")
-    loaded = dict(state)
-    by_source: dict[str, dict[tuple[str, str], dict]] = {}
-    for d in due:
-        by_source.setdefault(d["source"], {})[(d["series"], d["period"])] = d
-    failed = False
-    for name in sorted(by_source):
-        wanted = by_source[name]
-        mod = _source(name)
-        # A BLS flat file is downloaded only once its Last-Modified shows a version this Release needs and no run has
-        # downloaded already. Another source's URLs pass through the gate untouched.
-        gate = _bls.FlatGate(_getter(args, name), state, min(d["release_at"] for d in wanted.values()) - _bls.REPUBLISH_SLACK)
-        pages = proofs.Recorder(gate)
-        try:
-            prints = [_seen_since_the_last_lock(p, args.now) for p in mod.fetch_latest(args.now, pages)]
-            changed, new, candidates = _record_all(args.ledger, mod, prints)
-            held = {led.series.id: led for _, led in changed}
-            answers = [
-                (p, d) for p in prints
-                if (d := wanted.get((p.series_id, str(p.period)))) and _first_reading(held, args.ledger, p) == (p.value, p.void)
-            ]
-            for p, d in answers:
-                proofs.check_snapshot(args.data, d["turn"], d["question"], p, pages.bodies)
-            for path, led in changed:
-                led.save(path)
-            for c in candidates:
-                print(f"errata candidate: {c}", file=sys.stderr)
-            wrote = [d["question"] for p, d in answers if proofs.snapshot(args.data, d["turn"], d["question"], p, pages.bodies)]
-        except _bls.NotRepublished as exc:
-            print(exc)
-            continue
-        except (settlement.Refused, OSError, HTTPException, ValueError) as exc:
-            print(f"prints poll {name}: {exc}", file=sys.stderr)
-            failed = True
-            continue
-        state.update(gate.fetched)
-        for waiting in gate.waiting.values():
-            print(waiting)
-        print(f"{name}: {new} new Prints, {len(wrote)} snapshots written, {len(wanted) - len(wrote)} Questions still waiting")
-        for qid in wrote:
-            print(f"  {qid}")
-    if not by_source:
-        print("no Release is due with a Question awaiting its Print")
-    if state != loaded:
-        # What this run downloaded is kept even when the turn refresh below fails, and the job commits it.
-        try:
-            write_json(args.data / FETCH_STATE, state)
-        except OSError as exc:
-            print(f"prints poll: {args.data / FETCH_STATE}: {exc}", file=sys.stderr)
-            failed = True
-    turn = turns.next_turn(turn_id(args.now))
-    if not (args.data / "turns" / turn / "packet.json").exists():
-        print(f"{turn}: no packet; turn refresh skipped")
-        return 1 if failed else 0
-    try:
-        refreshed = turns.refresh(turn, args.now, _turn_inputs(args))
-    except TURN_ERRORS as exc:
-        print(f"turn refresh {turn}: {exc}", file=sys.stderr)
-        return 1
-    print(f"{turn}: " + ("packet rebuilt" if refreshed else "no new Print; packet unchanged"))
+    except intake.UnknownSource as exc:
+        sys.exit(str(exc))
     return 1 if failed else 0
-
-
-def _first_reading(held: dict[str, Ledger], directory: Path, p: Print) -> tuple[float | None, str | None]:
-    """The first Print the ledger holds for `p`'s period: in the ledgers this run changed, else on disk."""
-    led = held.get(p.series_id) or Ledger.load(ledger.path_for(directory, p.series_id))
-    first = led.versions[p.period][0]
-    return first.value, first.void
 
 
 def cmd_settle(args) -> int:
@@ -576,7 +378,7 @@ def cmd_players_export(args) -> int:
         doc = _worker(args, True).players()
     except WORKER_ERRORS as exc:
         sys.exit(f"players export: {exc}")
-    written = write_json(args.data / "players.json", doc)
+    written = players.save(args.data, doc)
     print(f"players.json: {len(doc['players'])} Players, {'written' if written else 'unchanged'}")
     return 0
 

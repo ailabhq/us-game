@@ -18,10 +18,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime
+from pathlib import Path
 
 from . import players, raw
 from .clock import lock_at
-from .common import instant_ms
+from .common import instant_ms, read_json
 from .raw import user_agent
 
 TIMEOUT_SECONDS = 60
@@ -122,6 +123,14 @@ def _players(doc) -> dict:
 def _shown(doc) -> str:
     text = json.dumps(doc)
     return text if len(text) <= 80 else text[:77] + "..."
+
+
+def packet_questions(data: Path, turn: str) -> list[dict]:
+    """The Questions of `data`/turns/<turn>/packet.json as the Worker stores them. A Turn with no packet is refused."""
+    path = data / "turns" / turn / "packet.json"
+    if not path.exists():
+        raise ValueError(f"{turn} has no packet; run turn open first")
+    return questions_payload(read_json(path))
 
 
 def questions_payload(packet: dict) -> list[dict]:

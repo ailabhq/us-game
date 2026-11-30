@@ -32,6 +32,8 @@ DEFAULT_CONTACT = "contact@ailab.to"
 PAUSE_SECONDS = 1.0
 TIMEOUT_SECONDS = 60
 RETRY_WAITS = (5.0, 15.0, 45.0)
+LIVE_DIR = Path(__file__).resolve().parents[1] / "data" / "raw" / "game"
+OFFLINE_DIR = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "game" / "raw"
 
 
 @dataclass(frozen=True)
@@ -144,6 +146,26 @@ def offline(directory: Path) -> Get:
         return Raw(url, path.read_bytes(), parse_instant(meta["fetched_at"], str(meta_path)))
 
     return get
+
+
+def getter(source: str, offline_run: bool, directory: Path | None = None) -> Get:
+    """`source`'s page getter: the saved pages under `directory`/<source> when offline (default tests/fixtures/game/raw),
+    else a live one that saves every page there (default data/raw/game)."""
+    if offline_run:
+        return offline((directory or OFFLINE_DIR) / source)
+    return Live((directory or LIVE_DIR) / source)
+
+
+def with_offline_hint(get: Get) -> Get:
+    """`get`, with a failed live request naming the way to read saved pages instead."""
+
+    def hinted(url: str) -> Raw:
+        try:
+            return get(url)
+        except (OSError, http.client.HTTPException) as exc:
+            raise OSError(f"GET {url}: {exc}; to read saved pages instead, run with --offline") from exc
+
+    return hinted
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):

@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from .common import parse_instant, read_json
+from .common import parse_instant, read_json, write_json
 
 FILE = "players.json"
 KINDS = ("human", "agent")
@@ -59,3 +59,8 @@ def read(data: Path, before: str | None = None) -> dict[str, Row]:
             return {}
         raise ValueError(f"{path} is missing; run players export before {before}")
     return parse(read_json(path), str(path))
+
+
+def save(data: Path, doc: dict) -> bool:
+    """Writes `doc`, the Worker's export, as `data`/players.json. Returns False when the file already holds those bytes."""
+    return write_json(data / FILE, doc)
