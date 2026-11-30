@@ -91,3 +91,14 @@ export function renderRules(host, { onBack }) {
   host.appendChild(root);
   return root;
 }
+
+/** The Rules as a screen of the sheet. Back goes to the screen the visitor came from. */
+export function createRules(env) {
+  let from = null;
+  return {
+    mount(body, s, prev) {
+      if (prev.kind !== "rules") from = prev;
+      renderRules(body, { onBack: () => env.go(from ?? { kind: "q", i: 0 }, { focus: true }) });
+    },
+  };
+}

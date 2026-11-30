@@ -6,7 +6,8 @@ import { createApi, parseSession } from "./api.js";
 import { createCoach } from "./coach.js";
 import { createDrafts } from "./drafts.js";
 import { memoryStorage } from "../../storage.js";
-import { draftOfSaved, reviewValue, saveDrafts, saveLabel } from "./sheet.js";
+import { reviewRowHtml, reviewValue } from "./review.js";
+import { draftOfSaved, saveDrafts, saveLabel } from "./save-bar.js";
 
 const X = "<img src=x onerror=window.__xss=1>";
 const LOCK = Date.parse("2026-11-30T05:00:00.000Z");
@@ -112,6 +113,27 @@ test("a Draft says it is not saved on the refusal screen, and why when a save wa
   assert.equal(reviewValue({ draft, decimals: 3, notSaved: true }), "median 3.800 · not saved");
   assert.equal(reviewValue({ draft, decimals: 3, error: errorText("bad_forecast") }), `median 3.800 · not saved: ${errorText("bad_forecast")}`);
   assert.equal(reviewValue({ draft, decimals: 3 }), "median 3.800");
+});
+
+test("a Review row's value is the Draft, else Skip, else the saved Forecast, else Naive", () => {
+  const saved = { low: 3.6, median: 3.7, high: 3.9, version: 2, receipt: "abcd1234" };
+  const d = { median: 3.8, low: null, high: null };
+  assert.equal(reviewValue({ draft: d, skipped: true, saved, decimals: 3 }), "median 3.800");
+  assert.equal(reviewValue({ draft: null, skipped: true, saved, decimals: 3 }), "Saved median 3.700 (3.600 to 3.900) · v2 · receipt abcd…", "a saved Forecast outranks a skip marker from another device");
+  assert.equal(reviewValue({ draft: null, skipped: true, saved: undefined, decimals: 3 }), "Skipped → Naive");
+  assert.equal(reviewValue({ draft: null, skipped: false, saved, decimals: 3 }), "Saved median 3.700 (3.600 to 3.900) · v2 · receipt abcd…");
+  assert.equal(reviewValue({ draft: null, skipped: false, saved: undefined, decimals: 3 }), "Not answered → Naive");
+});
+
+test("a Review row never lets a saved Forecast's text become markup", () => {
+  const question = { id: "EIA-BOSTON/2026-11-30", label: "Gasoline", placeName: "Boston", period: "2026-11-30" };
+  const saved = { low: X, median: 3.7, high: 3.9, version: X, receipt: X };
+  const value = reviewValue({ draft: null, skipped: false, saved, decimals: 3 });
+  assert.ok(value.includes("<img"), "the value text is plain, so the row has to escape it");
+  const html = reviewRowHtml(question, 0, "saved", value);
+  assert.equal(html.includes("<img"), false, "no element comes out of the value");
+  assert.ok(html.includes("&lt;img src=x onerror=window.__xss=1&gt;"));
+  assert.equal(reviewRowHtml({ ...question, label: X, placeName: X }, 0, "none", "x").includes("<img"), false);
 });
 
 test("the strip shows only while the Player has never saved a Forecast", () => {

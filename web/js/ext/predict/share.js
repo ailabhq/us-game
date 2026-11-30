@@ -13,6 +13,9 @@ export const resultLink = (origin, target) => `${origin}${linkPath(target)}`;
 /** The link of a Scenario: the page that plays it, which a stranger can open. */
 export const scenarioLink = (origin, id) => `${origin}/#scenario=${encodeURIComponent(id)}`;
 
+/** A file name from an id: the Question's `/` and anything else a file system objects to become `-`. */
+export const fileSlug = (id) => String(id).replace(/[^A-Za-z0-9._-]+/g, "-");
+
 /** Under the anchor, or above it when the viewport has no room below, and never above the viewport's top. */
 export function popoverTop(anchorRect, height, viewportHeight) {
   const below = anchorRect.bottom + 8;
