@@ -118,8 +118,8 @@ export function installPage(t, { width = 1600, height = 900, mobile = false, sea
   set("matchMedia", (q) => ({ matches: /max-width: 700px/.test(q) ? page.mobile : false }));
   set("requestAnimationFrame", (fn) => queue.push(fn));
   set("Path2D", class { constructor() { return new Proxy(this, { get: (o, k) => (k in o ? o[k] : () => {}) }); } });
-  delete globalThis.requestIdleCallback;
-  delete globalThis.cancelIdleCallback;
+  set.remove("requestIdleCallback");
+  set.remove("cancelIdleCallback");
   return page;
 }
 
