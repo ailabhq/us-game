@@ -46,8 +46,10 @@ export function fieldView(draft, decimals) {
 
 /**
  * `read()` is the Draft now. `onChange(draft | null)` gets each valid edit and keeps it, so that `read` answers with it
- * afterwards. Clearing the median clears the Draft. A refused value marks the field invalid and changes nothing until
- * the visitor fixes it or leaves the field. `max` is the largest figure a field takes, in either direction.
+ * afterwards. Clearing the median clears the Draft. Text the browser cannot read as a number, such as a lone "-", is
+ * half-typed and changes nothing. A refused value marks the field invalid and changes nothing until the visitor fixes it
+ * or leaves the field. Its note stays until the next edit, so that leaving the field by pressing Next or Back does not
+ * move that button from under the pointer. `max` is the largest figure a field takes, in either direction.
  */
 export function createFields({ host, q, read, onChange, max = Infinity }) {
   const { decimals } = q.series;
@@ -74,7 +76,7 @@ export function createFields({ host, q, read, onChange, max = Infinity }) {
     inputs[name] = input;
 
     input.addEventListener("input", () => {
-      const edit = editField(read(), name, input.value, decimals, q.series.nonNegative, max);
+      const edit = input.validity.badInput ? {} : editField(read(), name, input.value, decimals, q.series.nonNegative, max);
       if (edit.invalid) input.setAttribute("aria-invalid", "true");
       else input.removeAttribute("aria-invalid");
       note.hidden = !edit.reason;
@@ -84,7 +86,6 @@ export function createFields({ host, q, read, onChange, max = Infinity }) {
     });
     input.addEventListener("change", () => {
       input.removeAttribute("aria-invalid");
-      note.hidden = true;
       paint(true);
     });
   }
@@ -107,5 +108,11 @@ export function createFields({ host, q, read, onChange, max = Infinity }) {
 
   paint();
   host.appendChild(root);
-  return { root, refresh: () => paint() };
+  return {
+    root,
+    refresh: () => {
+      note.hidden = true;
+      paint();
+    },
+  };
 }
