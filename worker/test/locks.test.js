@@ -34,7 +34,7 @@ function mockCalendars(answer = (calendar, i) => new Response(pendingAnswer(cale
 afterEach(() => vi.restoreAllMocks());
 
 function runScheduled(at) {
-  return worker.scheduled({ scheduledTime: Date.parse(at), cron: "*/5 4-6 * * 1" }, env, {});
+  return worker.scheduled({ scheduledTime: Date.parse(at), cron: "*/5 4-6 * * MON" }, env, {});
 }
 
 function getLock(name, kind, { at, cookie } = {}) {

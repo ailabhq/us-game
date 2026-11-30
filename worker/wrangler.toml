@@ -16,8 +16,9 @@ migrations_dir = "migrations"
 database_id = "812baec3-3625-4616-85e2-c1b7ce7f305c"
 
 # The Lock stamp (#22). Mondays 04:00 to 06:55 UTC cover Monday 00:00 ET in both EST and EDT.
+# Cloudflare numbers weekdays 1 = Sunday to 7 = Saturday, unlike GitHub's cron, so the day is spelled MON.
 [triggers]
-crons = ["*/5 4-6 * * 1"]
+crons = ["*/5 4-6 * * MON"]
 
 [dev]
 port = 8787
