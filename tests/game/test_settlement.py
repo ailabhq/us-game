@@ -16,10 +16,10 @@ from game import baselines as bl
 from game import ots, proofs, raw, settlement, sources, turns
 from game.__main__ import main
 from game.clock import lock_at
+from game.common import instant_ms, parse_instant, write_json
 from game.ledger import Ledger, path_for
 from game.model import Forecast, Month, Print, Week
 from game.scoring import settle as score
-from game.turns import instant
 
 from .test_turns import CLAIMS, GAS, W49_LOCK, W50_LOCK, TurnCase
 
@@ -83,7 +83,7 @@ class Scenario(TurnCase):
             for pid, sent in players.items() for qid, (low, m, h) in sent.items()
         ]
         rows.sort(key=lambda r: (r["question"], r["player"]))
-        doc = {"forecasts": rows, "lock_at": instant(lock_at(turn)), "questions": ids}
+        doc = {"forecasts": rows, "lock_at": instant_ms(lock_at(turn)), "questions": ids}
         self.write_dump(settlement.dump_path(self.data, turn), doc)
 
     def write_dump(self, path, doc):
@@ -159,10 +159,10 @@ class PointsTest(Scenario):
                 base = {"id": qid, "naive": {"value": case["naive"]}, "scale": case["scale"],
                         "spread": {"low": case["low"], "median": case["median"], "high": case["high"]}}
                 if case["print"] is not None:
-                    settlement.write_json(settlement.print_path(self.data, "2026-W50", qid), {
+                    write_json(settlement.print_path(self.data, "2026-W50", qid), {
                         "question": qid, "fetched_at": "2026-12-08T16:00:00.000Z", "value": case["print"]})
                 else:
-                    settlement.write_json(settlement.print_path(self.data, "2026-W50", qid), {
+                    write_json(settlement.print_path(self.data, "2026-W50", qid), {
                         "question": qid, "fetched_at": "2026-12-08T16:00:00.000Z", "void": "X"})
                 ctx = settlement.Context(self.data, settlement.Ledgers(self.ledger), {}, {}, {}, {"p": "2026-W50"},
                                          W51_LOCK + timedelta(days=30))
@@ -369,7 +369,7 @@ class NeverEarlyTest(Scenario):
 
     def release_at(self, qid):
         q = next(q for q in self.w50["questions"] if q["id"] == qid)
-        return settlement.instant_of(q["release"]["at"], qid)
+        return parse_instant(q["release"]["at"], qid)
 
     def status(self, doc, qid):
         return next(q for q in doc["questions"] if q["id"] == qid)["status"]
@@ -565,8 +565,8 @@ class TrustTest(Scenario):
         led.record(Print(s.id, s.cadence.period(self.ids[0].split("/")[1]), 3.1, None, "manual", W50_LOCK + timedelta(days=1)))
         led.save(path_for(self.ledger, s.id))
         self.land_all(ids=self.ids[1:])
-        settlement.write_json(settlement.print_path(self.data, "2026-W50", self.ids[0]), {
-            "question": self.ids[0], "fetched_at": instant(W50_LOCK + timedelta(days=1)), "value": 3.1})
+        write_json(settlement.print_path(self.data, "2026-W50", self.ids[0]), {
+            "question": self.ids[0], "fetched_at": instant_ms(W50_LOCK + timedelta(days=1)), "value": 3.1})
         with self.assertRaisesRegex(settlement.Refused, "cites no evidence"):
             self.settle()
 
@@ -644,7 +644,7 @@ class BaselinesFromTheLedgerTest(Scenario):
         *_, older, newest = Ledger.load(path_for(self.ledger, sid)).as_of(W50_LOCK)
         entry["naive"] |= {"period": str(older.period), "value": entry["naive"]["value"] + 1}
         base_path.write_text(json.dumps(base))
-        seen = instant(newest.first_seen_at)
+        seen = instant_ms(newest.first_seen_at)
         with self.assertRaisesRegex(
                 settlement.Refused,
                 rf"{sid} {newest.period} has first_seen_at {seen}, at or before the Lock, so the ledger rebuilds the "
@@ -665,7 +665,7 @@ class BaselinesFromTheLedgerTest(Scenario):
         with self.assertRaisesRegex(
                 settlement.Refused,
                 rf"baselines.json was written from {sid} {newest.period}, which the ledger first saw at "
-                rf"{instant(W50_LOCK + timedelta(hours=1))}, after the Lock"):
+                rf"{instant_ms(W50_LOCK + timedelta(hours=1))}, after the Lock"):
             self.settle()
 
     def test_a_series_discontinued_after_the_lock_still_settles_on_its_print(self):
@@ -815,7 +815,7 @@ class CommandTest(Scenario):
             self.assertIn("2026-W51: no packet; turn refresh skipped", out)
             for qid in gas_ids:
                 snap = json.loads(settlement.print_path(self.data, "2026-W50", qid).read_text())
-                self.assertEqual((snap["value"], snap["release"], snap["fetched_at"]), (3.1, "gas-2026-12-08", "2026-12-08T16:00:00.000Z"))
+                self.assertEqual((snap["value"], snap["release"], snap["fetched_at"]), (3.1, "gas-2026-12-08", "2026-12-08T16:00:00Z"))
                 self.assertEqual(proofs.read_page(self.data, "2026-W50", snap["sha256"]), b"<page>3.1</page>")
             self.assertFalse(settlement.print_path(self.data, "2026-W50", "CLM-OH/2026-12-05").exists())
             before = sorted((str(p), p.stat().st_mtime_ns) for p in self.tmp.rglob("*") if p.is_file())
@@ -841,7 +841,7 @@ class CommandTest(Scenario):
         self.assertIn(f"{len(gas_ids)} snapshots written, 0 Questions still waiting", out)
         for qid in gas_ids:
             snap = json.loads(settlement.print_path(self.data, "2026-W50", qid).read_text())
-            self.assertEqual(snap["fetched_at"], "2026-12-08T16:00:00.000Z")
+            self.assertEqual(snap["fetched_at"], "2026-12-08T16:00:00Z")
 
     def test_prints_poll_checks_the_page_before_it_writes_the_ledger(self):
         def tree():

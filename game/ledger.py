@@ -8,12 +8,12 @@ version is its first Print. Each later version is an erratum and carries its not
 from __future__ import annotations
 
 import json
-import os
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import datetime
 from itertools import pairwise
 from pathlib import Path
 
+from .common import instant_exact, parse_instant, write_text
 from .model import WEEKDAYS, Adjustment, Cadence, Evidence, Period, Place, Print, Series, Week
 
 LEDGER_DIR = Path(__file__).resolve().parents[1] / "web" / "data" / "game" / "series"
@@ -101,7 +101,7 @@ class Ledger:
             raise ValueError(f"{path}: holds Series {series.id}")
         ledger = cls(series)
         for sha, ev in doc["evidence"].items():
-            ledger._evidence[sha] = Evidence(ev["url"], sha, _parse_instant(ev["fetched_at"]))
+            ledger._evidence[sha] = Evidence(ev["url"], sha, parse_instant(ev["fetched_at"]))
         cited = set()
         for raw in doc["prints"]:
             p = _parse_print(raw, series, ledger._evidence)
@@ -123,7 +123,7 @@ class Ledger:
         prints = [p for period in sorted(self.versions) for p in self.versions[period]]
         evidence = {p.evidence.sha256: p.evidence for p in prints if p.evidence is not None}
         entries = [
-            f"{json.dumps(e.sha256)}: {json.dumps({'url': e.url, 'fetched_at': instant_text(e.fetched_at)}, ensure_ascii=False)}"
+            f"{json.dumps(e.sha256)}: {json.dumps({'url': e.url, 'fetched_at': instant_exact(e.fetched_at)}, ensure_ascii=False)}"
             for e in sorted(evidence.values(), key=lambda e: (e.fetched_at, e.url, e.sha256))
         ]
         lines = [json.dumps(_print_json(p, self.series.decimals), ensure_ascii=False) for p in prints]
@@ -132,10 +132,7 @@ class Ledger:
             f' "evidence": {_block(entries, "{", "}")},\n'
             f' "prints": {_block(lines, "[", "]")}}}\n'
         )
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text(text, encoding="utf-8")
-        os.replace(tmp, path)
+        write_text(path, text)
 
 
 def path_for(directory: Path, series_id: str) -> Path:
@@ -152,17 +149,6 @@ def load_all(directory: Path) -> list[Ledger]:
 
 def _reading(p: Print) -> str:
     return f"Void ({p.void})" if p.value is None else repr(p.value)
-
-
-def instant_text(t: datetime) -> str:
-    return t.astimezone(UTC).isoformat().replace("+00:00", "Z")
-
-
-def _parse_instant(text: str) -> datetime:
-    t = datetime.fromisoformat(text)
-    if t.tzinfo is None:
-        raise ValueError(f"instant {text!r} needs a time zone")
-    return t
 
 
 def series_json(s: Series) -> dict:
@@ -205,7 +191,7 @@ def _print_json(p: Print, decimals: int) -> dict:
     else:
         out["value"] = int(p.value) if decimals == 0 and p.value == int(p.value) else p.value
     out["release"] = p.release_id
-    out["first_seen_at"] = instant_text(p.first_seen_at)
+    out["first_seen_at"] = instant_exact(p.first_seen_at)
     if p.evidence is not None:
         out["evidence"] = p.evidence.sha256
     if p.notice is not None:
@@ -223,7 +209,7 @@ def _parse_print(d: dict, series: Series, evidence: dict[str, Evidence]) -> Prin
         value=float(d["value"]) if "value" in d else None,
         void=d.get("void"),
         release_id=d["release"],
-        first_seen_at=_parse_instant(d["first_seen_at"]),
+        first_seen_at=parse_instant(d["first_seen_at"]),
         evidence=evidence[sha] if sha is not None else None,
         notice=d.get("notice"),
     )

@@ -28,8 +28,9 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 from . import baselines as bl
-from . import settlement, turns
+from . import turns
 from .clock import ET, lock_at, turn_id
+from .common import instant_ms, write_text
 from .ledger import Ledger, path_for
 from .model import Period, Print, Series
 from .sources import _bls, dol_claims, eia
@@ -165,7 +166,7 @@ def _release(s: Series, target: Period, first: Print) -> Archive:
     if first.release_id != archive.release_id:
         wrong.append(f"Release {first.release_id} where the archive says {archive.release_id}")
     if first.first_seen_at != archive.seen_at:
-        wrong.append(f"first seen {turns.instant(first.first_seen_at)} where the archive says {turns.instant(archive.seen_at)}")
+        wrong.append(f"first seen {instant_ms(first.first_seen_at)} where the archive says {instant_ms(archive.seen_at)}")
     if archive.page is not None and (first.evidence is None or first.evidence.url != archive.page):
         wrong.append(f"page {first.evidence.url if first.evidence else None} where the archive says {archive.page}")
     if wrong:
@@ -206,13 +207,13 @@ def _question(pick: Pick, directory: Path) -> tuple[dict, datetime]:
     if first.value is None or first.evidence is None:
         raise Refused(f"{s.id} {target}: a Scenario settles on a first Print with a value and its evidence")
     archive = _release(s, target, first)
-    release = {"id": archive.release_id, "at": turns.instant(archive.release_at)}
+    release = {"id": archive.release_id, "at": instant_ms(archive.release_at)}
     lock = lock_at(turn_id(archive.release_at))
     try:
         q = turns.question(s, target, release, led, lock)
     except bl.Ineligible as exc:
         raise Refused(f"{s.id} {target}: no Baselines at the Lock: {exc}") from exc
-    q["print"] = {"value": turns.number(first.value, s.decimals), "first_seen_at": turns.instant(first.first_seen_at),
+    q["print"] = {"value": turns.number(first.value, s.decimals), "first_seen_at": instant_ms(first.first_seen_at),
                   "url": first.evidence.url}
     q["happened"] = pick.happened.format(**_figures(q, s.decimals))
     return q, lock
@@ -230,8 +231,8 @@ def build(scenario: Scenario, directory: Path) -> dict:
         "title": scenario.title,
         "brief": scenario.brief,
         "turn": turn_id(lock),
-        "lock_at": turns.instant(lock),
-        "as_of": turns.instant(lock),
+        "lock_at": instant_ms(lock),
+        "as_of": instant_ms(lock),
         "questions": [q for q, _ in built],
     }
 
@@ -257,6 +258,6 @@ def build_to(name: str, ledger_dir: Path, data_dir: Path) -> tuple[Path, dict]:
     already holds the same bytes is not touched."""
     packet = build(BY_ID[name], ledger_dir)
     folder = data_dir / "scenarios"
-    settlement.write_bytes(folder / f"{name}.json", packet_text(packet).encode("utf-8"))
-    settlement.write_bytes(folder / "index.json", index_text().encode("utf-8"))
+    write_text(folder / f"{name}.json", packet_text(packet))
+    write_text(folder / "index.json", index_text())
     return folder / f"{name}.json", packet

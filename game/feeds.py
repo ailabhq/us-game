@@ -21,9 +21,10 @@ from statistics import median
 from urllib.parse import urlsplit
 from xml.sax.saxutils import escape
 
-from . import settlement
+from . import players, settlement
 from .clock import ET, lock_at, turn_id
-from .settlement import read_json, scores_path, write_bytes
+from .common import parse_instant, read_json, write_bytes
+from .settlement import scores_path
 from .turns import next_turn, previous_turn
 
 LOCKS_AHEAD = 4
@@ -80,10 +81,6 @@ def site_origin(text: str) -> str:
 
 def _utc(t: datetime) -> datetime:
     return t.astimezone(UTC)
-
-
-def _instant(text: str) -> datetime:
-    return _utc(datetime.fromisoformat(text))
 
 
 def _when(t: datetime) -> str:
@@ -212,7 +209,7 @@ def release_events(packet: Mapping, site: str, host: str) -> list[Event]:
         r["n"] += 1
     events = []
     for rid, r in sorted(held.items(), key=lambda kv: (kv[1]["at"], kv[0])):
-        at = _instant(r["at"])
+        at = parse_instant(r["at"])
         name = SOURCE_NAMES.get(r["source"], rid)
         events.append(Event(
             uid=f"release-{rid}@{host}", stamp=lock_at(previous_turn(turn)), start=at, end=at + RELEASE_EVENT,
@@ -272,10 +269,8 @@ class Names:
     @staticmethod
     def read(data: Path) -> Names:
         rows: dict[str, dict] = {}
-        players = data / "players.json"
-        if players.exists():
-            for p in read_json(players).get("players", []):
-                rows[p["id"]] = {"name": p["display_name"], "kind": p["kind"], "owner": None, "excluded": False}
+        for r in players.read(data).values():
+            rows[r.id] = {"name": r.name, "kind": r.kind, "owner": None, "excluded": False}
         league = data / "league.json"
         if league.exists():
             for p in read_json(league).get("players", []):
@@ -304,10 +299,10 @@ def _landed(data: Path, turn: str, q: Mapping, row: Mapping | None, now: datetim
     """When the Question's Print or Void reached the page, or None while it is still pending as of `now`."""
     if row is None or row["status"] == "pending":
         return None
-    at = _instant(q["release"]["at"])
+    at = parse_instant(q["release"]["at"])
     snap = settlement.read_snapshot(data, turn, q["id"])
     if snap is not None:
-        at = max(at, _instant(snap["fetched_at"]))
+        at = max(at, parse_instant(snap["fetched_at"]))
     return at if at <= now else None
 
 
@@ -343,7 +338,7 @@ def _turn_entries(data: Path, turn: str, site: str, names: Names, now: datetime)
     link = f"{site}/t/{turn}"
     if opened > now:
         return []
-    lock = _instant(packet["lock_at"])
+    lock = parse_instant(packet["lock_at"])
     entries = [Entry(
         id=f"{link}#opened", title=f"Turn {turn} opened: {len(slate)} Questions, locks {_when(lock)}", updated=opened, link=link,
         lines=(f"Forecast {len(slate)} Questions before {_when(lock)}.",

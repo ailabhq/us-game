@@ -24,13 +24,14 @@ a total order. The same order picks the Title percentiles and the Governor's tie
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from itertools import chain
 from pathlib import Path
 
-from .settlement import Refused, packets, read_json, refuse_misplaced, write_json
+from . import players
+from .common import read_json, write_json
+from .settlement import Refused, packets, refuse_misplaced
 
 PROVISIONAL_BELOW = 30
 GOVERNOR_MIN_N = 5
@@ -41,9 +42,7 @@ SETTLER, CHIEFTAIN, WARLORD, PRINCE, KING, EMPEROR, IMMORTAL, DEITY = (
     "Settler", "Chieftain", "Warlord", "Prince", "King", "Emperor", "Immortal", "Deity")
 TOP_SHARES = ((3, IMMORTAL), (10, EMPEROR), (25, KING))
 
-KINDS = ("human", "agent")
 ACTIONS = ("relabel", "exclude")
-PLAYER_ID = re.compile(r"[0-9A-Za-z_-]{1,64}")
 
 
 @dataclass(frozen=True)
@@ -330,26 +329,10 @@ class _Builder:
 
 
 def read_players(data: Path) -> dict[str, Player]:
-    path = data / "players.json"
-    if not path.exists():
-        raise Refused(f"{path} is missing; run players export before league build")
-    doc = read_json(path)
-    if not isinstance(doc, dict) or not isinstance(doc.get("players"), list):
-        raise Refused(f'{path}: expected {{"players": [...]}}')
-    rows: dict[str, dict] = {}
-    for row in doc["players"]:
-        if not isinstance(row, dict) or not isinstance(row.get("id"), str) or not PLAYER_ID.fullmatch(row["id"]):
-            raise Refused(f"{path}: every Player is an object with an id of letters, digits, '-' and '_'")
-        if row["id"] in rows:
-            raise Refused(f"{path}: Player {row['id']} appears twice")
-        if row.get("kind") not in KINDS or not isinstance(row.get("display_name"), str):
-            raise Refused(f"{path}: {row['id']} needs a kind of human or agent and a text display_name")
-        if row.get("owner_id") is not None and not isinstance(row["owner_id"], str):
-            raise Refused(f"{path}: {row['id']}: owner_id is the text id of the owner, or null")
-        rows[row["id"]] = row
+    rows = players.read(data, before="league build")
     return {
-        pid: Player(pid, r["display_name"], r["kind"], rows[r["owner_id"]]["display_name"] if r.get("owner_id") in rows else None,
-                    bool(r.get("operator_run")), bool(r.get("retired_at")))
+        pid: Player(pid, r.name, r.kind, rows[r.owner_id].name if r.owner_id in rows else None, r.operator_run,
+                    r.retired_at is not None)
         for pid, r in rows.items()
     }
 

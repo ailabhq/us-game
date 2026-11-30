@@ -21,8 +21,8 @@ from pathlib import Path
 from game import ots, proofs, raw, settlement, worker_client
 from game.__main__ import main
 from game.clock import lock_at
+from game.common import instant_ms, parse_instant
 from game.model import Evidence, Print, Week
-from game.turns import instant
 
 from .stub_calendar import HEIGHT, Calendar, salt
 
@@ -33,7 +33,7 @@ QUESTION = "EIA-CA/2026-12-07"
 
 
 def dump_bytes(extra: str = "") -> bytes:
-    doc = {"forecasts": [], "lock_at": instant(LOCK), "questions": [QUESTION]}
+    doc = {"forecasts": [], "lock_at": instant_ms(LOCK), "questions": [QUESTION]}
     return (json.dumps(doc, separators=(",", ":")) + extra + "\n").encode()
 
 
@@ -367,6 +367,16 @@ class UpgradeTest(DataCase):
         self.assertEqual([r.status for r in self.commit(FakeWorker(dump, bomb))], ["refused"])
         self.assertEqual(self.files(), ["packet.json"])
 
+    def test_settle_refuses_the_proof_that_runs_past_the_size_limits_as_a_commit_does(self):
+        dump = dump_bytes()
+        steps: tuple = (ots.pending("https://up.example"),)
+        for _ in range(40):
+            steps = (ots.Step(ots.HEXLIFY_OP, b"", steps),)
+        self.dump_file.write_bytes(dump)
+        self.ots_file.write_bytes(ots.proof_bytes(ots.Proof(hashlib.sha256(dump).digest(), steps)))
+        with self.assertRaisesRegex(settlement.Refused, r"json\.ots: not a valid \.ots"):
+            settlement.read_dump(self.data, TURN)
+
 
 class CalendarUrlTest(unittest.TestCase):
     def test_only_https_is_contacted(self):
@@ -431,11 +441,21 @@ class SnapshotTest(DataCase):
         self.assertEqual(settlement.print_path(self.data, TURN, QUESTION).name, "EIA-CA-2026-12-07.json")
         self.assertEqual((snap["question"], snap["url"], snap["value"], snap["release"]),
                          (QUESTION, "https://www.eia.gov/area", 2.445, "eia-2026-12-08"))
-        self.assertEqual(snap["fetched_at"], "2026-12-08T16:00:00.000Z")
+        self.assertEqual(snap["fetched_at"], "2026-12-08T16:00:00Z")
         self.assertEqual(snap["fetched_sha256"], hashlib.sha256(PAGE).hexdigest())
         page = proofs.read_page(self.data, TURN, snap["sha256"])
         self.assertEqual(hashlib.sha256(page).hexdigest(), snap["sha256"])
         self.assertEqual(sorted(p.suffix for p in (self.data / "turns" / TURN / "prints").iterdir()), [".gz", ".json"])
+
+    def test_a_snapshot_keeps_the_fetch_time_the_ledger_holds_even_finer_than_a_millisecond(self):
+        """Cut to milliseconds, a page fetched 0.4 ms after the Lock would read as fetched at the Lock, and `settle` refuses
+        a page fetched at or before it."""
+        fetched = LOCK + timedelta(microseconds=400)
+        page = raw.Raw("https://www.eia.gov/area", PAGE, fetched)
+        p = Print("EIA-CA", Week(datetime(2026, 12, 7).date()), 2.445, None, "eia-2026-12-08", fetched, page.evidence)
+        self.assertTrue(proofs.snapshot(self.data, TURN, QUESTION, p, {page.evidence.sha256: PAGE}))
+        snap = settlement.read_snapshot(self.data, TURN, QUESTION)
+        self.assertEqual(parse_instant(snap["fetched_at"]), fetched)
 
     def test_the_clientip_is_stripped_before_the_page_is_committed(self):
         p, bodies = self.print_for()
@@ -584,7 +604,7 @@ class ClientTest(unittest.TestCase):
     def test_a_sync_sends_the_operator_token_and_the_dev_clock(self):
         worker = worker_client.Worker(self.origin, "secret", self.now)
         with self.assertRaises(worker_client.WorkerError) as caught:
-            worker.sync_questions([{"id": QUESTION, "turn": TURN, "lock_at": instant(LOCK)}])
+            worker.sync_questions([{"id": QUESTION, "turn": TURN, "lock_at": instant_ms(LOCK)}])
         self.assertEqual((caught.exception.status, caught.exception.code, caught.exception.body["question"]),
                          (409, "locked", QUESTION))
         method, path, headers, body = StubWorker.seen[0]
@@ -718,7 +738,8 @@ class WorkerCommandTest(DataCase):
         self.assertFalse(self.players_file.exists())
 
     def test_a_well_formed_players_list_is_written(self):
-        ShapeServer.body = b'{"players":[{"id":"a","retired_at":"2026-12-01T00:00:00.000Z","deleted_at":null}]}'
+        ShapeServer.body = (b'{"players":[{"id":"a","kind":"human","display_name":"Ada","owner_id":null,"operator_run":false,'
+                            b'"created_at":"2026-11-01T00:00:00.000Z","retired_at":"2026-12-01T00:00:00.000Z","deleted_at":null}]}')
         code, out, _ = self.run_main("players", "export", "--data", str(self.data))
         self.assertEqual((code, out), (0, "players.json: 1 Players, written\n"))
 
