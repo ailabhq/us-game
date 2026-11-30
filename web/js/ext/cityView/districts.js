@@ -6,7 +6,7 @@
 //   badgeOf(ddata, id) → {label, text, color, icon, district} | null | undefined   the city-type badge
 //   districtsHtml(m, ddata, mil) → HTML          the section body
 //   badgeHtml(m, ddata) → HTML                   the header badge
-import { esc, int, pct } from "../../format.js";
+import { esc, int, pct, signedPct } from "../../format.js";
 import { compact, money } from "./fmt.js";
 import { icon } from "../../ui/icon.js";
 import { hasIcon } from "../../icons.js";
@@ -98,7 +98,6 @@ export function badgeHtml(m, ddata) {
 }
 
 const ge = (lb) => (lb ? "≥" : "");
-const signed = (x) => (x == null ? "–" : `${x >= 0 ? "+" : "−"}${Math.abs(x * 100).toFixed(1)}%`);
 
 function lqTag(lq, lb, tip) {
   if (lq == null) return "";
@@ -166,7 +165,7 @@ function topTable(row, ddata) {
         <span role="cell">${ge(lb)}${compact(t.emp)}</span>
         <span role="cell"><b>${t.lq != null ? `${ge(lb)}${t.lq.toFixed(1)}` : "–"}</b></span>
         <span role="cell">${money(t.avg_pay)}</span>
-        <span role="cell" class="${t.oty_pct == null ? "" : t.oty_pct >= 0 ? "good" : "bad"}">${signed(t.oty_pct)}</span></div>`;
+        <span role="cell" class="${t.oty_pct == null ? "" : t.oty_pct >= 0 ? "good" : "bad"}">${signedPct(t.oty_pct)}</span></div>`;
     }).join("")}
   </div>`;
 }

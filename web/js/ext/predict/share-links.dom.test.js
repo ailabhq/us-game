@@ -307,15 +307,31 @@ const draftOne = (m, i, median = 3.5) => m.drafts.set(m.model.questions[i].id, {
 const OFFERED_KEY = "predict:remind";
 const OFFERED = JSON.stringify({ v: 1, offered: true });
 
+/** A sheet on a device with `storage`, signed in as `session`, offering the reminders as the Turn module wires them. */
+const mountWith = (storage, session = NEW_PLAYER) => {
+  const m = mount({ remind: createRemind({ storage }) });
+  m.sheet.setSession(session, []);
+  return m;
+};
+/** What a Player who has already saved sees on opening Review on this device. */
+const reloadedReview = (storage) => {
+  const m = mountWith(storage, { ...NEW_PLAYER, hasSavedForecast: true });
+  m.sheet.open({ kind: "review" });
+  return m;
+};
+/** A click on the sheet's Save, and the saves it starts to land. */
+const save = async (m) => {
+  m.$('[data-pr="save"]').click();
+  await settle();
+};
+
 test("a Player's first saved Turn offers the reminders once, under the rows, and a second save does not", async () => {
   const storage = recordingStorage();
-  const m = mount({ remind: createRemind({ storage }) });
-  m.sheet.setSession(NEW_PLAYER, []);
+  const m = mountWith(storage);
   draftOne(m, 0);
   m.sheet.open({ kind: "review" });
   absent(m.$('[data-pr="remind"]'), "nothing is offered before a save");
-  m.$('[data-pr="save"]').click();
-  await settle();
+  await save(m);
   assert.equal(m.api.named("saveForecast").length, 1);
   assert.equal(m.$('[data-pr="remind"]').querySelector("h3").textContent, OFFER_TEXT);
   assert.equal(m.$('[data-pr="remind-webcal"]').getAttribute("href"), `webcal://usgame.test${"/data/game/locks.ics"}`);
@@ -323,8 +339,7 @@ test("a Player's first saved Turn offers the reminders once, under the rows, and
   assert.ok(m.$('[data-pr="remind-google"]'));
   draftOne(m, 1);
   m.sheet.go({ kind: "review" });
-  m.$('[data-pr="save"]').click();
-  await settle();
+  await save(m);
   assert.equal(m.api.named("saveForecast").length, 2);
   absent(m.$('[data-pr="remind"]'), "the second save does not ask again");
   assert.equal(storage.getItem(OFFERED_KEY), OFFERED, "and the device remembers that it asked");
@@ -332,13 +347,11 @@ test("a Player's first saved Turn offers the reminders once, under the rows, and
 
 test("a Player's first save from a Question in the bar offers the reminders once, on Review, and a later save does not", async () => {
   const storage = recordingStorage();
-  const m = mount({ remind: createRemind({ storage }) });
-  m.sheet.setSession(NEW_PLAYER, []);
+  const m = mountWith(storage);
   draftOne(m, 0);
   draftOne(m, 1);
   m.sheet.open({ kind: "q", i: 1 });
-  m.$('[data-pr="save"]').click();
-  await settle();
+  await save(m);
   assert.equal(m.api.named("saveForecast").length, 2);
   absent(m.$('[data-pr="remind"]'), "a Question has nowhere to show it");
   m.sheet.go({ kind: "review" });
@@ -348,8 +361,7 @@ test("a Player's first save from a Question in the bar offers the reminders once
   absent(m.$('[data-pr="remind"]'), "it was shown once");
   draftOne(m, 2);
   m.sheet.go({ kind: "q", i: 2 });
-  m.$('[data-pr="save"]').click();
-  await settle();
+  await save(m);
   m.sheet.go({ kind: "review" });
   absent(m.$('[data-pr="remind"]'), "a later save does not bring it back");
   assert.equal(storage.getItem(OFFERED_KEY), OFFERED);
@@ -357,17 +369,14 @@ test("a Player's first save from a Question in the bar offers the reminders once
 
 test("a first save from a Question and a second from another Question still offer the reminders on the next Review, once", async () => {
   const storage = recordingStorage();
-  const m = mount({ remind: createRemind({ storage }) });
-  m.sheet.setSession(NEW_PLAYER, []);
+  const m = mountWith(storage);
   draftOne(m, 0);
   draftOne(m, 1);
   m.sheet.open({ kind: "q", i: 1 });
-  m.$('[data-pr="save"]').click();
-  await settle();
+  await save(m);
   draftOne(m, 2);
   m.sheet.go({ kind: "q", i: 2 });
-  m.$('[data-pr="save"]').click();
-  await settle();
+  await save(m);
   assert.equal(m.api.named("saveForecast").length, 3);
   absent(m.$('[data-pr="remind"]'), "no Question shows it");
   assert.notEqual(storage.getItem(OFFERED_KEY), OFFERED, "nothing has shown it yet, so the device is not marked");
@@ -378,31 +387,23 @@ test("a first save from a Question and a second from another Question still offe
 
 test("a first save from a Question, then a reload before Review, still offers the reminders on Review, once", async () => {
   const storage = recordingStorage();
-  const first = mount({ remind: createRemind({ storage }) });
-  first.sheet.setSession(NEW_PLAYER, []);
+  const first = mountWith(storage);
   draftOne(first, 2);
   first.sheet.open({ kind: "q", i: 2 });
-  first.$('[data-pr="save"]').click();
-  await settle();
+  await save(first);
   absent(first.$('[data-pr="remind"]'));
-  const reloaded = mount({ remind: createRemind({ storage }) });
-  reloaded.sheet.setSession({ ...NEW_PLAYER, hasSavedForecast: true }, []);
-  reloaded.sheet.open({ kind: "review" });
+  const reloaded = reloadedReview(storage);
   assert.equal(reloaded.$('[data-pr="remind"]').querySelector("h3").textContent, OFFER_TEXT);
-  const again = mount({ remind: createRemind({ storage }) });
-  again.sheet.setSession({ ...NEW_PLAYER, hasSavedForecast: true }, []);
-  again.sheet.open({ kind: "review" });
+  const again = reloadedReview(storage);
   absent(again.$('[data-pr="remind"]'), "a second reload does not show it again");
 });
 
 test("once Review has shown the offer, leaving and reopening Review, a later save and a reload never show it again", async () => {
   const storage = recordingStorage();
-  const m = mount({ remind: createRemind({ storage }) });
-  m.sheet.setSession(NEW_PLAYER, []);
+  const m = mountWith(storage);
   draftOne(m, 0);
   m.sheet.open({ kind: "q", i: 0 });
-  m.$('[data-pr="save"]').click();
-  await settle();
+  await save(m);
   m.sheet.go({ kind: "review" });
   assert.ok(m.$('[data-pr="remind"]'), "shown the first time Review renders");
   m.sheet.go({ kind: "q", i: 1 });
@@ -410,35 +411,27 @@ test("once Review has shown the offer, leaving and reopening Review, a later sav
   absent(m.$('[data-pr="remind"]'), "reopening Review");
   draftOne(m, 1);
   m.sheet.go({ kind: "review" });
-  m.$('[data-pr="save"]').click();
-  await settle();
+  await save(m);
   absent(m.$('[data-pr="remind"]'), "a later save from Review");
   draftOne(m, 2);
   m.sheet.go({ kind: "q", i: 1 });
-  m.$('[data-pr="save"]').click();
-  await settle();
+  await save(m);
   m.sheet.go({ kind: "review" });
   absent(m.$('[data-pr="remind"]'), "a later save from a Question");
-  const reloaded = mount({ remind: createRemind({ storage }) });
-  reloaded.sheet.setSession({ ...NEW_PLAYER, hasSavedForecast: true }, []);
-  reloaded.sheet.open({ kind: "review" });
+  const reloaded = reloadedReview(storage);
   absent(reloaded.$('[data-pr="remind"]'), "a reload");
 });
 
 test("a Player who had saved before earns nothing from a save on a Question, and no later Review offers the reminders", async () => {
   const storage = recordingStorage();
-  const m = mount({ remind: createRemind({ storage }) });
-  m.sheet.setSession({ ...NEW_PLAYER, hasSavedForecast: true }, []);
+  const m = mountWith(storage, { ...NEW_PLAYER, hasSavedForecast: true });
   draftOne(m, 1);
   m.sheet.open({ kind: "q", i: 1 });
-  m.$('[data-pr="save"]').click();
-  await settle();
+  await save(m);
   assert.equal(m.api.named("saveForecast").length, 1);
   m.sheet.go({ kind: "review" });
   absent(m.$('[data-pr="remind"]'));
-  const reloaded = mount({ remind: createRemind({ storage }) });
-  reloaded.sheet.setSession({ ...NEW_PLAYER, hasSavedForecast: true }, []);
-  reloaded.sheet.open({ kind: "review" });
+  const reloaded = reloadedReview(storage);
   absent(reloaded.$('[data-pr="remind"]'));
   assert.equal(storage.written.length, 0, "nothing is stored for them");
 });
@@ -446,31 +439,26 @@ test("a Player who had saved before earns nothing from a save on a Question, and
 test("a device that was offered the reminders is not offered them again by another Player's first save", async () => {
   const storage = recordingStorage();
   storage.setItem(OFFERED_KEY, OFFERED);
-  const m = mount({ remind: createRemind({ storage }) });
-  m.sheet.setSession(NEW_PLAYER, []);
+  const m = mountWith(storage);
   draftOne(m, 0);
   m.sheet.open({ kind: "review" });
-  m.$('[data-pr="save"]').click();
-  await settle();
+  await save(m);
   absent(m.$('[data-pr="remind"]'));
 });
 
 test("a Player who has saved before is not offered the reminders, and a save that failed offers nothing", async () => {
   const storage = recordingStorage();
-  const returning = mount({ remind: createRemind({ storage }) });
-  returning.sheet.setSession({ ...NEW_PLAYER, hasSavedForecast: true }, []);
+  const returning = mountWith(storage, { ...NEW_PLAYER, hasSavedForecast: true });
   draftOne(returning, 0);
   returning.sheet.open({ kind: "review" });
-  returning.$('[data-pr="save"]').click();
-  await settle();
+  await save(returning);
   absent(returning.$('[data-pr="remind"]'));
   assert.equal(storage.written.length, 0, "and the offer is kept for a Player who has not saved yet");
   const failing = mount({ remind: createRemind({ storage }), api: recordingApi({ saveForecast: () => ({ ok: false, status: 500, error: "server" }) }) });
   failing.sheet.setSession(NEW_PLAYER, []);
   draftOne(failing, 0);
   failing.sheet.open({ kind: "review" });
-  failing.$('[data-pr="save"]').click();
-  await settle();
+  await save(failing);
   absent(failing.$('[data-pr="remind"]'));
   assert.equal(storage.written.length, 0);
 });
@@ -480,8 +468,7 @@ test("saying no, or leaving Review, takes the offer away for good", async () => 
   m.sheet.setSession(NEW_PLAYER, []);
   draftOne(m, 0);
   m.sheet.open({ kind: "review" });
-  m.$('[data-pr="save"]').click();
-  await settle();
+  await save(m);
   m.$('[data-pr="remind-dismiss"]').click();
   absent(m.$('[data-pr="remind"]'));
   assert.equal(m.sheet.screen.kind, "review");
@@ -489,8 +476,7 @@ test("saying no, or leaving Review, takes the offer away for good", async () => 
   left.sheet.setSession(NEW_PLAYER, []);
   draftOne(left, 0);
   left.sheet.open({ kind: "review" });
-  left.$('[data-pr="save"]').click();
-  await settle();
+  await save(left);
   assert.ok(left.$('[data-pr="remind"]'));
   left.$('[data-pr="row"]').click();
   left.sheet.go({ kind: "review" });
@@ -502,8 +488,7 @@ test("a sheet with no reminder offer never makes one", async () => {
   m.sheet.setSession(NEW_PLAYER, []);
   draftOne(m, 0);
   m.sheet.open({ kind: "review" });
-  m.$('[data-pr="save"]').click();
-  await settle();
+  await save(m);
   absent(m.$('[data-pr="remind"]'));
 });
 

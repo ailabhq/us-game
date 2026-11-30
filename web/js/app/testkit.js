@@ -3,6 +3,7 @@
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { makeGrid } from "../hex.js";
+import { swapGlobals } from "../ext/predict/testkit.js";
 
 /** A canvas 2D context that records every call and accepts any property. */
 export function recordingContext() {
@@ -73,14 +74,7 @@ export function installPage(t, { width = 1600, height = 900, mobile = false, sea
     "document", "window", "location", "history", "matchMedia", "requestAnimationFrame", "innerWidth", "innerHeight",
     "requestIdleCallback", "cancelIdleCallback", "Path2D",
   ];
-  const real = new Map(names.map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
-  t.after(() => {
-    for (const [k, d] of real) {
-      if (d) Object.defineProperty(globalThis, k, d);
-      else delete globalThis[k];
-    }
-  });
-  const set = (k, v) => Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
+  const set = swapGlobals(names, (restore) => t.after(restore));
 
   const els = new Map();
   const el = (id) => {

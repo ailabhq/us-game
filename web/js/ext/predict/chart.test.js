@@ -2,25 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { atFloor, chartHistory, gestureEnd, gestureMove, gestureStart, layout, sliderBounds, yDomain } from "./chart.js";
 import { normalizeTurn } from "./data.js";
+import { turnPacket } from "./testkit.js";
 
-function packet(extra = {}) {
-  const history = [];
-  let day = Date.parse("2024-12-02T00:00:00Z");
-  for (let i = 0; i < 60; i++, day += 7 * 86400000) {
-    history.push({ period: new Date(day).toISOString().slice(0, 10), value: 3 + (i % 5) * 0.05 });
-  }
-  return {
-    turn: "2026-W49", lock_at: "2026-11-30T05:00:00.000Z", as_of: "2026-11-27T21:00:00.000Z", seed: "x", featured: [], releases: [],
-    questions: [{
-      id: "EIA-CA/2027-01-25", period: "2027-01-25", scale: 0.1, history,
-      series: { id: "EIA-CA", source: "eia", source_name: "EIA gasoline prices", non_negative: true, place: { kind: "state", id: "06", name: "California", state: "CA" }, unit: "dollars per gallon", decimals: 3, adjustment: "NSA", cadence: "weekly", week_ends: "Monday" },
-      release: { id: "eia-2027-01-26", at: "2027-01-26T15:00:00.000Z" },
-      naive: { value: 3.1, period: "2027-01-18", seasonal_year: 2026, years_back: 1 },
-      spread: { low: 3.0, median: 3.1, high: 3.25 },
-      ...extra,
-    }],
-  };
-}
+const packet = (extra = {}) => turnPacket(["CA"], { CA: extra });
 
 const question = (extra) => normalizeTurn(packet(extra)).questions[0];
 

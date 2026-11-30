@@ -3,11 +3,14 @@
 const COLOR = "#ffe08a";
 const FRAME = { padLeft: 60, padRight: 60, padTop: 70, padBottom: 90, maxScale: 2.2 };
 
+/** The index of a state Question's state in the map's world, or -1 when the map does not have it. */
+export const stateIndex = (app, { id, state }) => app.w.raw.states.findIndex((s) => s.fips === id || s.abbr === state);
+
 /** Where a Question's place is on the map: a metro's footprint or a whole state, or null when it is not drawn. */
 function resolve(app, q) {
-  const { kind, id, state } = q.place;
+  const { kind, id } = q.place;
   if (kind === "state") {
-    const idx = app.w.raw.states.findIndex((s) => s.fips === id || s.abbr === state);
+    const idx = stateIndex(app, q.place);
     return idx < 0 ? null : { kind, idx, cells: new Set(), states: new Set([idx]) };
   }
   const city = app.cityById.get(id);

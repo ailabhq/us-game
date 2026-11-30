@@ -1,6 +1,7 @@
-import { afterEach, test } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createFields, editField, fieldView, parseField } from "./fields.js";
+import { swapGlobals } from "./testkit.js";
 
 class El {
   constructor(tag) {
@@ -15,15 +16,14 @@ class El {
   fire(type) { for (const fn of this.handlers[type] ?? []) fn(); }
 }
 
-const realDocument = globalThis.document;
-afterEach(() => { globalThis.document = realDocument; });
+const set = swapGlobals(["document"]);
 
 const Q = { series: { decimals: 3, unit: "dollars per gallon" }, step: 0.001 };
 
 /** The fields wired as the sheet wires them: they read the Draft from one place and edits land in it. */
 function setup(start = null) {
   const doc = { activeElement: null, createElement: (tag) => new El(tag) };
-  globalThis.document = doc;
+  set("document", doc);
   const state = { draft: start };
   const host = new El("div");
   const fields = createFields({

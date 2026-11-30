@@ -369,17 +369,27 @@ export function refusingStorage() {
 
 /**
  * Browser globals for the tests of one file. Call it once at the top of the file with every global the file sets: the
- * real ones are put back after each test. Returns `set(name, value)`.
+ * real ones are put back after each test. Returns `set(name, value)`; `set.deny(name)` makes reading the global throw a
+ * SecurityError, as `localStorage` does when a browser blocks site data. `restoreWith` registers the restore; the default
+ * is node:test's afterEach, a test that has its own `t` passes `(fn) => t.after(fn)`.
  */
-export function swapGlobals(names) {
+export function swapGlobals(names, restoreWith = afterEach) {
   const real = new Map(names.map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
-  afterEach(() => {
+  restoreWith(() => {
     for (const [k, descriptor] of real) {
       if (descriptor) Object.defineProperty(globalThis, k, descriptor);
       else delete globalThis[k];
     }
   });
-  return (k, v) => Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
+  const set = (k, v) => Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
+  set.deny = (k) =>
+    Object.defineProperty(globalThis, k, {
+      configurable: true,
+      get() {
+        throw new DOMException("denied", "SecurityError");
+      },
+    });
+  return set;
 }
 
 /**

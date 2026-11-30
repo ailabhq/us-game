@@ -5,6 +5,7 @@
 // This is a screen overlay (app.registerOverlay with space "screen"), drawn after the city banners and never into a share
 // image. It draws only the Prints the week model says have landed, so a Print never shows before its Release. The map
 // is idle between frames, so the pop asks for frames only while it is on screen.
+import { stateIndex } from "./place.js";
 import { pointsText, signName, valueText } from "./results.js";
 import { pillsOf } from "./week.js";
 
@@ -15,9 +16,9 @@ const COLORS = { pos: "#6ee08a", neg: "#ff8b73", zero: "#d6d0bd" };
 
 /** Where a Question's tile is in world km: a metro's own hex, or a state's name anchor. null when the map does not draw it. */
 export function tileOf(app, q) {
-  const { kind, id, state } = q.place;
+  const { kind, id } = q.place;
   if (kind === "state") {
-    const idx = app.w.raw.states.findIndex((s) => s.fips === id || s.abbr === state);
+    const idx = stateIndex(app, q.place);
     const label = idx < 0 ? null : app.w.stateLabels?.find((l) => l.state === idx);
     return label ? { x: label.x, y: label.y } : null;
   }
