@@ -1,6 +1,6 @@
 # Doors
 
-Level: pr
+Level: merge
 
 ## One-way paths
 - /DOORS.md
