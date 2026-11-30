@@ -100,31 +100,55 @@ class KeepInSync(unittest.TestCase):
 
 
 class TwoClocks(unittest.TestCase):
+    # createCameraEvents in web/js/app/hit.js as of aa84a48d (garden finding g-26b1d6).
+    CAMERA = """\
+export function createCameraEvents({ cam, w, events }) {
+  let camEmitAt = 0, camTimer = 0;
+  return function emitCamera() {
+    const now = performance.now();
+    const fire = () => {
+      camEmitAt = performance.now();
+      camTimer = 0;
+      events.emit("camera", { x: cam.x, y: cam.y, scale: cam.scale, Rpx: w.grid.R * cam.scale, moving: cam.moving });
+    };
+    if (now - camEmitAt >= 100) {
+      clearTimeout(camTimer);
+      fire();
+    } else if (!camTimer) camTimer = setTimeout(fire, 100 - (now - camEmitAt));
+    if (!cam.moving) {
+      clearTimeout(camTimer);
+      camTimer = setTimeout(fire, 120); // trailing event with the settled view
+    }
+  };
+}
+"""
+    # The pointerup handler in web/js/app/input.js before #91 (8e7142bb^), trimmed to the double-tap decision.
+    DOUBLE_TAP = """\
+  canvas.addEventListener("pointerup", (e) => {
+    if (!wasTap) return;
+    const mx = e.clientX, my = e.clientY;
+    const now = performance.now();
+    if (lastTap && now - lastTap.t < DOUBLE_MS && Math.hypot(mx - lastTap.x, my - lastTap.y) < 12) {
+      // Double click / double tap: zoom in, never select.
+      clearTimeout(pendingTap);
+      lastTap = null;
+      cam.zoomBy(mx, my, 2);
+      return;
+    }
+    lastTap = { t: now, x: mx, y: my };
+    clearTimeout(pendingTap);
+    pendingTap = setTimeout(() => {
+      session.select(cell);
+    }, DOUBLE_MS);
+  });
+"""
+
     def shapes(self, src):
         return guards.two_clocks_in(src)
 
-    def test_a_clock_window_beside_a_timer_is_found_with_its_line(self):
-        throttle = (
-            "export function createCameraEvents({ events }) {\n"
-            "  let camEmitAt = 0, camTimer = 0;\n"
-            "  return function emitCamera() {\n"
-            "    const now = performance.now();\n"
-            "    const fire = () => { camEmitAt = performance.now(); camTimer = 0; events.emit('camera'); };\n"
-            "    if (now - camEmitAt >= 100) fire();\n"
-            "    else if (!camTimer) camTimer = setTimeout(fire, 100 - (now - camEmitAt));\n"
-            "  };\n"
-            "}\n"
-        )
-        double_tap = (
-            'canvas.addEventListener("pointerup", (e) => {\n'
-            "  const now = Date.now();\n"
-            "  if (lastTap && now - lastTap.t < DOUBLE_MS) return zoom();\n"
-            "  lastTap = { t: now };\n"
-            "  pendingTap = setTimeout(select, DOUBLE_MS);\n"
-            "});\n"
-        )
-        self.assertEqual(self.shapes(throttle), [(6, "now - camEmitAt >=")])
-        self.assertEqual(self.shapes(double_tap), [(3, "now - lastTap.t <")])
+    def test_both_past_mistakes_are_found_with_their_line(self):
+        self.assertEqual(self.shapes(self.CAMERA), [(10, "now - camEmitAt >=")])
+        self.assertEqual(self.shapes(self.DOUBLE_TAP), [(5, "now - lastTap.t <")])
 
     def test_a_clock_decision_whose_own_function_waits_on_no_timer_passes(self):
         src = (
@@ -160,18 +184,6 @@ class TwoClocks(unittest.TestCase):
 
     def test_the_checked_in_code_has_none(self):
         self.assertEqual(guards.scan_two_clocks().found, {})
-
-    @unittest.skipUnless(
-        subprocess.run(["git", "cat-file", "-e", "aa84a48d^{commit}"], cwd=guards.ROOT, capture_output=True).returncode == 0,
-        "the commits of the two past mistakes are not in this clone's history",
-    )
-    def test_both_past_mistakes_are_found_as_they_landed(self):
-        def at(rev, path):
-            return subprocess.run(["git", "show", f"{rev}:{path}"], cwd=guards.ROOT, capture_output=True, text=True, check=True).stdout
-
-        self.assertEqual(self.shapes(at("8e7142bb^", "web/js/app/input.js")), [(79, "now - lastTap.t <")])
-        self.assertEqual(self.shapes(at("8e7142bb", "web/js/app/input.js")), [])
-        self.assertEqual(self.shapes(at("aa84a48d", "web/js/app/hit.js")), [(15, "now - camEmitAt >=")])
 
 
 class Ratchet(unittest.TestCase):
