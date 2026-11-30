@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { accountLine, dotLabel, questionCounts, reviewRowHtml, reviewValue, screenFromHash, screenToHash } from "./sheet.js";
+import { accountLine, dotLabel, reviewRowHtml, reviewValue, screenFromHash, screenToHash } from "./sheet.js";
 
 import { accountStage, saveBar, saveBarHtml } from "./sheet.js";
 import { SCENARIO_LABEL } from "./scenarios.js";
@@ -109,13 +109,6 @@ test("a Review row never lets a saved Forecast's text become markup", () => {
   assert.equal(html.includes("<img"), false, "no element comes out of the value");
   assert.ok(html.includes("&lt;img src=x onerror=window.__xss=1&gt;"));
   assert.equal(reviewRowHtml({ ...question, label: X, placeName: X }, 0, "none", "x").includes("<img"), false);
-});
-
-test("a Draft over a saved Forecast counts as a Draft and the Forecast still counts as saved; ids off the Turn count for neither", () => {
-  const model = { questions: [{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }] };
-  const drafts = { ids: () => ["a", "b", "y"] };
-  const saved = new Map([["b", {}], ["c", {}], ["z", {}]]);
-  assert.deepEqual(questionCounts(model, drafts, saved), { drafts: 2, saved: 2 });
 });
 
 test("the sheet's hash value names a Question, Review or Rules, and nothing else", () => {

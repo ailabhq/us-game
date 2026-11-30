@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chipShort, chipText, countdown, createChip, nextTick } from "./chip.js";
+import { chipShort, chipText, countdown, createChip, nextTick, questionCounts } from "./chip.js";
 
 const LOCK = Date.parse("2026-11-30T05:00:00.000Z");
 const D = 86_400_000;
@@ -173,4 +173,11 @@ test("a chip in week state still wakes at the Lock, so the next Turn is looked f
   t = NEXT_LOCK + 10;
   [...timers.values()][0].fn();
   assert.deepEqual(seen.at(-1), { state: "week", locked: true });
+});
+
+test("a Draft over a saved Forecast counts as a Draft and the Forecast still counts as saved; ids off the Turn count for neither", () => {
+  const model = { questions: [{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }] };
+  const drafts = { ids: () => ["a", "b", "y"] };
+  const saved = new Map([["b", {}], ["c", {}], ["z", {}]]);
+  assert.deepEqual(questionCounts(model, drafts, saved), { drafts: 2, saved: 2 });
 });

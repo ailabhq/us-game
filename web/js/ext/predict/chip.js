@@ -20,6 +20,21 @@ export function countdown(ms) {
   return `${s % 60}s`;
 }
 
+/**
+ * The one place that counts the Turn's Drafts and saved Forecasts, for the chip and the save bar alike. The two are
+ * counted apart and a Question can be in both: a saved Forecast stays on the site, and is what scores at the Lock, until a
+ * save replaces it, so a Draft over it adds a Draft and leaves the saved count alone.
+ */
+export function questionCounts(model, drafts, saved) {
+  const drafted = new Set(drafts.ids());
+  const counts = { drafts: 0, saved: 0 };
+  for (const q of model.questions) {
+    if (drafted.has(q.id)) counts.drafts++;
+    if (saved.has(q.id)) counts.saved++;
+  }
+  return counts;
+}
+
 /** "0 saved", "1 draft · 0 saved", "8 drafts · 2 saved", "10 saved": Drafts are left out at 0. */
 function countsText({ drafts, saved }) {
   const savedText = `${saved} saved`;

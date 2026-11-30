@@ -8,7 +8,7 @@
 // share-pop, share-copy, share-download, share-native, remind, remind-dismiss.
 import { esc } from "../../format.js";
 import { memoryStorage } from "../../storage.js";
-import { countdown } from "./chip.js";
+import { countdown, questionCounts } from "./chip.js";
 import { AGENT_LINK, createCoach, stripText } from "./coach.js";
 import { createChart } from "./chart.js";
 import { etLabel, formatValue, periodLabel, rangeText } from "./data.js";
@@ -38,21 +38,6 @@ const NO_SESSION = { player: null, signedIn: false, hasSavedForecast: false };
 /** Screens that stay when the Turn has locked: the ones about the account, not about the Turn's Questions. */
 const SURVIVES_LOCK = new Set(["signup", "refusal", "agents", "delete", "week"]);
 const ACCOUNT_SCREENS = new Set(["agents", "delete"]);
-
-/**
- * The one place that counts the Turn's Drafts and saved Forecasts, for the chip and the save bar alike. The two are
- * counted apart and a Question can be in both: a saved Forecast stays on the site, and is what scores at the Lock, until a
- * save replaces it, so a Draft over it adds a Draft and leaves the saved count alone.
- */
-export function questionCounts(model, drafts, saved) {
-  const drafted = new Set(drafts.ids());
-  const counts = { drafts: 0, saved: 0 };
-  for (const q of model.questions) {
-    if (drafted.has(q.id)) counts.drafts++;
-    if (saved.has(q.id)) counts.saved++;
-  }
-  return counts;
-}
 
 /**
  * The account line is a function of one stage. Each stage has its text and, when the visitor can do something about it,
