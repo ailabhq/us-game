@@ -1,6 +1,6 @@
 name: game-failure-issue
 
-# Opens a GitHub issue when a scheduled run of game-prints, game-lock or game-turn fails, and comments on that
+# Opens a GitHub issue when a scheduled or tick run of game-prints, game-lock or game-turn fails, and comments on that
 # workflow's open issue when it fails again, so a failure that repeats every 15 minutes is one issue and not a red run
 # nobody watches. scripts/game_failure_issue.py does the work.
 #
@@ -11,7 +11,8 @@ name: game-failure-issue
 # `actions: write`.
 #
 # GitHub runs a workflow_run workflow from the default branch only, and a pull request never starts it. The job runs
-# only for a scheduled run that failed, in ailabhq/us-game. A run by hand, a cancelled run and a success report nothing.
+# only for a scheduled run that failed, or a workflow_dispatch run titled `<workflow> tick` (the Worker's cron starts
+# those), in ailabhq/us-game. A run by hand, a cancelled run and a success report nothing.
 on:
   workflow_run:
     workflows: [game-prints, game-lock, game-turn]
@@ -28,7 +29,7 @@ concurrency:
 
 jobs:
   report:
-    if: github.repository == 'ailabhq/us-game' && github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.event == 'schedule'
+    if: github.repository == 'ailabhq/us-game' && github.event.workflow_run.conclusion == 'failure' && (github.event.workflow_run.event == 'schedule' || (github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.display_title == format('{0} tick', github.event.workflow_run.name)))
     runs-on: [self-hosted, usgame]
     timeout-minutes: 5
     steps:
@@ -42,6 +43,7 @@ jobs:
           --run-url "$RUN_URL"
           --event "$EVENT"
           --conclusion "$CONCLUSION"
+          --title "$TITLE"
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.event.workflow_run.id }}
@@ -49,3 +51,4 @@ jobs:
           RUN_URL: ${{ github.event.workflow_run.html_url }}
           EVENT: ${{ github.event.workflow_run.event }}
           CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          TITLE: ${{ github.event.workflow_run.display_title }}

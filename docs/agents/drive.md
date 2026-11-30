@@ -1115,7 +1115,7 @@ The steps run in this order, and a failed step skips the rest:
 2. `Apply D1 migrations` runs `npx wrangler d1 migrations apply us-game --remote` in `worker/`.
 3. `Deploy` runs `npx wrangler deploy` in `worker/`.
 
-Only steps 2 and 3 get `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Step 3 also deploys the custom domain `game.ailab.to`, which creates its own DNS record, and the Cron Trigger `*/5 4-6 * * MON` from `wrangler.toml`. `workers_dev = false` leaves the custom domain as the one origin, so the GitHub OAuth callback is `https://game.ailab.to/auth/github/callback` and no other. The Cron Trigger runs the Lock stamp. Mondays 04:00 to 06:55 UTC cover Monday 00:00 ET in both EST and EDT. On a D1 with no Question, a run finds no Lock, sends no request and writes nothing.
+Only steps 2 and 3 get `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Step 3 also deploys the custom domain `game.ailab.to`, which creates its own DNS record, and the Cron Triggers `*/5 4-6 * * MON` and `*/5 * * * *` from `wrangler.toml`. `workers_dev = false` leaves the custom domain as the one origin, so the GitHub OAuth callback is `https://game.ailab.to/auth/github/callback` and no other. The first Cron Trigger runs the Lock stamp and nothing else. The second starts the game workflows (Weekly schedule). Mondays 04:00 to 06:55 UTC cover Monday 00:00 ET in both EST and EDT. On a D1 with no Question, a run finds no Lock, sends no request and writes nothing.
 
 To check a change to the config before it merges, run both from `worker/`. Neither needs a login:
 
@@ -1124,13 +1124,13 @@ npx wrangler deploy --dry-run --outdir <scratch>
 npx wrangler triggers deploy --dry-run
 ```
 
-The first builds the bundle into `<scratch>/index.js` and lists the bindings `env.DB (us-game)` and `env.ASSETS`. The second lists `game.ailab.to (custom domain)` and `schedule: */5 4-6 * * MON`. Neither prints the D1 database id.
+The first builds the bundle into `<scratch>/index.js` and lists the bindings `env.DB (us-game)` and `env.ASSETS`. The second lists `game.ailab.to (custom domain)` and `schedule: */5 4-6 * * MON` and `schedule: */5 * * * *`. Neither prints the D1 database id.
 
 ### Secrets and variables
 
 GitHub repo secrets, used only by the two wrangler steps: `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. The weekly schedule reads more secrets and two repo variables, which the Weekly schedule section lists. The D1 database id is in `wrangler.toml`, because an id is not a secret.
 
-Worker secrets, set in the Cloudflare dashboard and never in the repo: `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_ID_SALT` and `OPS_TOKEN`. `wrangler.toml` has no `[vars]`, so a deploy leaves them as they are. With one unset, the Worker fails closed, and the map still loads. These are the answers observed on a local Worker with a fresh D1 and none of `DEV_AUTH`, `DEV_CLOCK` or the four secrets:
+Worker secrets, set in the Cloudflare dashboard and never in the repo: `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_ID_SALT` and `OPS_TOKEN`, and a fifth, `GITHUB_DISPATCH_TOKEN`, that only the game cron reads (Weekly schedule). `wrangler.toml` has no `[vars]`, so a deploy leaves them as they are. With one unset, the Worker fails closed, and the map still loads. These are the answers observed on a local Worker with a fresh D1 and none of `DEV_AUTH`, `DEV_CLOCK` or the four secrets:
 
 | Unset | What the Worker does |
 |---|---|
@@ -1203,6 +1203,23 @@ Three workflows run the weekly cycle on the runner `john-usgame-1`, with `runs-o
 
 The Lock is Monday 00:00 ET, which is 05:00 UTC in winter and 04:00 UTC in summer, and the Worker stamps it from 04:00 to 06:55 UTC. So the first hour after the Lock holds `game-turn` at 05:05 UTC in winter and 04:05 in summer, and `game-lock commit` at 05:00, 05:20 and 05:40 UTC in winter and 04:00, 04:20 and 04:40 in summer. The `game-turn` ticks after that one, hourly to 12:05 UTC, are retries: a run that was dropped or failed delays the Turn by an hour, and `turn open` is idempotent, so a tick after the Turn opened changes nothing. The `game-lock commit` runs after the first hour take a Lock that a stamp retry delivered late. A `lock commit` that runs before the Worker has stamped reports the Lock as waiting and exits 0, and the next run takes it. A `turn open` before the Lock finds the open Turn already open, and changes nothing. A run can start minutes late, and every command reads the real clock when it runs, so a late run does the same work.
 
+### The Worker starts the runs
+
+GitHub's own scheduler cannot be relied on for this. From 2026-11-29 13:17Z it created 6 scheduled runs of about 100 cron slots, each 14 to 57 minutes late, and `game-turn` none. So the Cloudflare cron `*/5 * * * *` in `worker/wrangler.toml` is the trigger, and the `schedule:` lines above stay as a second trigger. `scheduled()` in `worker/src/index.js` calls `stampLocks` only for `*/5 4-6 * * MON`, and for `*/5 * * * *` it calls `dispatchDue` in `worker/src/dispatch.js`. That file holds the one table of what starts when, in UTC, and a test checks that its crons are the ones in `wrangler.toml`.
+
+| Workflow, inputs | Slots (UTC) |
+|---|---|
+| `game-prints.yml` | :10, :25, :40 and :55 from 12:00 to 16:59, and :10 in the other hours, every day |
+| `game-lock.yml`, `job=commit` | :00, :20 and :40 from 04:00 to 12:59, Mondays |
+| `game-lock.yml`, `job=upgrade` | :35, every hour |
+| `game-turn.yml` | :05 from 04:05 to 12:05, Mondays |
+
+Each slot is a POST to `/repos/ailabhq/us-game/actions/workflows/<file>/dispatches` with `{"ref":"main","inputs":{"tick":"true"}}`, plus `job` for `game-lock`, and the header `Authorization: Bearer ${GITHUB_DISPATCH_TOKEN}`. Only 204 counts. A slot that dispatches several workflows tries each, then throws if any failed, so the cron invocation shows red under Workers & Pages → us-game → Logs and the next slot tries again. A slot with the token unset throws too. `GITHUB_API_URL` is an optional Worker variable that moves the API base for a local test, `https://api.github.com` when unset.
+
+A tick run has the title `<workflow> tick`, from `run-name` and the `tick` input of each workflow. A run from the schedule or by hand keeps GitHub's default title. A run the schedule and the cron both start is safe: both share the `game-writer` group, and a second run of a job that has nothing to do commits nothing.
+
+`GITHUB_DISPATCH_TOKEN` is a fine-grained personal access token limited to `ailabhq/us-game` with the one permission Actions: read and write. Set it with `cd worker && npx wrangler secret put GITHUB_DISPATCH_TOKEN`. It expires on the date chosen when it was made. After that every dispatch answers 401 and each slot's cron invocation fails, and the game stops until a new token is set. Put the expiry in a calendar. To test the cron locally, run `npx wrangler dev --test-scheduled --var GITHUB_DISPATCH_TOKEN:x --var GITHUB_API_URL:http://127.0.0.1:<port>` against a fake server and `curl 'http://127.0.0.1:8787/cdn-cgi/handler/scheduled?cron=*/5+*+*+*+*&time=<ms>'`.
+
 ### The `GAME_LIVE` switch
 
 Every job starts with `if: github.repository == 'ailabhq/us-game' && github.ref == 'refs/heads/main' && vars.GAME_LIVE == '1'`, so with `GAME_LIVE` unset or any other value every job reads skipped and nothing touches the Worker, an agency or `main`.
@@ -1252,7 +1269,7 @@ Variables: `GAME_LIVE` and `GAME_CONTACT_EMAIL`. The second becomes the contact 
 
 ### Read a failed run
 
-A scheduled run that fails opens a GitHub issue, so the red run does not wait for someone to look. `game-failure-issue.yml` starts when `game-prints`, `game-lock` or `game-turn` completes, and its one job `report` runs only when the run failed and a schedule started it. A dispatch by hand, a cancelled run and a success report nothing. The job runs `python3 scripts/game_failure_issue.py`, which calls the REST API with `urllib` and `GH_TOKEN`, because the runner has no `gh`. It reads the failed job and its first failing step from `GET /repos/{repo}/actions/runs/{id}/jobs`, and the last 25 lines of that step from the job log, a 302 to a blob URL that is fetched without the token. The issue is titled `<workflow>: scheduled run failed`, carries the label `needs-triage`, and holds the run URL, the failing step and those lines. While an issue with that title is open, the next failed run of that workflow adds a comment to it and opens nothing, so a failure that repeats every 15 minutes is one issue. Close the issue once the cause is fixed, and the next failure opens a new one. The workflow is its own file, and not a step in each job, because a job's log is a 404 until the job ends, and `issues: write` goes to this job alone. It runs from `main` only, so a change to it is proven after it merges. A run killed with the runner never reports.
+A scheduled run that fails opens a GitHub issue, so the red run does not wait for someone to look. `game-failure-issue.yml` starts when `game-prints`, `game-lock` or `game-turn` completes, and its one job `report` runs only when the run failed and either a schedule started it or it is a tick, a `workflow_dispatch` run whose title (`display_title`) is `<workflow> tick`. The Worker's cron makes ticks (Weekly schedule). A dispatch by hand, whose title is another, a cancelled run and a success report nothing. The job runs `python3 scripts/game_failure_issue.py`, which calls the REST API with `urllib` and `GH_TOKEN`, because the runner has no `gh`. It reads the failed job and its first failing step from `GET /repos/{repo}/actions/runs/{id}/jobs`, and the last 25 lines of that step from the job log, a 302 to a blob URL that is fetched without the token. The issue is titled `<workflow>: scheduled run failed`, carries the label `needs-triage`, and holds the run URL, the failing step and those lines. While an issue with that title is open, the next failed run of that workflow adds a comment to it and opens nothing, so a failure that repeats every 15 minutes is one issue. Close the issue once the cause is fixed, and the next failure opens a new one. The workflow is its own file, and not a step in each job, because a job's log is a 404 until the job ends, and `issues: write` goes to this job alone. It runs from `main` only, so a change to it is proven after it merges. A run killed with the runner never reports.
 
 ```sh
 gh run list -R ailabhq/us-game --workflow game-prints.yml --limit 10

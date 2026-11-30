@@ -15,13 +15,14 @@ The [Deploy](agents/drive.md#deploy) section of `agents/drive.md` says what star
 
 ## Secrets and variables
 
-The Worker reads four secrets, set in the Cloudflare dashboard under Workers & Pages → us-game → Settings → Variables and Secrets. A fifth, `SESSION_SECRET`, appears in older plans. The Worker does not read it, so do not create it.
+The Worker reads four secrets, set in the Cloudflare dashboard under Workers & Pages → us-game → Settings → Variables and Secrets. A fifth, `GITHUB_DISPATCH_TOKEN`, is set with `wrangler secret put` and is listed below. A sixth, `SESSION_SECRET`, appears in older plans. The Worker does not read it, so do not create it.
 
 | Worker secret | What it is |
 |---|---|
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | The GitHub OAuth app in the ailabhq org. Callback `https://game.ailab.to/auth/github/callback` |
 | `GITHUB_ID_SALT` | Random string that keys the hashes of deleted accounts. Never change it after launch, because a new salt lets every deleted account sign up again |
 | `OPS_TOKEN` | Random string. Every `/api/ops/` route answers only to it |
+| `GITHUB_DISPATCH_TOKEN` | Fine-grained token for `ailabhq/us-game` with Actions: read and write. The Worker's cron starts the game workflows with it, and every tick fails without it. It expires, so note the date. [Weekly schedule](agents/drive.md#the-worker-starts-the-runs) |
 
 The repo holds four Actions secrets and two variables.
 

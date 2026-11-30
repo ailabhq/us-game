@@ -1,4 +1,5 @@
 name: game-lock
+run-name: "${{ inputs.tick && format('{0} tick', github.workflow) || '' }}"
 
 # Two jobs on two crons.
 #
@@ -30,6 +31,10 @@ on:
           - commit
           - upgrade
         default: commit
+      tick:
+        description: Set by the Worker's Cloudflare cron. A failed tick opens an issue, a run by hand does not
+        type: boolean
+        default: false
 
 permissions:
   contents: read

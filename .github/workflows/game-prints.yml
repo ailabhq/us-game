@@ -1,4 +1,5 @@
 name: game-prints
+run-name: "${{ inputs.tick && format('{0} tick', github.workflow) || '' }}"
 
 # Records the first Prints once a Release is due, settles the Turns, and rebuilds the League and the feeds.
 #
@@ -21,6 +22,11 @@ on:
     - cron: "7,22,37,52 12-16 * * *"
     - cron: "7 0-11,17-23 * * *"
   workflow_dispatch:
+    inputs:
+      tick:
+        description: Set by the Worker's Cloudflare cron. A failed tick opens an issue, a run by hand does not
+        type: boolean
+        default: false
 
 permissions:
   contents: read
