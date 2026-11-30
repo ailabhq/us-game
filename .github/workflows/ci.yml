@@ -2,23 +2,17 @@ name: ci
 
 # One self-hosted runner, the container john-usgame-1 with 4 CPUs and 4 GB, runs one job at a time. Extra jobs would
 # only queue behind each other, so there is one job. A draft pull request runs nothing until it is marked ready, and a
-# fork never runs code here. A change to only Markdown outside web/, or to only docs/, moves no check, so it skips this
-# workflow.
+# fork never runs code here.
+#
+# Every pull request and every push to main gets a `ci` result, so branch protection can require it: a required check
+# that never reports blocks the pull request for good, which is what a `paths` filter on this workflow did to a change
+# of only Markdown. The job always starts and its Scope step reads the diff. A change to only docs/, or to only Markdown
+# outside web/, reads `skip` (scripts/ci_scope.py), and then every later step is skipped and the job still ends green.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    paths:
-      - "**"
-      - "!docs/**"
-      - "!**/*.md"
-      - "web/**/*.md"
   push:
     branches: [main]
-    paths:
-      - "**"
-      - "!docs/**"
-      - "!**/*.md"
-      - "web/**/*.md"
 
 permissions:
   contents: read
@@ -33,12 +27,37 @@ jobs:
     runs-on: [self-hosted, usgame]
     timeout-minutes: 15
     steps:
+      # Depth 2 holds the merge commit of a pull request and its first parent, the tip of the base branch.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      # A pull request is diffed against the base tip, a push against the commit main was at before it. A diff that
+      # cannot be read, such as a force push, runs everything.
+      - name: Scope
+        id: scope
+        shell: bash
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          scope=run
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            base=HEAD^1
+          else
+            base=$BEFORE
+            git fetch --no-tags --depth=1 origin "$base" || base=
+          fi
+          if [ -n "$base" ] && git diff --name-only -z "$base" HEAD > "$RUNNER_TEMP/changed"; then
+            tr '\0' '\n' < "$RUNNER_TEMP/changed"
+            scope=$(python3 scripts/ci_scope.py < "$RUNNER_TEMP/changed")
+          fi
+          echo "scope: $scope"
+          echo "scope=$scope" >> "$GITHUB_OUTPUT"
       # Four ratchets (copied blocks, swallowed errors, file size, dead exports) against scripts/guards.baseline.json.
       # Locally: python3 scripts/guards.py. jscpd and knip run through npx, vulture through uvx or pip, all pinned in the
       # script, so the step needs the npm cache and network like the worker install below. It takes seconds; the
       # timeout is for a hung download.
       - name: Guards
+        if: steps.scope.outputs.scope == 'run'
         timeout-minutes: 3
         run: python3 scripts/guards.py
       # Python and Node come with the runner image. The unit tests take most of the time, so each test file runs as its
@@ -46,6 +65,7 @@ jobs:
       # discover. The count is 4, not `nproc`, because the container's quota is 4 CPUs and `nproc` reports the host's 8,
       # and 8 busy processes on a 4 CPU quota ran 3 times slower than 4.
       - name: Unit tests
+        if: steps.scope.outputs.scope == 'run'
         shell: bash
         run: |
           files=$(find tests -name 'test*.py' -printf '%s %f\n' | sort -rn | cut -d' ' -f2)
@@ -63,14 +83,15 @@ jobs:
               exit 1
             fi' _ {}
       - name: Pipeline check
+        if: steps.scope.outputs.scope == 'run'
         run: python3 -m pipeline check
       - name: Predict extension tests
-        if: hashFiles('web/js/ext/predict/**') != ''
+        if: steps.scope.outputs.scope == 'run' && hashFiles('web/js/ext/predict/**') != ''
         run: node --test web/js/ext/predict/
       - name: Loader tests
-        if: hashFiles('web/js/app/*.test.js') != ''
+        if: steps.scope.outputs.scope == 'run' && hashFiles('web/js/app/*.test.js') != ''
         run: node --test web/js/app/*.test.js
       # ~/.npm persists between jobs, so the install comes from its cache.
       - name: Worker tests
-        if: hashFiles('worker/package.json') != ''
+        if: steps.scope.outputs.scope == 'run' && hashFiles('worker/package.json') != ''
         run: npm ci --prefix worker --prefer-offline --no-audit --no-fund && npm test --prefix worker
