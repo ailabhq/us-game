@@ -95,12 +95,12 @@ class Reporter(unittest.TestCase):
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
 
-    def run_script(self, workflow="game-prints", event="schedule", conclusion="failure"):
+    def run_script(self, workflow="game-prints", event="schedule", conclusion="failure", title=None):
         env = {**os.environ, "GH_TOKEN": TOKEN, "GITHUB_API_URL": f"http://127.0.0.1:{self.server.server_port}"}
         out = subprocess.run(
             [sys.executable, str(SCRIPT), "--repo", "ailabhq/us-game", "--run-id", "99", "--workflow", workflow,
              "--run-url", "https://github.com/ailabhq/us-game/actions/runs/99", "--event", event,
-             "--conclusion", conclusion],
+             "--conclusion", conclusion, *(["--title", title] if title is not None else [])],
             env=env, capture_output=True, text=True,
         )
         self.assertEqual(out.returncode, 0, out.stderr)
@@ -172,6 +172,23 @@ class Reporter(unittest.TestCase):
                 self.assertEqual(requests, [])
                 self.assertIn("nothing to report", out)
 
+    def test_a_failed_tick_opens_an_issue(self):
+        out, requests = self.run_script(workflow="game-turn", event="workflow_dispatch", title="game-turn tick")
+        (create,) = self.writes(requests)
+        self.assertEqual(create["body"]["title"], "game-turn: scheduled run failed")
+        self.assertIn("issues/7", out)
+
+    def test_a_failed_manual_dispatch_does_nothing(self):
+        for title in ("", "game-turn", "Merge pull request #5 from x/y", "game-prints tick", "game-turn ticks"):
+            with self.subTest(title=title):
+                out, requests = self.run_script(workflow="game-turn", event="workflow_dispatch", title=title)
+                self.assertEqual(requests, [])
+                self.assertIn("nothing to report", out)
+
+    def test_a_tick_that_succeeded_does_nothing(self):
+        _, requests = self.run_script(event="workflow_dispatch", conclusion="success", title="game-prints tick")
+        self.assertEqual(requests, [])
+
     def test_a_failed_job_with_no_failed_step_is_still_reported(self):
         self.state["jobs"] = {"jobs": [{"id": 556, "name": "turn", "conclusion": "failure", "steps": [
             {"name": "Open the next Turn", "conclusion": "cancelled"}]}]}
@@ -202,17 +219,33 @@ class ReporterWorkflow(unittest.TestCase):
         for name in ("game-prints", "game-lock", "game-turn"):
             self.assertNotIn("issues:", (WORKFLOWS / f"{name}.yml").read_text())
 
-    def test_the_job_runs_only_for_a_failed_scheduled_run_in_this_repo(self):
+    def test_the_job_runs_only_for_a_failed_scheduled_or_tick_run_in_this_repo(self):
         job_if = re.search(r"(?m)^    if: (.*)$", self.text).group(1)
         for part in ("github.repository == 'ailabhq/us-game'",
                      "github.event.workflow_run.conclusion == 'failure'",
-                     "github.event.workflow_run.event == 'schedule'"):
+                     "github.event.workflow_run.event == 'schedule'",
+                     "github.event.workflow_run.event == 'workflow_dispatch'",
+                     "github.event.workflow_run.display_title == format('{0} tick', github.event.workflow_run.name)"):
             self.assertIn(part, job_if)
+
+    def test_the_job_passes_the_run_title_to_the_script(self):
+        self.assertIn('--title "$TITLE"', self.text)
+        self.assertIn("TITLE: ${{ github.event.workflow_run.display_title }}", self.text)
 
     def test_the_label_is_one_of_the_triage_vocabulary(self):
         label = re.search(r'LABEL = "(.*)"', SCRIPT.read_text()).group(1)
         vocabulary = (ROOT / "docs" / "agents" / "triage-labels.md").read_text()
         self.assertIn(f"| `{label}` ", vocabulary)
+
+
+class TickWorkflows(unittest.TestCase):
+    def test_each_game_workflow_takes_a_boolean_tick_and_titles_the_run_after_it(self):
+        for name in ("game-prints", "game-lock", "game-turn"):
+            text = (WORKFLOWS / f"{name}.yml").read_text()
+            with self.subTest(workflow=name):
+                self.assertRegex(text, r"(?m)^      tick:\n        description: .*\n        type: boolean\n        default: false\n")
+                self.assertIn(
+                    "run-name: \"${{ inputs.tick && format('{0} tick', github.workflow) || '' }}\"\n", text)
 
 
 if __name__ == "__main__":

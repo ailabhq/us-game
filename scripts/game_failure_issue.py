@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Opens a GitHub issue for a failed scheduled game run, or comments on the one already open for that workflow.
+"""Opens a GitHub issue for a failed scheduled or tick game run, or comments on the one already open for that workflow.
 
     python3 scripts/game_failure_issue.py --repo ailabhq/us-game --run-id 123 --workflow game-prints \\
         --run-url https://github.com/ailabhq/us-game/actions/runs/123 --event schedule --conclusion failure
 
 .github/workflows/game-failure-issue.yml calls it when game-prints, game-lock or game-turn completes. It does nothing
-unless the run failed and a schedule started it. The issue is titled by workflow, so a workflow that keeps failing
-adds a comment per run to one issue instead of a new issue per run. Closing the issue ends the thread; the next
-failure opens a new one.
+unless the run failed and either a schedule started it or the Worker's cron dispatched it as a tick. A tick is a
+`workflow_dispatch` run whose title, the run's display_title passed as --title, is `<workflow> tick`; the workflows set
+that title from their `tick` input. A dispatch by a person has another title and reports
+nothing. The issue is titled by workflow, so a workflow that keeps failing adds a comment per run to one issue instead
+of a new issue per run. Closing the issue ends the thread; the next failure opens a new one.
 
 It talks to the REST API with the standard library, because the runner has no `gh`. GH_TOKEN is the token
 (issues: write, actions: read) and GITHUB_API_URL the API root, https://api.github.com when unset. The job log is a
@@ -95,7 +97,7 @@ def tail_of(log: str) -> str:
 
 
 def report(workflow: str, run_url: str, jobs: list[dict], tails: dict[int, str]) -> str:
-    parts = [f"A scheduled run of `{workflow}` failed: {run_url}", ""]
+    parts = [f"A scheduled or tick run of `{workflow}` failed: {run_url}", ""]
     if not jobs:
         parts += ["No job of the run reads failed.", ""]
     for job in jobs:
@@ -118,12 +120,18 @@ def open_issue(repo: str, title: str) -> int | None:
         page += 1
 
 
+def is_unattended(event: str, workflow: str, title: str) -> bool:
+    """A schedule run, or a dispatch the Worker's cron made, whose title the workflows set to `<workflow> tick`."""
+    return event == "schedule" or (event == "workflow_dispatch" and title == f"{workflow} tick")
+
+
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     for name in ("repo", "run-id", "workflow", "run-url", "event", "conclusion"):
         ap.add_argument(f"--{name}", required=True)
+    ap.add_argument("--title", default="")
     a = ap.parse_args(argv)
-    if a.conclusion != "failure" or a.event != "schedule":
+    if a.conclusion != "failure" or not is_unattended(a.event, a.workflow, a.title):
         print(f"{a.workflow}: run {a.run_id} is {a.conclusion} from {a.event}, nothing to report")
         return 0
     try:

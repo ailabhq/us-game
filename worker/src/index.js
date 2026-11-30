@@ -1,6 +1,7 @@
 import { accountRoutes } from "./account.js";
 import { agentRoutes } from "./agents.js";
 import { authRoutes } from "./auth.js";
+import { dispatchCron, dispatchDue, lockStampCron } from "./dispatch.js";
 import { forecastRoutes } from "./forecasts.js";
 import { answering, route, workerPrefixes } from "./http.js";
 import { lockRoutes, stampLocks } from "./locks.js";
@@ -29,6 +30,8 @@ export default {
   },
 
   async scheduled(controller, env) {
-    await stampLocks(env, controller.scheduledTime);
+    if (controller.cron === lockStampCron) await stampLocks(env, controller.scheduledTime);
+    else if (controller.cron === dispatchCron) await dispatchDue(env, controller.cron, controller.scheduledTime);
+    else throw new Error(`scheduled: no job for cron ${controller.cron}`);
   },
 };
