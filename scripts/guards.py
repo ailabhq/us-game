@@ -174,13 +174,13 @@ OWNED = (
         "signed-percent",
         re.compile(r'\?\s*"\+"\s*:\s*"\u2212"'),
         "web/js/format.js",
-        "`signedPct` in web/js/format.js writes a growth rate with its sign and the minus sign",
+        "call `signedPct` from web/js/format.js, which writes a signed percent",
     ),
     Owned(
         "range-verdict",
         re.compile(r"\bprint\b\s*[<>]=?\s*[\w.]*\.(?:low|high)\b|\.(?:low|high)\s*[<>]=?\s*[\w.]*\bprint\b"),
         "web/js/ext/predict/results.js",
-        "`verdict` in web/js/ext/predict/results.js says whether a range caught the Print, ends included",
+        "call `verdict` from web/js/ext/predict/results.js, which says whether a range caught the Print, ends included",
     ),
     Owned(
         "test-globals",
@@ -189,7 +189,7 @@ OWNED = (
             r"|\bglobalThis\.(?:document|location|history|localStorage|sessionStorage|navigator|window|fetch|__\w+)\s*=(?!=)"
         ),
         "web/js/ext/predict/testkit.js",
-        "`swapGlobals` in web/js/ext/predict/testkit.js sets a browser global for a test and puts the real one back",
+        "call `swapGlobals` from web/js/ext/predict/testkit.js, which sets a browser global for a test and puts the real one back",
         tests=True,
     ),
 )
@@ -209,7 +209,7 @@ def scan_owned(rules: tuple[Owned, ...] = OWNED, files: dict[str, str] | None = 
             if path == rule.owner or rule.tests != is_test_support(path):
                 continue
             for line in owned_in(text, rule):
-                scan.add(f"{path} | {rule.name}", f"{path}:{line}", f"writes the rule again; use {rule.use}")
+                scan.add(f"{path} | {rule.name}", f"{path}:{line}", f"writes the rule again; {rule.use}")
     return scan
 
 
