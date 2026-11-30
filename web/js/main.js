@@ -31,7 +31,7 @@ const loader = createLoader();
 // call marked `optional`, and `loadRequired` turns that into BuildMissing. A failed request is its own answer.
 const loadCore = (name) => loader.load(`data/${name}.json`, { optional: true, keep: true });
 const REQUIRED_CORE = ["world", "cities", "nation"];
-// The map starts without these. docs/DATA_CONTRACTS.md, "Core files".
+// The map starts without these. docs/DATA_CONTRACTS.md, "Browser extension API", under Data.
 const OPTIONAL_CORE = ["lenses", "sources", "resources", "states"];
 const OPTIONAL_LABEL = { lenses: "Lenses", sources: "Sources", resources: "Resources", states: "State details" };
 
