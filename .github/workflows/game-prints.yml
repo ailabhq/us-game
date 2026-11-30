@@ -3,11 +3,9 @@ run-name: "${{ inputs.tick && format('{0} tick', github.workflow) || '' }}"
 
 # Records the first Prints once a Release is due, settles the Turns, and rebuilds the League and the feeds.
 #
-# Every 15 minutes from 12:00 to 16:52 UTC, which is 07:00 to 11:52 ET in winter (EST) and 08:00 to 12:52 ET in summer
-# (EDT). Census releases at 08:00 ET, DOL at 08:30, BLS at 10:00 and EIA at 10:00 on the Tuesday after a holiday, so
-# those land inside it. EIA's usual Monday release, at 17:00 ET, lands in the hourly run that follows it. Every hour at
-# :07 in the other hours, for that one, a late Print, a delayed Release and a new Player's account. At :07 inside the
-# window there is one run, not two, because the second cron leaves those hours out.
+# Every hour at :41 UTC. This is a measurement: game-lock and game-turn keep their dense crons as the control, and
+# the count of scheduled runs of this workflow against 24 slots a day shows whether GitHub throttles dense schedules.
+# There is no 15-minute window around the Census, DOL, BLS and EIA Releases, so a Print lands in the next :41 run.
 # `prints poll` fetches only a source that has a Question waiting for its Print and whose Release time has come, then
 # refreshes the open Turn. A run with nothing due changes nothing, so it commits nothing, and it starts a deploy only for
 # a data commit an earlier job pushed and never deployed. A step that fails after `prints poll` ran fails the job, and
@@ -19,8 +17,7 @@ run-name: "${{ inputs.tick && format('{0} tick', github.workflow) || '' }}"
 # per group, so a run that waits while another waits is dropped, and the next cron run does its work.
 on:
   schedule:
-    - cron: "7,22,37,52 12-16 * * *"
-    - cron: "7 0-11,17-23 * * *"
+    - cron: "41 * * * *"
   workflow_dispatch:
     inputs:
       tick:
