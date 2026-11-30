@@ -13,11 +13,14 @@ need_lane "${1:-}"
 [ -f "$LANE_DIR/hb.env" ] && "$SCRIPTS/browser.sh" "$LANE" stop
 tmux -L "$SOCK" kill-server 2>/dev/null || true
 
-if [ -f "$LANE_DIR/lane.env" ]; then
-	# shellcheck disable=SC1091
-	. "$LANE_DIR/lane.env"
+# The lane's ports: <lane>/ports from up.sh's pick (present even when the boot failed before lane.env), else lane.env.
+ports=$LANE_DIR/ports
+[ -f "$ports" ] || ports=$LANE_DIR/lane.env
+if [ -f "$ports" ]; then
+	# shellcheck disable=SC1090
+	. "$ports"
 	for _ in $(seq 40); do port_free "$PORT" && port_free "$INSPECTOR" && break; sleep 0.25; done
-	for p in "$PORT" "$INSPECTOR"; do
+	for p in "$PORT" "$INSPECTOR" ${CALENDAR:-}; do
 		pid=$(lsof -nP -t -iTCP:"$p" -sTCP:LISTEN 2>/dev/null | head -1)
 		[ -z "$pid" ] && continue
 		ppid=$(ps -o ppid= -p "$pid" | tr -d ' ')

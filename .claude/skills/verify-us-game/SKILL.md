@@ -28,14 +28,15 @@ Everything here talks to `http://127.0.0.1:<lane port>` only: `hbserver.py`, `ow
 ## Launch
 
 ```sh
-$S/up.sh v1                        # defaults for any lane: Worker on 8801, inspector 9301
-$S/up.sh v2 --port 8802 --inspector 9302   # a second lane side by side
-$S/up.sh v3 --after-lock --port 8803 --inspector 9303   # a post-Lock lane (below)
+$S/up.sh v1                        # picks free ports itself: Worker in 8801-8899, inspector in 9301-9399
+$S/up.sh v2                        # a second lane side by side, even started at the same moment: other free ports
+$S/up.sh v3 --after-lock           # a post-Lock lane (below)
+$S/up.sh v4 --port 8850 --inspector 9350   # given ports instead; refused when taken
 ```
 
 What it does, in order (about 10 s once `worker/node_modules` exists; the first run does `npm ci --prefix worker`):
 
-1. Refuses if `/tmp/verify-us-game/<lane>/` exists or either port is taken. Pick other ports; never drive a server you did not start.
+1. Refuses if `/tmp/verify-us-game/<lane>/` exists. Picks the lane's ports with `ports.py`: the first port in 8801-8899 for the Worker and in 9301-9399 for its inspector (46900-47399 for a post-Lock lane's stub calendar) that nothing listens on and that no other lane's `/tmp/verify-us-game/*/ports` file claims. It picks under an exclusive lock on `/tmp/verify-us-game/.ports.lock` and writes `<lane>/ports` before releasing it, so lanes booted at the same moment never get the same port; `down.sh` drops the claim. `--port` and `--inspector` give a port instead and refuse it when taken or claimed. The ranges stay clear of `browser.sh` (47400-47899 and +1000) and `run_tester.py` (46400-46899, 49000-49499). Read the lane's origin from READY's `base=` or `BASE` in `lane.env`, never assume 8801; never drive a server you did not start.
 2. Builds the scratch site `/tmp/verify-us-game/<lane>/web/`: every file of `web/` symlinked (so your edits to `web/js` are live), `data/game` a copy with `python3 -m game turn open --now 2026-11-27T21:00Z --offline` run in it. That opens Turn **2026-W49**, 10 Questions, Lock `2026-11-30T05:00:00.000Z`. The W49 packet is the committed one (`turn-open.log`: `2026-W49: already open as of 2026-11-29T14:47:46.696Z; the packet is kept`); only `current.json` is rewritten, to `{"open":"2026-W49","previous":"2026-W48"}`. That packet has no `series.label`, so titles lead with the unit: `dollars per gallon in California, the week ending Mon 30 Nov 2026?`.
 3. Copies `worker/.dev.vars.example` to the lane (`DEV_AUTH=1`, `DEV_CLOCK=1`, `OPS_TOKEN=dev-ops-token`) and applies the D1 migrations into the lane's own `--persist-to` folder. The checkout's `worker/.dev.vars` and `worker/.wrangler/` are never read or written.
 4. Starts `wrangler dev --ip 127.0.0.1 --assets <lane>/web --persist-to <lane>/state --env-file <lane>/dev.vars` in `tmux -L vug-<lane>` session `worker`, logging to `<lane>/worker.log`.
@@ -54,7 +55,7 @@ On any failure it says where the logs are; run `down.sh <lane>` before retrying.
 `up.sh <lane> --after-lock` boots a lane where a Turn has locked and some of its Prints have landed, for Release week, the League, Share and the `/r/` and `/t/` links (features/release-week-and-share.md). It takes about 12 s. Steps 1 to 5 above run with the changes below, and then the weekly cycle runs on the scratch copy.
 
 1. Of the committed Turns the scratch copy keeps only the 2026-W50 packet, and it drops `league.json` and `records/`, so every result on the lane is its own Players'. `turn open --now 2026-11-30T05:00Z` leaves 2026-W50 open with Lock `2026-12-07T05:00:00.000Z`. It holds 5 EIA Questions (Release Tue 8 Dec 15:00Z) and 5 claims Questions (Release Fri 11 Dec).
-2. `OTS_CALENDARS` in the lane's `dev.vars` points the stamp at `tests/game/stub_calendar.py`, run in tmux session `calendar` on a free port in 46900-47399 until `lock commit` is done.
+2. `OTS_CALENDARS` in the lane's `dev.vars` points the stamp at `tests/game/stub_calendar.py`, run in tmux session `calendar` on the port picked from 46900-47399 (`CALENDAR` in `<lane>/ports`) until `lock commit` is done.
 3. `seed_week.py` makes the Players through the Worker's API at `X-Dev-Now: 2026-12-02T12:00:00.000Z`. Ada (GitHub id 7101) signs in with `/auth/dev`, takes her name, saves all 10 Questions with her session cookie and registers the Agent "Ada Bot". The Agent saves all 10 with its token, `model` and `rationale`. Grace (GitHub id 7102) saves the 5 EIA Questions. Their ids go to `<lane>/week-players.json`.
 4. The Worker's scheduled handler stamps the Lock at 2026-12-07T05:05Z (`/cdn-cgi/handler/scheduled`). Then `lock commit`, `turn baselines`, `turn open` (2026-W51) and `questions sync` run at 2026-12-07T05:05Z, `tests/game/make_raw.py` saves the EIA pages into `<lane>/raw`, and `prints poll --offline`, `players export`, `settle`, `league build` and `feeds build --site <base>` run at 2026-12-09T05:00Z. Every command writes into `<lane>/game` with `--ledger <lane>/game/series`, and each one and its output go to `<lane>/week.log`.
 5. `lane.env` is rewritten with the pin `PIN=2026-12-09T05:00:00Z`, the open Turn 2026-W51 and `WEEK=2026-W50`, `WEEK_LOCK_AT=2026-12-07T05:00:00.000Z`.
@@ -119,7 +120,7 @@ $S/browser.sh v1 stop                       # finalizes the video, renders walkt
 On a post-Lock lane the browser signs in as Ada, the Player `seed_week.py` made:
 
 ```sh
-$S/up.sh v3 --after-lock --port 8803 --inspector 9303 && $S/doctor.sh v3
+$S/up.sh v3 --after-lock && $S/doctor.sh v3
 $S/browser.sh v3 start week --gh-id 7101 --gh-name "Ada Lovelace"
 $S/journey-week.sh v3    # ~90 s: visitor links, sign in, chip, Release week, League, three Shares, previews, My record
 $S/browser.sh v3 stop
@@ -183,7 +184,7 @@ All in `scripts/`, executable:
 
 | Script | Use |
 |---|---|
-| `up.sh <lane> [--after-lock] [--port N] [--inspector N]` | launch; `--after-lock` for the post-Lock lane |
+| `up.sh <lane> [--after-lock] [--port N] [--inspector N]` | launch on free ports it picks (or the given ones); `--after-lock` for the post-Lock lane |
 | `doctor.sh <lane>` | health, read-only |
 | `browser.sh <lane> start <run> [--gh-*]` / `stop` | recorded browser + evidence folder |
 | `hb …` | drive the browser (`hb help`) |
@@ -197,6 +198,7 @@ All in `scripts/`, executable:
 | `owner.py mint\|serve <lane> …` | scripted owner (token via API) |
 | `clockproxy.py <lane> --port P` | pinned-clock reverse proxy for clients that cannot add headers |
 | `devnow.py PIN T0` | the pinned instant |
+| `ports.py <lane-dir> NAME=LO-HI\|NAME=N …` | picks and claims a lane's ports under a lock (up.sh runs it) |
 | `trim_video.py RUNDIR` | re-render `walkthrough.mp4` |
 | `down.sh <lane>` | teardown |
 
