@@ -1,0 +1,51 @@
+name: game-failure-issue
+
+# Opens a GitHub issue when a scheduled run of game-prints, game-lock or game-turn fails, and comments on that
+# workflow's open issue when it fails again, so a failure that repeats every 15 minutes is one issue and not a red run
+# nobody watches. scripts/game_failure_issue.py does the work.
+#
+# This is its own workflow, started when one of the three completes, and not a step of each. The log of a job is not
+# readable until the job has ended (the API answers 404 while it runs), so a step inside the failing job could name the
+# step that failed but not show its last lines. Here the log is complete, a job that was killed by its timeout is
+# reported too, and `issues: write` goes to this job alone, not to the three jobs that hold `contents: write` and
+# `actions: write`.
+#
+# GitHub runs a workflow_run workflow from the default branch only, and a pull request never starts it. The job runs
+# only for a scheduled run that failed, in ailabhq/us-game. A run by hand, a cancelled run and a success report nothing.
+on:
+  workflow_run:
+    workflows: [game-prints, game-lock, game-turn]
+    types: [completed]
+
+permissions:
+  contents: read
+  actions: read
+  issues: write
+
+concurrency:
+  group: game-failure-issue
+  cancel-in-progress: false
+
+jobs:
+  report:
+    if: github.repository == 'ailabhq/us-game' && github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.event == 'schedule'
+    runs-on: [self-hosted, usgame]
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - name: Open or update the issue
+        run: >-
+          python3 scripts/game_failure_issue.py
+          --repo "$GITHUB_REPOSITORY"
+          --run-id "$RUN_ID"
+          --workflow "$WORKFLOW"
+          --run-url "$RUN_URL"
+          --event "$EVENT"
+          --conclusion "$CONCLUSION"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          WORKFLOW: ${{ github.event.workflow_run.name }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          EVENT: ${{ github.event.workflow_run.event }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}

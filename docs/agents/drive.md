@@ -1251,6 +1251,8 @@ Variables: `GAME_LIVE` and `GAME_CONTACT_EMAIL`. The second becomes the contact 
 
 ### Read a failed run
 
+A scheduled run that fails opens a GitHub issue, so the red run does not wait for someone to look. `game-failure-issue.yml` starts when `game-prints`, `game-lock` or `game-turn` completes, and its one job `report` runs only when the run failed and a schedule started it. A dispatch by hand, a cancelled run and a success report nothing. The job runs `python3 scripts/game_failure_issue.py`, which reads the failed job and its first failing step with `gh run view --json jobs`, and the last 25 lines of that step from `gh run view --log-failed`. The issue is titled `<workflow>: scheduled run failed`, carries the label `needs-triage`, and holds the run URL, the failing step and those lines. While an issue with that title is open, the next failed run of that workflow adds a comment to it and opens nothing, so a failure that repeats every 15 minutes is one issue. Close the issue once the cause is fixed, and the next failure opens a new one. The workflow is its own file, and not a step in each job, because a job's log is a 404 until the job ends, and `issues: write` goes to this job alone. It runs from `main` only, so a change to it is proven after it merges. A run killed with the runner never reports.
+
 ```sh
 gh run list -R ailabhq/us-game --workflow game-prints.yml --limit 10
 gh run view <run-id> -R ailabhq/us-game --log-failed
