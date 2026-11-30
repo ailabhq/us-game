@@ -6,6 +6,11 @@
 # /tmp/verify-us-game/<lane>/, the Turn's Questions synced, and the clock pinned (see SKILL.md, "Clock pin").
 # Prints READY with the lane's origin when the Turn is playable. Touches no tracked file and no worker/.dev.vars.
 #
+# Ports: the Worker takes the first free port in 8801-8899 and its inspector the first free one in 9301-9399, where
+# free means nothing listens on it and no other lane under /tmp/verify-us-game claims it in its ports file (ports.py
+# picks under a lock, so lanes booted at the same moment get different ports). --port and --inspector give a port
+# instead, refused when taken. The picks go to <lane>/ports and lane.env (PORT, INSPECTOR) and READY prints base=.
+#
 # --after-lock boots the post-Lock lane instead (SKILL.md, "Post-Lock lane"): Turn 2026-W50 open, Players save
 # Forecasts in it through the API (seed_week.py), then the weekly cycle runs on the scratch copy (stamp, lock commit,
 # turn baselines, turn open 2026-W51, prints poll on saved pages, players export, settle, league build, feeds build),
@@ -15,8 +20,10 @@ set -euo pipefail
 
 need_lane "${1:-}"
 shift
-port=8801
-inspector=9301
+# Port ranges for picking, apart from browser.sh (hb 47400-47899, its GitHub stub +1000) and run_tester.py.
+port=8801-8899
+inspector=9301-9399
+calendar=46900-47399
 after_lock=
 while [ $# -gt 0 ]; do
 	case $1 in
@@ -30,11 +37,15 @@ done
 REPO=$(git rev-parse --show-toplevel 2>/dev/null) || die "run from inside a us-game checkout"
 [ -f "$REPO/worker/wrangler.toml" ] && [ -d "$REPO/game" ] || die "$REPO is not a us-game checkout"
 [ -e "$LANE_DIR" ] && die "lane $LANE already exists at $LANE_DIR; run down.sh $LANE first"
-port_free "$port" || die "port $port is taken: $(lsof -nP -iTCP:"$port" -sTCP:LISTEN | tail -1). Pick another with --port"
-port_free "$inspector" || die "inspector port $inspector is taken. Pick another with --inspector"
 pick_py
 command -v tmux >/dev/null || die "tmux is required"
 command -v sqlite3 >/dev/null || die "sqlite3 is required"
+
+# The lane's ports: given ones checked, the rest picked free, and all claimed in <lane>/ports (ports.py).
+mkdir -p "$LANE_DIR"
+"$PY" "$SCRIPTS/ports.py" "$LANE_DIR" PORT="$port" INSPECTOR="$inspector" ${after_lock:+CALENDAR=$calendar} || { rmdir "$LANE_DIR"; exit 1; }
+# shellcheck disable=SC1091
+. "$LANE_DIR/ports"
 
 # The post-Lock timeline, on the committed fixtures: 2026-W50 opens at the 2026-W49 Lock and locks 2026-12-07T05:00Z;
 # its EIA Release is Tue 8 Dec 15:00Z (tests/game/make_raw.py saves that page) and its claims Release Fri 11 Dec.
@@ -45,7 +56,6 @@ if [ -n "$after_lock" ]; then
 	WEEK_PIN=2026-12-09T05:00:00Z
 fi
 
-mkdir -p "$LANE_DIR"
 trap 'echo "up.sh failed; logs in $LANE_DIR. Run down.sh $LANE before trying again." >&2' ERR
 
 if [ ! -x "$REPO/worker/node_modules/.bin/wrangler" ]; then
@@ -75,26 +85,23 @@ fi
 
 # The stamp sends the Lock's digest to OpenTimestamps calendars; a post-Lock lane points it at the repo's stub calendar.
 if [ -n "$after_lock" ]; then
-	cal=
-	for p in $(seq 46900 47399); do port_free "$p" && { cal=$p; break; }; done
-	[ -n "$cal" ] || die "no free port in 46900-47399 for the stub calendar"
-	echo "OTS_CALENDARS=http://127.0.0.1:$cal/a,http://127.0.0.1:$cal/b" >>"$LANE_DIR/dev.vars"
+	echo "OTS_CALENDARS=http://127.0.0.1:$CALENDAR/a,http://127.0.0.1:$CALENDAR/b" >>"$LANE_DIR/dev.vars"
 	tmux -L "$SOCK" new-session -d -s calendar -c "$REPO" \
-		"'$PY' -m tests.game.stub_calendar --port $cal --confirm-file '$LANE_DIR/confirm.flag' >'$LANE_DIR/calendar.log' 2>&1"
+		"'$PY' -m tests.game.stub_calendar --port $CALENDAR --confirm-file '$LANE_DIR/confirm.flag' >'$LANE_DIR/calendar.log' 2>&1"
 fi
 
 # Local D1, migrated, in the lane's own persist dir.
 (cd "$REPO/worker" && npx wrangler d1 migrations apply DB --local --persist-to "$LANE_DIR/state") >"$LANE_DIR/migrate.log" 2>&1
 
-BASE=http://127.0.0.1:$port
+BASE=http://127.0.0.1:$PORT
 tmux -L "$SOCK" new-session -d -s worker -c "$REPO" \
-	"npm run --prefix worker dev -- --port $port --inspector-port $inspector --ip 127.0.0.1 --assets '$LANE_DIR/web' --persist-to '$LANE_DIR/state' --env-file '$LANE_DIR/dev.vars' 2>&1 | tee '$LANE_DIR/worker.log'"
+	"npm run --prefix worker dev -- --port $PORT --inspector-port $INSPECTOR --ip 127.0.0.1 --assets '$LANE_DIR/web' --persist-to '$LANE_DIR/state' --env-file '$LANE_DIR/dev.vars' 2>&1 | tee '$LANE_DIR/worker.log'"
 for _ in $(seq 240); do
-	grep -sqE "Ready on http://[^ ]*:$port|ERROR" "$LANE_DIR/worker.log" && break
+	grep -sqE "Ready on http://[^ ]*:$PORT|ERROR" "$LANE_DIR/worker.log" && break
 	tmux -L "$SOCK" has-session -t worker 2>/dev/null || break
 	sleep 0.5
 done
-grep -qE "Ready on http://[^ ]*:$port" "$LANE_DIR/worker.log" || { cat "$LANE_DIR/worker.log" >&2; die "the Worker did not start"; }
+grep -qE "Ready on http://[^ ]*:$PORT" "$LANE_DIR/worker.log" || { cat "$LANE_DIR/worker.log" >&2; die "the Worker did not start"; }
 [ "$(curl -s "$BASE/api/x")" = '{"error":"not_found"}' ] || die "$BASE/api/x did not answer not_found; another server may own the port"
 
 # lane.env from the open Turn in the scratch copy and the clock pin; WEEK and WEEK_LOCK_AT only on a post-Lock lane.
@@ -109,8 +116,8 @@ SOCK=$SOCK
 REPO=$REPO
 REPO_HEAD=$(git -C "$REPO" rev-parse --short HEAD)
 BASE=$BASE
-PORT=$port
-INSPECTOR=$inspector
+PORT=$PORT
+INSPECTOR=$INSPECTOR
 PIN=$PIN
 T0=$T0
 TURN=$TURN
