@@ -1,5 +1,5 @@
 // Per-frame layers on top of the cached map: the highlight (app.state.highlight) and extension overlays
-// (app.registerOverlay). Both are drawn by main.js every frame, after map.js drawOverlay (selection / hover).
+// (app.registerOverlay). Both are drawn by app/renderCache.js every frame, after map.js drawOverlay (selection / hover).
 //
 // Highlight: state.highlight = {cells?: Set<cell>, cities?: Set<cityId>, states?: Set<stateIdx>,
 //                              resources?: Set<itemIndex into resources.json items>, dimOthers?: bool, color?: css}
@@ -15,7 +15,7 @@ const DEFAULT_COLOR = "#ffe08a";
 const cacheByHighlight = new WeakMap();
 let version = 0;
 
-/** Forget cached highlight geometry (main.js calls this from app.invalidate()). */
+/** Forget cached highlight geometry (app/extensionApi.js calls this from app.invalidate()). */
 export function invalidateHighlight() {
   version++;
 }

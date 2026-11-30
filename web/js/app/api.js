@@ -1,4 +1,4 @@
-// Building blocks of the extension API (the `app` object that main.js creates and hands to ext/*/install(app)).
+// Building blocks of the extension API (the `app` object that app/boot.js creates and hands to ext/*/install(app)).
 //
 //   createEmitter()            app.on / app.off / app.emit
 //   createHashState(opts)      the shareable URL hash: core keys (lens, city, state, at; see app/urlstate.js) plus
@@ -7,7 +7,7 @@
 //   createUi(app, opts)        app.ui.dock / undock / addTopButton / toast
 //   createMapToggles(opts)     app.ui.addMapToggle / mapToggles: switches for map layers, kept in the hash (layers=)
 //
-// main.js assembles the full `app` (see its "extension API" section); the exact surface is documented there.
+// app/extensionApi.js assembles the full `app`; the exact surface is documented there.
 import { parseHash, formatHash } from "./urlstate.js";
 import { icon } from "../ui/icon.js";
 import { hasIcon } from "../icons.js";
@@ -244,7 +244,7 @@ export function createModes(app) {
     app.requestDraw?.();
     return true;
   }
-  /** Esc handling for main.js: true if the active mode handled the key. */
+  /** Esc handling for app/input.js: true if the active mode handled the key. */
   function escape() {
     if (!current) return false;
     const def = modes.get(current);
@@ -276,7 +276,7 @@ export function createModes(app) {
  *     returns the same element (re-shown, with the new width). While a dock is visible the map's usable area
  *     shrinks: app.visibleArea(), app.flyTo() and app.fitBounds() frame inside what is left, and the city panel,
  *     lens dock and minimap move aside. The element is empty; fill it yourself (it scrolls vertically).
- *     When a dock opens or closes and nothing is flying the camera, main.js re-frames: from the home view it fits
+ *     When a dock opens or closes and nothing is flying the camera, app/view.js re-frames: from the home view it fits
  *     the whole land into the remaining area (and returns home when the last dock closes); otherwise it keeps the
  *     point at the centre of the usable area centred. Call app.fitBounds()/app.flyTo() right after dock() to
  *     frame your own view instead.

@@ -154,7 +154,7 @@ export async function install(app) {
     };
     app.setHighlight(cv.highlight);
     updateLegend(m);
-    // After the caller's own camera move (main.js selectCity(…, {fly: true}) flies to the city right after
+    // After the caller's own camera move (app/selection.js selectCity(…, {fly: true}) flies to the city right after
     // calling the panel), so the metro framing wins.
     if (fit) queueMicrotask(() => { if (cv.model === m) fitMetro(m); });
     app.hash.update();

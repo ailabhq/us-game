@@ -731,8 +731,8 @@ saved by `download_prefix()` has a `partial` note in the manifest, and its `sha2
   `applyLens(w, lens, band = null)` sets `w.colors`/`w.rgb`; exports `WATER = -1`, `FOREIGN = -2`.
 * `camera.js`: `Camera` with `fit()`, `toScreen()`, `toWorld()`, `zoomAt()`, `panBy()`, `centerOn()`, `flyTo(x, y, scale, ms)`,
   `step(dt) → bool stillMoving`, `view()`.
-* `render/*`: map drawing and banners. `main.js` owns input, state and wiring. `ui/*` owns DOM panels.
-* The `state` object (owned by `main.js`, read by `render/*`): `cities`, `lens` (a lenses.json lens or null = terrain),
+* `render/*`: map drawing and banners. `app/*` owns the page's behaviour: `app/boot.js` wires it, `app/input.js` takes the pointer and keys, `app/renderCache.js` runs the frame loop and the static cache, `app/view.js` frames the camera, `app/data.js` loads the data. `main.js` only starts it in the browser. `ui/*` owns DOM panels.
+* The `state` object (built in `app/boot.js`, read by `render/*`): `cities`, `lens` (a lenses.json lens or null = terrain),
   `band` (`[t0, t1]` in normalised lens units 0..1, or null: cells outside are dimmed, see `applyLens`), `hoverCell`,
   `selectedCity` (a city object or null), `selectedState` (a state index, abbr, fips or `{index|abbr|fips}`, or null;
   resolved with `world.js` `stateIndex(w, ref)`), `showResources`.
@@ -740,7 +740,7 @@ saved by `download_prefix()` has a `partial` note in the manifest, and its `sha2
   (share images, OG cards) without touching the on-screen cache. `target` is a canvas, OffscreenCanvas or 2D context;
   `opts`: `banners = true`, `overlay = true`, `dpr = 1`, `fit = "contain"|"cover"|"same"`, or an explicit `scale`, `x`, `y`.
 
-## Browser extension API (window.__app; main.js "extension API", app/api.js)
+## Browser extension API (window.__app; app/extensionApi.js, app/api.js)
 
 Extensions live in `web/js/ext/<name>/index.js` and export `install(app)`; `ext/index.js` loads `cityView`, `advisors` and
 `layers` (roads, rail, forts, ports, airports, wonders and trade routes). The API:

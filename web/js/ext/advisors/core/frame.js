@@ -10,7 +10,7 @@
 //   focusPoint(app, x, y, scale)  centre a km point in the free area
 //   hiddenShare(app, box)         0..1: how much of the box is off the free area (at the camera's destination)
 //   frameIfHidden(app, box, k)    frameBox when more than k (default 30%) of the box is hidden
-import { fin } from "./util.js";
+import { ownedBox } from "../../../world.js";
 
 const isPhone = () => matchMedia("(max-width: 700px)").matches;
 
@@ -35,17 +35,7 @@ const dockRect = (side) => Math.round(document.querySelector(`.app-dock-${side}`
 let land = null;
 export function landBox(app) {
   if (land && land.w === app.w) return land.box;
-  const g = app.w.grid, own = app.w.raw.owner;
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  for (let i = 0; i < g.size; i++) {
-    if (!(own[i] >= 0)) continue;
-    const x = g.cx(i), y = g.cy(i);
-    if (x < x0) x0 = x;
-    if (x > x1) x1 = x;
-    if (y < y0) y0 = y;
-    if (y > y1) y1 = y;
-  }
-  const box = fin(x0) ? { x0: x0 - g.R, y0: y0 - g.R, x1: x1 + g.R, y1: y1 + g.R } : { x0: 0, y0: 0, x1: app.w.raw.width, y1: app.w.raw.height };
+  const box = ownedBox(app.w) ?? { x0: 0, y0: 0, x1: app.w.raw.width, y1: app.w.raw.height };
   land = { w: app.w, box };
   return box;
 }

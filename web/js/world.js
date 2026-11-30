@@ -418,6 +418,21 @@ export function stateIndex(w, ref) {
   return states.findIndex((st) => st.abbr === s || st.fips === s);
 }
 
+/** The km bounding box of the cells a state owns (state index `idx`), or of every owned cell when `idx` is null; null when there are none. */
+export function ownedBox(w, idx = null) {
+  const g = w.grid, own = w.raw.owner;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let i = 0; i < g.size; i++) {
+    if (idx === null ? !(own[i] >= 0) : own[i] !== idx) continue;
+    const x = g.cx(i), y = g.cy(i);
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
+  }
+  return Number.isFinite(x0) ? { x0: x0 - g.R, y0: y0 - g.R, x1: x1 + g.R, y1: y1 + g.R } : null;
+}
+
 /** Closed outline loops of a state as flat [x0, y0, x1, y1, ...] arrays (km), plus a Path2D of them. Cached. */
 export function stateOutline(w, s) {
   w.stateOutlines ??= new Map();

@@ -1,6 +1,6 @@
 // Draws the hex world. Two layers:
 //  * drawStatic(): everything that only depends on the view, the lens and toggles (ocean, tiles, biome and
-//    relief glyphs, rivers, borders, city tiles, resources, edge fog, state names). main.js renders it into an
+//    relief glyphs, rivers, borders, city tiles, resources, edge fog, state names). app/renderCache.js renders it into an
 //    offscreen cache and blits it.
 //  * drawOverlay(): hover and selection, drawn every frame on top.
 // `vp` is the static layer's viewport: {x0, y0, x1, y1} in km, `s` = css px per km, `dpr` = device pixel ratio.
@@ -85,7 +85,7 @@ function layerOpts(ctx, vp, w, opts, extra) {
  *   hits            optional object; gets hits.resources = [{item, x, y, r}] (x, y in km, r in css px)
  *   timings         optional {section: ms} for profiling (registered layers time as "layer:<id>")
  *   layers          registered static layers ({id, z, draw(ctx, vp, w, o), visible?, minRpx?, maxRpx?}, see
- *                   app.registerStaticLayer in main.js), drawn at their z among the steps below (see Z)
+ *                   app.registerStaticLayer in app/extensionApi.js), drawn at their z among the steps below (see Z)
  *   app             handed to the layers as o.app
  *   snapshot        true when drawing a share image (layers see o.snapshot)
  *
@@ -257,7 +257,7 @@ function drawCityTiles(ctx, w, Rpx, s, lod, selectedCity, vp) {
  * city-tile sprites that drawStatic() would need at vp.s, so the first real render at that zoom is mostly blits.
  * `ctx` should be a small scratch canvas (the sprites are sized from ctx's transform, not its canvas, and every
  * stamp lands off-canvas). opts: {lens, selectedCity, layers, app}: registered layers with a warm(ctx, vp, w, o)
- * get it called (same o as draw(); paint your sprites, stamps may land anywhere). Used by main.js in idle time for
+ * get it called (same o as draw(); paint your sprites, stamps may land anywhere). Used by app/renderCache.js in idle time for
  * the next zoom steps.
  */
 export function warmSprites(ctx, vp, w, opts = {}) {
