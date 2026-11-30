@@ -7,8 +7,11 @@ github.com resolves to a local HTTPS stub on port+1000 (--host-resolver-rules) t
 Authorize goes to the Worker's /auth/dev with the return target taken from the OAuth `state`, so everything
 after the consent page is the Worker's own signIn(). Cancel goes to the real /auth/github/callback?error=access_denied.
 
-Clock pin: the page clock starts at --pin + (now - --t0) and ticks in real time; every /api/ and /auth/ request
-to --base carries X-Dev-Now with the same ticking instant (the Worker honours it only with DEV_CLOCK=1).
+Clock pin: the page clock starts at --pin + (now - --t0) and ticks in real time; every /api/, /auth/, /t/ and /r/
+request to --base carries X-Dev-Now with the same ticking instant (the Worker honours it only with DEV_CLOCK=1).
+
+Read-only observation: every string the page draws on a 1600x900 canvas (a share card) is kept per canvas, and
+`card-text` prints the last card's. Nothing in the page reads it, so the app behaves as it does without it.
 """
 import argparse
 import datetime
@@ -104,6 +107,21 @@ OVERLAY_JS = """([label, caption, cur]) => {
 
 HIDE_JS = "(v) => { for (const id of ['__ut_cap','__ut_tag','__ut_cur']) { const e = document.getElementById(id); if (e) e.style.visibility = v ? 'hidden' : 'visible'; } }"
 
+CARD_TEXT_JS = """(() => {
+  const cards = [];
+  Object.defineProperty(window, "__vugCards", { value: cards });
+  const fillText = CanvasRenderingContext2D.prototype.fillText;
+  CanvasRenderingContext2D.prototype.fillText = function (t, ...a) {
+    const c = this.canvas;
+    if (c && c.width === 1600 && c.height === 900) {
+      let card = cards.find((x) => x.canvas === c);
+      if (!card) { card = { canvas: c, text: [] }; cards.push(card); if (cards.length > 20) cards.shift(); }
+      card.text.push(String(t));
+    }
+    return fillText.call(this, t, ...a);
+  };
+})()"""
+
 SCAN_JS = r"""() => {
   const W = innerWidth, H = innerHeight;
   const sel = 'a[href],button,input,select,textarea,summary,[role=button],[role=link],[role=tab],[role=slider],[role=checkbox],[role=radio],[role=menuitem],[role=option],[tabindex]:not([tabindex="-1"]),[onclick]';
@@ -190,13 +208,14 @@ context = browser.new_context(
     ignore_https_errors=True,
 )
 context.clock.install(time=datetime.datetime.fromtimestamp(dev_now_ms() / 1000, datetime.timezone.utc))
+context.add_init_script(CARD_TEXT_JS)
 
 
 def pin_worker_clock(route):
     route.continue_(headers={**route.request.headers, "x-dev-now": dev_now_iso()})
 
 
-context.route(re.compile("^" + re.escape(origin) + r"/(api|auth)/"), pin_worker_clock)
+context.route(re.compile("^" + re.escape(origin) + r"/(api|auth|t|r)/"), pin_worker_clock)
 
 page = context.new_page()
 t0 = time.time()
@@ -409,6 +428,26 @@ def do(cmd, a):
         return "(no box)" if b is None else " ".join(str(round(b[k])) for k in ("x", "y", "width", "height"))
     if cmd == "url":
         return p.url
+    if cmd == "download":
+        sel = " ".join(a)
+        x, y = aim(p, sel)
+        p.mouse.move(x, y, steps=8)
+        with p.expect_download(timeout=30000) as dl:
+            p.mouse.click(x, y)
+        name = Path(dl.value.suggested_filename)
+        (out / "downloads").mkdir(exist_ok=True)
+        path, n = out / "downloads" / name, 1
+        while path.exists():
+            n += 1
+            path = out / "downloads" / f"{name.stem}-{n}{name.suffix}"
+        dl.value.save_as(str(path))
+        log("download", label=sel, file=str(path), bytes=path.stat().st_size)
+        return f"saved {path} ({path.stat().st_size} bytes) · {snap()}"
+    if cmd == "card-text":
+        lines = p.evaluate("() => { const c = window.__vugCards; return c && c.length ? c[c.length - 1].text : null; }")
+        return "(no card drawn)" if lines is None else "\n".join(lines)
+    if cmd == "clipboard":
+        return p.evaluate("() => navigator.clipboard.readText()")
     if cmd == "shot":
         name = re.sub(r"[^a-zA-Z0-9._-]", "_", a[0] if a else "shot")
         shot = out / "shots" / f"{name}.png"

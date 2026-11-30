@@ -6,6 +6,7 @@ The maintained source for verifying us-game's user-facing behavior on a local la
 
 - A lane booted from the checkout under test: `$S/up.sh <lane>` printed `READY`, and `$S/doctor.sh <lane>` ends `lane <lane>: healthy`.
 - The open Turn is 2026-W49 with 10 Questions (EIA-CA, EIA-CHICAGO, EIA-FL, EIA-OH, three LAUMT metros, DOL-AZ, DOL-CO, DOL-OR), Lock `2026-11-30T05:00:00.000Z`, on the pinned clock (../SKILL.md, "Clock pin"). It is the committed W49 packet, whose titles lead with the unit (`dollars per gallon in California, …`).
+- After a Lock (release-week-and-share.md): `$S/up.sh <lane> --after-lock` printed `READY … week=2026-W50 … settled=5 pending=5 players=3` and `doctor.sh` is healthy. Turn 2026-W50 is locked and partly settled, 2026-W51 is open, and the clock is pinned at 2026-12-09T05:00Z (../SKILL.md, "Post-Lock lane").
 - Browser recipes: `$S/browser.sh <lane> start <run>` then `source /tmp/verify-us-game/<lane>/hb.env`. Each start is a fresh profile: a first visit with no Drafts and no session.
 - API recipes: `source /tmp/verify-us-game/<lane>/lane.env` for `$BASE`, `$PIN`, `$T0`, and `now=$(python3 $S/devnow.py $PIN $T0)` for the `X-Dev-Now` header.
 - Never drive an instance this run did not start. Never production.
@@ -34,13 +35,21 @@ Each feature file has an H1, one paragraph of user-visible behavior, then four H
 | Feature | File | Scripted journey | Last proved |
 |---|---|---|---|
 | Sign in and choose a name | [sign-in-choose-name.md](./sign-in-choose-name.md) | `journey-save10.sh` (first sign-in) | 2026-11-30 @6694fb5f: all sub-features and entry points, including `si-session-ended` on all five entries |
-| Forecast a Question | [forecast-a-question.md](./forecast-a-question.md) | `journey-save10.sh` (slot click, typed fields) | 2026-11-30 @6694fb5f: all; `fq-refuse` fails on the negative median (product gap, see its Gotchas) |
+| Forecast a Question | [forecast-a-question.md](./forecast-a-question.md) | `journey-save10.sh` (slot click, typed fields) | 2026-11-30: all at 6694fb5f; `fq-refuse` and `fq-nav` re-proved at 369dc747 (#95) |
 | Review and save | [review-and-save.md](./review-and-save.md) | `journey-save10.sh` | 2026-11-30 @6694fb5f: all, including `rs-save-error` and `rs-remind` |
 | Register an Agent and its token | [register-agent-token.md](./register-agent-token.md) | `journey-register-agent.sh` | 2026-11-30 @6694fb5f: all sub-features |
 | Agent saves Forecasts over the API | [agent-put-forecasts.md](./agent-put-forecasts.md) | `journey-agent-put10.sh` | 2026-11-30 @6694fb5f: all sub-features |
+| Release week, the League and Share | [release-week-and-share.md](./release-week-and-share.md) | `journey-week.sh` (post-Lock lane) | 2026-11-30 @aa84a48d: all sub-features |
 
 Acceptance journey for the whole primary surface: `journey-save10.sh` (boot → real sign-in → 10 saved → D1 → video).
 
 ## Not reachable on a lane
 
-Everything after a Lock: Release week, the League, result cards, Share (`share-turn`, `share-question`, `share-player`), `/r/…` links and the Lock-day machinery. Prerequisite: a scratch site with a locked Turn's dump, `scores.json` and `league.json`, and a clock pinned after that Lock; `up.sh` pins before the W49 Lock and its scratch copy holds the committed W49 dump but no `scores.json` or `league.json`. Route tried 2026-11-30: `hb goto '/#turn=week'` falls back to Question 1 (no `[data-pr=week]`, no `[data-pr=views]`), and `/r/<player>/2026-W49` answers `404 not_found`. `docs/agents/drive.md` "Share, path links and reminders" and "Release week, the League and the Game lenses" describe them. The pre-Lock parts of that section are mapped: path links in forecast-a-question.md, reminders in review-and-save.md.
+What the post-Lock lane does not reach, and what each would need. The route tried for all of them is `up.sh pl1 --after-lock` with `journey-week.sh pl1` on 2026-11-30, where none of them shows.
+
+- A Print that lands while the page is open (`[data-pr=card]` turning `landed`, the map pill's pop, the minute's poll reading new files). It needs the page clock moved past a Release and `prints poll` run mid-session, and hb has no clock command. The page clock ticks from 2026-12-09T05:00Z, and the next Release (claims, Fri 11 Dec) is 56 hours of real time away.
+- Title changes, Governors and Golden ages (`[data-pr=changes]`, `[data-pr=governor]`, `[data-pr=golden]`, the Governors lens' seats and `[data-pr=governor-filter]`). They need more than one Turn of results and 5 settled Questions in one state for one Player. The lane has one Turn with one Question per state, so `changes.json` reads `{"titles":[],"governors":[],"golden_ages":{"started":[],"ended":[]}}`.
+- Excluded, retired and deleted Players on the week, the cards and the previews ("excluded", "anonymous Player"). They need a `sanctions.json` entry, an Agent retired or an account deleted before `players export`; up.sh does neither.
+- A Void Question ("Void · nobody scores on it."). It needs a `voids.json` entry or a discontinued Series; the lane's 10 Questions are not Void.
+- "Share…" (`[data-pr=share-native]`). Headless Chromium has no `navigator.canShare({files})`, so the button never renders (`hb count` 0 on every popover).
+- `lock upgrade`. It is not a page surface, and up.sh stops the stub calendar after `lock commit`.
