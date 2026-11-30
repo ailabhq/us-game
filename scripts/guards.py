@@ -538,7 +538,7 @@ def scan_sync() -> Scan:
 
 TWO_CLOCK_ROOTS = ("web/js",)
 CLOCK = r"(?:[\w$]+\.)*(?:performance|Date)\.now\(\)"
-CLOCK_NAME = re.compile(rf"([\w$]+)\s*=(?![=>])\s*{CLOCK}")
+CLOCK_NAME = re.compile(rf"(?<![\w$.])(?:(const|let|var)\s+)?((?:[\w$]+\.)*[\w$]+)\s*=(?![=>])\s*{CLOCK}")
 TIMER = re.compile(r"\bset(?:Timeout|Interval)\s*\(")
 TERM = r"[\w$.]+(?:\(\))?"
 NOT_FUNCTION = {"if", "for", "while", "switch", "catch", "with"}
@@ -630,10 +630,17 @@ def function_bodies(code: str) -> list[tuple[int, int]]:
 
 def two_clocks_in(text: str) -> list[tuple[int, str]]:
     """(line, comparison) for each comparison of a clock read whose function also waits on setTimeout or setInterval.
-    A clock read is `performance.now()`, `Date.now()`, or a name the module assigns one of them to."""
+    A clock read is `performance.now()`, `Date.now()`, or the exact access path the module assigns one of them to:
+    `const now = …` makes `now` a clock, `this.lastTap = …` makes `this.lastTap` one, and a bare `start = …` that no
+    `const`, `let` or `var` declares (a class field) also makes `this.start` one. `settings.now` is not `now`."""
     code = code_only(text)
-    names = sorted({m[1] for m in CLOCK_NAME.finditer(code)})
-    clock = rf"(?:{CLOCK}|(?:[\w$]+\.)*(?:{'|'.join(map(re.escape, names))})\b(?!\s*\())" if names else CLOCK
+    paths = set()
+    for m in CLOCK_NAME.finditer(code):
+        paths.add(m[2])
+        if not m[1] and "." not in m[2]:
+            paths.add(f"this.{m[2]}")
+    alias = "|".join(re.escape(p) for p in sorted(paths, key=len, reverse=True))
+    clock = rf"(?:{CLOCK}|(?<![\w$.])(?:{alias})\b(?!\s*\())" if paths else CLOCK
     side = rf"(?:{clock}(?:\s*[-+]\s*{TERM})?|{TERM}\s*[-+]\s*{clock})"
     decision = re.compile(rf"(?<![\w$.]){side}\s*(?:<=|>=|<(?!<)|>(?!>))|(?<![=<>])(?:<=|>=|<|>)\s*{side}(?![\w$.(])")
     bodies = function_bodies(code)

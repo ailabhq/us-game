@@ -163,6 +163,52 @@ export function createCameraEvents({ cam, w, events }) {
         )
         self.assertEqual(self.shapes(src), [])
 
+    def test_a_property_that_shares_a_clock_alias_name_passes(self):
+        src = (
+            "const now = performance.now();\n"
+            "function boot(settings) {\n"
+            "  if (settings.now > 0) setTimeout(start, 50);\n"
+            "}\n"
+        )
+        self.assertEqual(self.shapes(src), [])
+
+    def test_a_field_alias_is_read_as_this_dot_name_and_no_other_object_matches(self):
+        head = "class Tap {\n  start = Date.now();\n  wait(other) {\n"
+        tail = "    setTimeout(go, 50);\n  }\n}\n"
+        self.assertEqual(self.shapes(head + "    if (other.start > 0) go();\n" + tail), [])
+        self.assertEqual(self.shapes(head + "    if (this.start > 0) go();\n" + tail), [(4, "this.start >")])
+
+    def test_a_local_alias_is_not_read_as_this_dot_name(self):
+        src = (
+            "const now = performance.now();\n"
+            "function boot() {\n"
+            "  if (this.now > 0) setTimeout(start, 50);\n"
+            "}\n"
+        )
+        self.assertEqual(self.shapes(src), [])
+
+    def test_a_property_alias_matches_only_its_own_access_path(self):
+        def src(read):
+            return (
+                "function tap(other) {\n"
+                "  this.lastTap = Date.now();\n"
+                f"  if ({read}) setTimeout(go, 50);\n"
+                "}\n"
+            )
+        self.assertEqual(self.shapes(src("Date.now() - this.lastTap < 300")), [(3, "Date.now() - this.lastTap <")])
+        self.assertEqual(self.shapes(src("this.lastTap + 1 > 5")), [(3, "this.lastTap + 1 >")])
+        self.assertEqual(self.shapes(src("other.lastTap > 5")), [])
+        self.assertEqual(self.shapes(src("lastTap > 5")), [])
+
+    def test_a_bare_alias_read_still_fails(self):
+        src = (
+            "const now = performance.now();\n"
+            "function check(last) {\n"
+            "  if (now - last < 300) setTimeout(go, 50);\n"
+            "}\n"
+        )
+        self.assertEqual(self.shapes(src), [(3, "now - last <")])
+
     def test_a_timed_measurement_a_timer_only_window_and_words_in_text_pass(self):
         src = (
             "function frame() {\n"
