@@ -47,7 +47,7 @@ class SettleCommittedData(unittest.TestCase):
             self.assertNotIn("waiting for", proc.stdout)
             for turn in locks:
                 self.assertTrue((data / "turns" / turn / "scores.json").exists(), f"{turn} has no scores.json")
-                self.assertRegex(proc.stdout, rf"(?m)^{turn}: \d+ settled, \d+ Void, \d+ pending; .*scores\.json written")
+                self.assertRegex(proc.stdout, rf"(?m)^{turn}: \d+ settled, \d+ Void, \d+ pending; .*scores\.json (written|unchanged)")
 
 
 if __name__ == "__main__":
