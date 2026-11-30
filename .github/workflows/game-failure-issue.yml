@@ -32,7 +32,7 @@ jobs:
     runs-on: [self-hosted, usgame]
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v4
       - name: Open or update the issue
         run: >-
           python3 scripts/game_failure_issue.py
