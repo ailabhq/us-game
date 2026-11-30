@@ -13,14 +13,6 @@ import { verdict } from "./results.js";
 const ROOT = "data/game/";
 const DAY = 86_400_000;
 
-const SOURCE_NAMES = {
-  eia: "EIA gasoline prices",
-  dol_claims: "DOL weekly claims",
-  bls_laus: "BLS local unemployment",
-  bls_ces: "BLS payrolls",
-  census_permits: "Census building permits",
-};
-
 /** "20261207T0500Z" for the instant a Turn locks: the name of its dump file. */
 export const lockName = (lockAt) => `${new Date(lockAt).toISOString().replace(/[-:]/g, "").slice(0, 13)}Z`;
 
@@ -175,7 +167,7 @@ export function buildWeek({ files, meId = null, now, stateName = (s) => s, self 
   for (const c of questions) {
     let r = releases.find((x) => x.id === c.q.release.id);
     if (!r) {
-      r = { id: c.q.release.id, at: c.q.release.at, name: SOURCE_NAMES[c.q.series.source] ?? c.q.release.id, cards: [] };
+      r = { id: c.q.release.id, at: c.q.release.at, name: c.q.series.sourceName, cards: [] };
       releases.push(r);
     }
     r.cards.push(c);

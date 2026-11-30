@@ -484,10 +484,11 @@ cat /tmp/ua.txt
 
 An agency's CDN can inject a script that holds the requesting machine's IP address into a page, and EIA's does for some history pages as `clientip`. BLS's older pages hold the address of the machine that fetched them, or of the Wayback Machine that archived them, in a `var fsr$ip = '…'` script variable. So a page's sha256 can differ between two fetches of the same data, and a saved page under `data/raw/game` can hold an IP address. Check a page with `grep -E 'clientip|fsr\$ip'` before you commit it as a fixture.
 
-A source module exports four names, and the commands call them like this:
+A source module exports five names, and the commands call them like this:
 
 | Name | Shape |
 |---|---|
+| `NAME` | How a Release of the source reads to a Player, such as "EIA gasoline prices". The packet carries it as `series.source_name`, and the browser and the feeds read it there. |
 | `SERIES` | A sequence of `Series`, each naming the module as its source. |
 | `fetch_latest(now, get)` | Returns the Prints on the latest pages as a list of `Print`. |
 | `backfill(now, get)` | Returns the first-Print history as a list of `Print`. |
@@ -495,7 +496,7 @@ A source module exports four names, and the commands call them like this:
 
 `now` is the `--now` instant in UTC. `get(url)` returns a `game.raw.Raw` with `url`, `body` bytes and `fetched_at`, and `raw.evidence` is the Print's evidence. The command records the returned Prints into the ledger, so a source never writes a file. It also rewrites a ledger's header when the module's `Series` changed.
 
-A source module sets `NON_NEGATIVE = False` to opt its Series out of the floor at 0, and without it `baselines` and the `turn` commands floor Naive, both Spread bounds and each past Naive that Spread and `scale` read at 0.
+A source module sets `NON_NEGATIVE = False` to opt its Series out of the floor at 0, and without it `baselines` and the `turn` commands floor Naive, both Spread bounds and each past Naive that Spread and `scale` read at 0. A packet and a Scenario carry the flag as `series.non_negative`, and the chart's axis and the Forecast fields read it there. A Question written before a flag changes keeps the old value until `turn refresh` rebuilds it.
 
 A saved page's file name is its URL without the scheme, with each run of characters other than letters, digits, `.`, `_` and `-` replaced by `_`, as `game.raw.file_name(url)` computes. Next to it, `<name>.meta.json` holds the URL and the fetch time. `game.raw.save(dir, raw)` writes both, which is how a test or a fixture adds a page.
 
@@ -687,7 +688,7 @@ python3 -m game turn open --now 2026-11-30T05:00Z --offline --data /tmp/<lane>-g
 d=$(mktemp -d) && python3 -m game turn open --now 2026-11-30T05:00Z --offline --data "$d" && cat "$d/series.json" > web/data/game/series.json && rm -r "$d"
 ```
 
-A Question's id is `<series id>/<period>`, such as `EIA-CA/2026-12-07`. It asks the period that its Release first publishes. The packet holds `turn`, `lock_at`, `as_of`, `seed`, `featured`, `releases` and `questions`. Each Release lists its id, time, period, every Series it publishes, number of Questions and its eligible Series. Each Question holds the Series header, the period, its Release's id and time, `scale`, `naive`, `spread` and `history`. `history` lists each period's first Print seen at `--now`, from 3 years before the period on, and at least 36 with a value. An erratum does not replace a first Print there, though Naive and Spread read the corrected value. `naive.years_back` is 1 when the seasonal change comes from last year. Compare it, not `seasonal_year`, because a week ending 30 or 31 December takes its year-ago stretch from its own calendar year.
+A Question's id is `<series id>/<period>`, such as `EIA-CA/2026-12-07`. It asks the period that its Release first publishes. The packet holds `turn`, `lock_at`, `as_of`, `seed`, `featured`, `releases` and `questions`. Each Release lists its id, time, period, every Series it publishes, number of Questions and its eligible Series. Each Question holds the Series header, the period, its Release's id and time, `scale`, `naive`, `spread` and `history`. The Series header carries `source_name`, how a Release of the source reads to a Player, and `non_negative`, whether the Series is floored at 0. A packet without either key still opens in the browser and still builds with `feeds build`, because a pipeline run that wrote it before the keys existed can reach main after them. Both head each Release by its id, the browser also reads `non_negative` as true, and each warns once per packet and key, the browser with `console.warn` and `feeds build` on stderr. `history` lists each period's first Print seen at `--now`, from 3 years before the period on, and at least 36 with a value. An erratum does not replace a first Print there, though Naive and Spread read the corrected value. `naive.years_back` is 1 when the seasonal change comes from last year. Compare it, not `seasonal_year`, because a week ending 30 or 31 December takes its year-ago stretch from its own calendar year.
 
 The draw follows #24 items 7 and 8. A Series is eligible when neither the source registry nor its ledger file's header marks it discontinued, the ledger has not printed the period, and it has Baselines for the period from the Prints seen at `--now`. A Series with population 0 is not on the map and is never drawn. With k Releases in the week, each gets `10 // k` Questions and the earliest ones get one more each until the slate holds 10. A Release with fewer eligible Series than its share passes the rest to the others, earliest first. With more than 5 Releases, the 5 whose ids have the highest `u` from the seed stay. Within a Release the highest keys win, where `key = u ** (1 / population)` and `u = int(sha256(seed + id)[:13], 16) / 16**13`. `web/data/game/series.json` holds each Series' population, so a script can rerun the draw from the packet's seed and its Releases' eligible lists.
 
