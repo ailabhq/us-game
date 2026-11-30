@@ -2,24 +2,25 @@
 import { showCellTooltip, showCityTooltip, showHtmlTooltip, hideTooltip } from "../ui/tooltip.js";
 import { layerActive, layerError } from "../render/map.js";
 
-/** The "camera" event: at most every 100 ms while the camera moves, plus once when it settles. deps: {cam, w, events}. Returns emitCamera(). */
+/** The "camera" event: at most every 100 ms while the camera moves, plus once 120 ms after it settles. Both waits are
+ * timers, so a mocked setTimeout drives all of it. deps: {cam, w, events}. Returns emitCamera(). */
 export function createCameraEvents({ cam, w, events }) {
-  let camEmitAt = 0, camTimer = 0;
+  let gapTimer = 0, owed = false, settleTimer = 0;
+  const fire = () => {
+    events.emit("camera", { x: cam.x, y: cam.y, scale: cam.scale, Rpx: w.grid.R * cam.scale, moving: cam.moving });
+    gapTimer = setTimeout(() => {
+      gapTimer = 0;
+      if (owed) {
+        owed = false;
+        fire();
+      }
+    }, 100);
+  };
   return function emitCamera() {
-    const now = performance.now();
-    const fire = () => {
-      camEmitAt = performance.now();
-      camTimer = 0;
-      events.emit("camera", { x: cam.x, y: cam.y, scale: cam.scale, Rpx: w.grid.R * cam.scale, moving: cam.moving });
-    };
-    if (now - camEmitAt >= 100) {
-      clearTimeout(camTimer);
-      fire();
-    } else if (!camTimer) camTimer = setTimeout(fire, 100 - (now - camEmitAt));
-    if (!cam.moving) {
-      clearTimeout(camTimer);
-      camTimer = setTimeout(fire, 120); // trailing event with the settled view
-    }
+    clearTimeout(settleTimer);
+    if (!gapTimer) fire();
+    else owed = cam.moving;
+    if (!cam.moving) settleTimer = setTimeout(fire, 120);
   };
 }
 

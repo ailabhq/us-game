@@ -99,6 +99,93 @@ class KeepInSync(unittest.TestCase):
         self.assertEqual(guards.scan_sync().found, {})
 
 
+class TwoClocks(unittest.TestCase):
+    # createCameraEvents in web/js/app/hit.js as of aa84a48d (garden finding g-26b1d6).
+    CAMERA = """\
+export function createCameraEvents({ cam, w, events }) {
+  let camEmitAt = 0, camTimer = 0;
+  return function emitCamera() {
+    const now = performance.now();
+    const fire = () => {
+      camEmitAt = performance.now();
+      camTimer = 0;
+      events.emit("camera", { x: cam.x, y: cam.y, scale: cam.scale, Rpx: w.grid.R * cam.scale, moving: cam.moving });
+    };
+    if (now - camEmitAt >= 100) {
+      clearTimeout(camTimer);
+      fire();
+    } else if (!camTimer) camTimer = setTimeout(fire, 100 - (now - camEmitAt));
+    if (!cam.moving) {
+      clearTimeout(camTimer);
+      camTimer = setTimeout(fire, 120); // trailing event with the settled view
+    }
+  };
+}
+"""
+    # The pointerup handler in web/js/app/input.js before #91 (8e7142bb^), trimmed to the double-tap decision.
+    DOUBLE_TAP = """\
+  canvas.addEventListener("pointerup", (e) => {
+    if (!wasTap) return;
+    const mx = e.clientX, my = e.clientY;
+    const now = performance.now();
+    if (lastTap && now - lastTap.t < DOUBLE_MS && Math.hypot(mx - lastTap.x, my - lastTap.y) < 12) {
+      // Double click / double tap: zoom in, never select.
+      clearTimeout(pendingTap);
+      lastTap = null;
+      cam.zoomBy(mx, my, 2);
+      return;
+    }
+    lastTap = { t: now, x: mx, y: my };
+    clearTimeout(pendingTap);
+    pendingTap = setTimeout(() => {
+      session.select(cell);
+    }, DOUBLE_MS);
+  });
+"""
+
+    def shapes(self, src):
+        return guards.two_clocks_in(src)
+
+    def test_both_past_mistakes_are_found_with_their_line(self):
+        self.assertEqual(self.shapes(self.CAMERA), [(10, "now - camEmitAt >=")])
+        self.assertEqual(self.shapes(self.DOUBLE_TAP), [(5, "now - lastTap.t <")])
+
+    def test_a_clock_decision_whose_own_function_waits_on_no_timer_passes(self):
+        src = (
+            "export function install(app) {\n"
+            "  let rz = 0, failedAt = -Infinity;\n"
+            '  addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(dock, 150); });\n'
+            "  const want = (Rpx) => {\n"
+            "    if (performance.now() - failedAt < RETRY_MS) return;\n"
+            "    load().catch(() => { failedAt = performance.now(); });\n"
+            "  };\n"
+            "}\n"
+        )
+        self.assertEqual(self.shapes(src), [])
+
+    def test_a_timed_measurement_a_timer_only_window_and_words_in_text_pass(self):
+        src = (
+            "function frame() {\n"
+            "  const t0 = performance.now();\n"
+            "  record(perf.frame, performance.now() - t0);\n"
+            "  if (!timer) timer = setTimeout(() => { timer = 0; draw(); }, 33);\n"
+            "  // performance.now() - last < 100 would be wrong here\n"
+            '  const note = `Date.now() > ${limit}`, re = /now() < x/;\n'
+            "}\n"
+        )
+        self.assertEqual(self.shapes(src), [])
+
+    def test_a_finding_fails_even_with_a_baseline_entry(self):
+        scan = guards.Scan()
+        scan.add("web/js/a.js | now - at >=", "web/js/a.js:6", "`now - at >=` reads the clock")
+        fails, _ = guards.judge("two-clocks", scan, {"two-clocks": {"web/js/a.js | now - at >=": 1}})
+        self.assertTrue(fails[0].startswith("FAIL two-clocks  web/js/a.js:6"))
+        self.assertTrue(fails[-1].lstrip().startswith("fix:"))
+
+    def test_the_checked_in_code_has_none(self):
+        self.assertEqual(guards.scan_two_clocks().found, {})
+
+
 class Ratchet(unittest.TestCase):
     def scan(self, key, count, where="web/js/a.js:3"):
         s = guards.Scan()
