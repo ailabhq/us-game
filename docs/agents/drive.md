@@ -341,10 +341,10 @@ A Lock is every Question that shares one `lock_at`. Its name is `lock_at` as `YY
 
 	The dump is one line of JSON and a newline, `{"forecasts":[…],"lock_at":"…","questions":[…]}`. `questions` lists the ids that close at this Lock, sorted. `forecasts` holds each Player's last version at or before `lock_at`, sorted by Question and then Player id, with the keys of `GET /api/forecasts`. A Player whose last version is a tombstone has no entry. A retired Agent keeps the entry it saved before it retired, because its record stays whole (#19 point 4). Players appear only by opaque id, so a later account deletion leaves the bytes unchanged.
 
-2. Run the stamp. The Worker exports a `scheduled` handler for the Cron Trigger `*/5 4-6 * * 1` that P24 declares (#22). Each run stamps every Lock whose `lock_at` is at least one minute before the run's scheduled time and that has no row in `lock_stamps`. The minute lets a write that passed the Lock check just before `lock_at` reach D1 before the dump is read. Locally, set the scheduled time in milliseconds since the epoch:
+2. Run the stamp. The Worker exports a `scheduled` handler for the Cron Trigger `*/5 4-6 * * MON` that P24 declares (#22). Cloudflare numbers weekdays from 1 = Sunday, so a `1` there would run on Sundays; the day is spelled `MON`. Each run stamps every Lock whose `lock_at` is at least one minute before the run's scheduled time and that has no row in `lock_stamps`. The minute lets a write that passed the Lock check just before `lock_at` reach D1 before the dump is read. Locally, set the scheduled time in milliseconds since the epoch:
 
 	```sh
-	curl -s "$base/cdn-cgi/handler/scheduled?cron=*/5+4-6+*+*+1&time=$(( $(date -u -j -f %Y-%m-%dT%H:%M:%SZ 2026-12-07T05:05:00Z +%s) * 1000 ))&format=json"
+	curl -s "$base/cdn-cgi/handler/scheduled?cron=*/5+4-6+*+*+MON&time=$(( $(date -u -j -f %Y-%m-%dT%H:%M:%SZ 2026-12-07T05:05:00Z +%s) * 1000 ))&format=json"
 	```
 
 	The answer is `{"outcome":"ok","noRetry":false}`. `wrangler dev --test-scheduled` also opens `/__scheduled?cron=…`, which runs at the real clock and ignores `time`. A run takes the dump's sha256 and POSTs it to `/digest` on every calendar in parallel. It drops every answer the reference `ots` client would refuse on its own: operation arguments and results over 4,096 bytes, an operation repeated under one fork, or a pending attestation whose URI is over 1,000 bytes or holds a character the client refuses. It is stricter than the client in two ways. It drops a reply over 16 KiB and any attestation that is not pending. It then joins the answers under one fork in calendar order and skips an answer whose leading operation equals one in an answer it already kept, because the client refuses that repeat too. Every `.ots` file it stores therefore passes `ots info`. It needs at least two kept answers, then stores the digest and the `.ots` file in `lock_stamps`. With fewer it stores nothing and the run fails, so the next run tries again. A run that finds no Lock to stamp sends no request. The tests pin `OTS_CALENDARS` to the empty string, so a list in `worker/.dev.vars` never reaches them.
@@ -748,7 +748,7 @@ while read -r q naive scale; do
 	curl -s -X PUT -H "Authorization: Bearer $token" -H 'X-Dev-Now: 2026-12-02T12:00:00.000Z' -H 'Content-Type: application/json' -d "$body" "$base/api/forecasts/$q"; echo
 done
 
-curl -s "$base/cdn-cgi/handler/scheduled?cron=*/5+4-6+*+*+1&time=$(( $(date -u -j -f %Y-%m-%dT%H:%M:%SZ 2026-12-07T05:05:00Z +%s) * 1000 ))&format=json"
+curl -s "$base/cdn-cgi/handler/scheduled?cron=*/5+4-6+*+*+MON&time=$(( $(date -u -j -f %Y-%m-%dT%H:%M:%SZ 2026-12-07T05:05:00Z +%s) * 1000 ))&format=json"
 python3 -m game lock commit --now 2026-12-07T05:05Z --data "$data"
 python3 -m game turn baselines --now 2026-12-07T05:05Z --offline --data "$data" --ledger "$ledger"
 python3 -m game turn open --now 2026-12-07T05:05Z --offline --data "$data" --ledger "$ledger"
@@ -1104,7 +1104,7 @@ The steps run in this order, and a failed step skips the rest:
 2. `Apply D1 migrations` runs `npx wrangler d1 migrations apply us-game --remote` in `worker/`.
 3. `Deploy` runs `npx wrangler deploy` in `worker/`.
 
-Only steps 2 and 3 get `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Step 3 also deploys the custom domain `game.ailab.to`, which creates its own DNS record, and the Cron Trigger `*/5 4-6 * * 1` from `wrangler.toml`. `workers_dev = false` leaves the custom domain as the one origin, so the GitHub OAuth callback is `https://game.ailab.to/auth/github/callback` and no other. The Cron Trigger runs the Lock stamp. Mondays 04:00 to 06:55 UTC cover Monday 00:00 ET in both EST and EDT. On a D1 with no Question, a run finds no Lock, sends no request and writes nothing.
+Only steps 2 and 3 get `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Step 3 also deploys the custom domain `game.ailab.to`, which creates its own DNS record, and the Cron Trigger `*/5 4-6 * * MON` from `wrangler.toml`. `workers_dev = false` leaves the custom domain as the one origin, so the GitHub OAuth callback is `https://game.ailab.to/auth/github/callback` and no other. The Cron Trigger runs the Lock stamp. Mondays 04:00 to 06:55 UTC cover Monday 00:00 ET in both EST and EDT. On a D1 with no Question, a run finds no Lock, sends no request and writes nothing.
 
 To check a change to the config before it merges, run both from `worker/`. Neither needs a login:
 
@@ -1113,7 +1113,7 @@ npx wrangler deploy --dry-run --outdir <scratch>
 npx wrangler triggers deploy --dry-run
 ```
 
-The first builds the bundle into `<scratch>/index.js` and lists the bindings `env.DB (us-game)` and `env.ASSETS`. The second lists `game.ailab.to (custom domain)` and `schedule: */5 4-6 * * 1`. Neither prints the D1 database id.
+The first builds the bundle into `<scratch>/index.js` and lists the bindings `env.DB (us-game)` and `env.ASSETS`. The second lists `game.ailab.to (custom domain)` and `schedule: */5 4-6 * * MON`. Neither prints the D1 database id.
 
 ### Secrets and variables
 
