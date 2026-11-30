@@ -11,7 +11,7 @@ This is the operator's runbook. It lists what the game needs to run, the launch 
 | Turn packets, Lock dumps, Print snapshots, scores, the League | `web/data/game/` in this repo | Everything public. Scoring runs only here, so anyone can reproduce it |
 | The weekly cycle and the deploy | GitHub Actions on the runner `john-usgame-1`, labels `[self-hosted, usgame]` | `game-turn`, `game-lock`, `game-prints` and `deploy` |
 
-The [Deploy](agents/drive.md#deploy) section of `drive.md` says what starts a deploy, how to roll back and how to read a failed one. The [Weekly schedule](agents/drive.md#weekly-schedule) section lists every cron, the `GAME_LIVE` switch, how data reaches production and how to read a failed run.
+The [Deploy](agents/drive.md#deploy) section of `agents/drive.md` says what starts a deploy, how to roll back and how to read a failed one. The [Weekly schedule](agents/drive.md#weekly-schedule) section lists every cron, the `GAME_LIVE` switch, how data reaches production and how to read a failed run.
 
 ## Secrets and variables
 
@@ -132,7 +132,7 @@ Each act is a commit to `main`. The weekly jobs also commit to `main`, so run `g
 | Erratum | `web/data/game/errata.json` | After the first Print's snapshot is committed |
 | Sanction | `web/data/game/sanctions.json` | After an integrity review |
 
-The files hold `[]` until the first act. Every command that reads one exits 1 on a bad entry and writes nothing, so a typo stops the job and does not corrupt a Turn. Run the command by hand from a checkout first when in doubt. The shapes are in [The Turns](agents/drive.md#turns), [Settle](agents/drive.md#the-weekly-cycle) and [The League](agents/drive.md#the-league) parts of `drive.md`.
+The files hold `[]` until the first act. Every command that reads one exits 1 on a bad entry and writes nothing, so a typo stops the job and does not corrupt a Turn. Run the command by hand from a checkout first when in doubt. The shapes are in [The Turns](agents/drive.md#turns), [Settle](agents/drive.md#the-weekly-cycle) and [The League](agents/drive.md#the-league) parts of `agents/drive.md`.
 
 **Featured swap.** `{"featured": ["EIA-TX", "EIA-CA"]}` in `featured/2026-W51.json`. At most 2 Series. Each replaces the drawn Series with the lowest key in its own Release. A Series that is not eligible that week, or that the draw already picked, makes `turn open` exit 1. Replay it by hand before you commit: copy `web/data/game/` to a scratch folder, add the file there and run `python3 -m game turn open --now 2026-12-07T05:05Z --offline --data <scratch folder>`. On the saved pages in the repo, 2026-W51 draws EIA-DENVER, EIA-MN, EIA-SEATTLE and EIA-WA, so this pair works there and a pair with EIA-WA exits 1. The live draw reads the agencies' current pages and can differ, so check your own pair against what the Turn will draw. There is no amendment window, so commit it before `game-turn` opens the Turn at the previous Lock, which is Monday 00:05 ET.
 

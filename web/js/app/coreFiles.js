@@ -1,5 +1,6 @@
-// How the page reads its core data files (docs/DATA_CONTRACTS.md, "Core files"). Both readers take `load(name)`, which
-// answers {status: "ok" | "missing" | "failed", ...} (app/loader.js), and never see a 404 as anything but "missing".
+// How the page reads its core data files (docs/DATA_CONTRACTS.md, "Browser extension API", under Data). Both readers
+// take `load(name)`, which answers {status: "ok" | "missing" | "failed", ...} (app/loader.js), and never see a 404 as
+// anything but "missing".
 
 /** The build has no such file: only a pipeline run fixes it. */
 export class BuildMissing extends Error {

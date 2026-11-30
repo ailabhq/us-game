@@ -135,7 +135,7 @@ web/
               ext/ (extensions: City View, Advisors, map layers)
   data/       the generated JSON the browser loads
   dev/        the art gallery
-docs/         DATA_CONTRACTS.md: the shape of every web/data file, shared by pipeline and browser
+docs/         the shape of every web/data file (docs/DATA_CONTRACTS.md), shared by pipeline and browser
 ```
 
 The flow is always **source → interim → builder → web/data**:
