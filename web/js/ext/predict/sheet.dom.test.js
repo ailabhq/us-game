@@ -513,7 +513,7 @@ test("a negative Low, Median or High on a Series that can't be negative is refus
 });
 
 test("a Series that can be negative takes a negative median", () => {
-  const change = { series: { id: "BPS-X", source: "census_permits", source_name: "Census building permits", non_negative: false, place: { kind: "county", id: "1", name: "X", state: "CA" }, unit: "change in housing units permitted", decimals: 0, adjustment: "NSA", cadence: "monthly" } };
+  const change = { series: { id: "BPS-X", source: "census_permits", source_name: "Census building permits", label: "Housing units permitted", non_negative: false, place: { kind: "county", id: "1", name: "X", state: "CA" }, unit: "change in housing units permitted", decimals: 0, adjustment: "NSA", cadence: "monthly" } };
   const m = mount({ codes: ["CA"], overrides: { CA: change } });
   m.sheet.open({ kind: "q", i: 0 });
   typed(m, "median", "-50");
@@ -521,15 +521,16 @@ test("a Series that can be negative takes a negative median", () => {
   assert.equal(m.drafts.get(m.model.questions[0].id).median, -50);
 });
 
-test("a packet written before series.source_name and series.non_negative still opens the sheet, floors at 0 and says so once", () => {
+test("a packet written before series.source_name, series.label and series.non_negative still opens the sheet, floors at 0 and says so once", () => {
   const codes = ["CA", "FL", "OH"];
   const overrides = Object.fromEntries(codes.map((c) => {
-    const { source_name, non_negative, ...series } = gasQuestion(c).series;
+    const { source_name, label, non_negative, ...series } = gasQuestion(c).series;
     return [c, { series }];
   }));
   const warn = mock.method(console, "warn", () => {});
   const m = mount({ codes, overrides });
   assert.deepEqual(warn.mock.calls.map((c) => c.arguments[0]).sort(), [
+    "predict: packet 2026-W49 has no series.label on some Questions; reading its default",
     "predict: packet 2026-W49 has no series.non_negative on some Questions; reading its default",
     "predict: packet 2026-W49 has no series.source_name on some Questions; reading its default",
   ]);
@@ -540,10 +541,12 @@ test("a packet written before series.source_name and series.non_negative still o
   });
   m.$('[data-pr="field-median"]').enter("-50");
   assert.match(m.text('[data-pr="field-error"]'), /can't be negative/, "a missing flag reads as the pipeline's default, true");
+  m.sheet.open({ kind: "q", i: 0 });
+  assert.match(m.text('[data-pr="question"]'), /dollars per gallon in State CA/, "a missing label reads as the unit");
 });
 
 const permitsBelowZero = {
-  series: { id: "BPS-X", source: "census_permits", source_name: "Census building permits", non_negative: true, place: { kind: "county", id: "1", name: "X", state: "CA" }, unit: "housing units permitted", decimals: 0, adjustment: "NSA", cadence: "monthly" },
+  series: { id: "BPS-X", source: "census_permits", source_name: "Census building permits", label: "Housing units permitted", non_negative: true, place: { kind: "county", id: "1", name: "X", state: "CA" }, unit: "housing units permitted", decimals: 0, adjustment: "NSA", cadence: "monthly" },
   naive: { value: -107, period: "2027-01-18", seasonal_year: 2026, years_back: 1 },
   spread: { low: -441, median: -107, high: 216 },
 };

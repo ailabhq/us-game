@@ -9,6 +9,8 @@
 // The tiers are a convenience for artists: existing art still uses its own Rpx thresholds (e.g. "fine" detail from
 // Rpx >= 13), so the output did not change when the tiers were introduced. New art should prefer the tiers.
 
+import { UNIT_CORNERS } from "../../hex.js";
+
 export const LOD = Object.freeze({ FAR: "far", MID: "mid", NEAR: "near", CLOSE: "close" });
 export const LOD_ORDER = [LOD.FAR, LOD.MID, LOD.NEAR, LOD.CLOSE];
 export const LOD_MIN_RPX = { far: 0, mid: 10, near: 22, close: 44 };
@@ -21,11 +23,10 @@ export function lodFor(Rpx) {
 /** True when tier `lod` is at least `min` (e.g. atLeast(lod, "near")). */
 export const atLeast = (lod, min) => LOD_ORDER.indexOf(lod) >= LOD_ORDER.indexOf(min);
 
-/** Pointy-top hex path centred at (x, y) with radius R·f (same corners as hex.js makeGrid). Adds to the current path. */
+/** Pointy-top hex path centred at (x, y) with radius R·f, on the corners of hex.js. Adds to the current path. */
 export function hexAt(ctx, x, y, R, f = 1) {
   for (let k = 0; k < 6; k++) {
-    const a = ((60 * k - 30) * Math.PI) / 180;
-    const px = x + R * f * Math.cos(a), py = y + R * f * Math.sin(a);
+    const px = x + R * f * UNIT_CORNERS[k][0], py = y + R * f * UNIT_CORNERS[k][1];
     k ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
   }
   ctx.closePath();

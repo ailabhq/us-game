@@ -12,11 +12,18 @@ from game.baselines import Ineligible, baselines, eligible, naive, printed, scal
 from game.model import Adjustment, Cadence, Month, Place, Print, Series, Week
 
 SEEN = datetime(2020, 1, 1, tzinfo=UTC)
+SOURCE = "test"  # the source of every Series built here; it is registered for the module, as a real Series' source always is
+
+
+def setUpModule():
+    registry = mock.patch.dict(sources.SOURCES, {SOURCE: SimpleNamespace(NAME="Test source", LABEL="Test", SERIES=())})
+    registry.start()
+    unittest.addModuleCleanup(registry.stop)
 
 
 def series(adjustment, cadence=Cadence.MONTHLY, decimals=1):
     week_ends = "Saturday" if cadence is Cadence.WEEKLY else None
-    return Series("T", "test", Place("state", "t", "Test", "OH"), "percent", decimals, adjustment, cadence, 1, week_ends=week_ends)
+    return Series("T", SOURCE, Place("state", "t", "Test", "OH"), "percent", decimals, adjustment, cadence, 1, week_ends=week_ends)
 
 
 def prints(values):
@@ -209,10 +216,18 @@ class FloorTest(unittest.TestCase):
         self.assertEqual((b.spread.low, b.spread.median, b.spread.high), (-162, -107, -105.5))
         self.assertEqual(b.scale, 1142 / 36)
 
-    def test_an_unregistered_source_is_non_negative_by_default(self):
-        self.assertFalse("test" in sources.SOURCES)
-        b = baselines(replace(self.PERMITS, source="test"), prints(self.san_francisco()), Month(2026, 11))
-        self.assertEqual(b.naive.value, 0)
+    def test_a_source_that_is_not_registered_is_refused_the_same_way_by_every_fact_about_it(self):
+        self.assertNotIn("nowhere", sources.SOURCES)
+        messages = []
+        for ask in (sources.non_negative, sources.source_name, sources.source_label):
+            with self.assertRaises(sources.UnknownSource) as caught:
+                ask("nowhere")
+            messages.append(str(caught.exception))
+        self.assertEqual(len(set(messages)), 1)
+        self.assertIn("nowhere", messages[0])
+        self.assertIn("eia", messages[0], "it names the sources that are registered")
+        with self.assertRaises(sources.UnknownSource):
+            baselines(replace(self.PERMITS, source="nowhere"), prints(self.san_francisco()), Month(2026, 11))
 
 
 if __name__ == "__main__":

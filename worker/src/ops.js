@@ -1,8 +1,9 @@
+import { TURN_ID } from "../../web/js/ext/predict/link.js";
 import { insertAgent } from "./agents.js";
 import { fail, iso, now, readJson } from "./http.js";
 import { parseName } from "./players.js";
 import { bearerToken } from "./session.js";
-import { sha256, turnPattern } from "./util.js";
+import { sha256 } from "./util.js";
 
 const questionIdPattern = /^(?!\.\.?\/)[A-Za-z0-9._-]+\/(?!\.\.?$)[A-Za-z0-9._-]+$/;
 const instantPattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?Z$/;
@@ -27,7 +28,7 @@ function parseLockAt(raw) {
 
 function parseQuestion(raw) {
   const lockAt = parseLockAt(raw?.lock_at);
-  if (!matches(questionIdPattern, raw?.id) || !matches(turnPattern, raw?.turn) || !lockAt) {
+  if (!matches(questionIdPattern, raw?.id) || !matches(TURN_ID, raw?.turn) || !lockAt) {
     throw fail("bad_question", { question: typeof raw?.id === "string" ? raw.id : null });
   }
   return { id: raw.id, turn: raw.turn, lock_at: lockAt };

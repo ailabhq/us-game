@@ -24,6 +24,7 @@ BEFORE_EIA = datetime(2026, 12, 8, 12, tzinfo=UTC)
 ADA, BOT, BEA, GONE, OUT = "ada-1111", "bot-2222", "bea-3333", "gone-4444", "out-5555"
 HOSTILE = 'Eve <b>"x"</b> & co\x08'
 SOURCE_NAMES = {"eia": "EIA gasoline prices", "dol_claims": "DOL weekly claims"}
+SOURCE_LABELS = {"eia": "Regular gasoline price", "dol_claims": "Initial jobless claims"}
 
 
 def instant(t):
@@ -33,7 +34,7 @@ def instant(t):
 def question(code, release, at, source="eia", unit="dollars per gallon", decimals=3, period="2026-12-07", **extra):
     return {
         "id": f"{code}/{period}", "period": period, "scale": 0.1, "release": {"id": release, "at": at},
-        "series": {"id": code, "source": source, "source_name": SOURCE_NAMES[source], "unit": unit, "decimals": decimals,
+        "series": {"id": code, "source": source, "source_name": SOURCE_NAMES[source], "label": SOURCE_LABELS[source], "unit": unit, "decimals": decimals,
                    "place": {"kind": "state", "id": "39", "name": code.split("-")[1], "state": "OH"}},
         **extra,
     }
@@ -229,6 +230,7 @@ class TestPacketWithoutSeriesFields(unittest.TestCase):
         doc = json.loads(path.read_text(encoding="utf-8"))
         for q in doc["questions"]:
             del q["series"]["source_name"]
+            q["series"].pop("label", None)
             q["series"].pop("non_negative", None)
         path.write_text(json.dumps(doc), encoding="utf-8")
 
@@ -248,6 +250,14 @@ class TestPacketWithoutSeriesFields(unittest.TestCase):
             "release-dol-2026-12-05": "dol-2026-12-05 Release: 1 Question of Turn 2026-W51",
         })
         self.assertEqual(err, "packet 2026-W51 has no series.source_name on some Questions; reading its default\n")
+
+    def test_a_question_without_a_label_reads_by_its_unit(self):
+        self.site.turn("2026-W51")
+        self.strip("2026-W51")
+        out, _ = self.build()
+        (opened,) = [e for e in entries(out["feed.xml"]) if e["id"].endswith("#opened")]
+        self.assertIn("1. dollars per gallon in OH,", opened["text"])
+        self.assertIn("3. initial claims in AR,", opened["text"])
 
     def test_a_landed_release_reads_by_its_id_in_the_feed(self):
         self.site.settled_week()

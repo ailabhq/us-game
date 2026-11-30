@@ -923,7 +923,7 @@ export const ALIASES = {
   people: 'pop',
   book: 'pedia',
   map: 'terrain',
-  // industries reusing an existing glyph (same choices as banners.js INDUSTRY_ICON)
+  // industries reusing an existing glyph; banners.js reads these through hasIcon, and its INDUSTRY_ICON only supplies the colour
   'i-agriculture': 'y-food',
   'i-mining': 'r-coal_mine',
   'i-real_estate': 'l-home',

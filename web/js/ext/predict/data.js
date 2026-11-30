@@ -6,19 +6,11 @@
 // reads series.json (about 1.7 MB once every source has landed): a Question carries its own Series header.
 
 import { createLoader } from "../../app/loader.js";
+import { TURN_ID } from "./link.js";
 
 const ROOT = "data/game/";
-const TURN_ID = /^\d{4}-W\d{2}$/;
 const ET = "America/New_York";
 export const WINDOW = 36;
-
-const SERIES_LABELS = {
-  "dollars per gallon": "Regular gasoline price",
-  percent: "Unemployment rate",
-  "initial claims": "Initial jobless claims",
-  "housing units permitted": "Housing units permitted",
-  "thousands of jobs": "Total nonfarm payrolls",
-};
 
 export const CLAIMS_NOTE =
   "Settles on DOL's ETA 539 figure, posted the day after the Thursday release; the Thursday advance figure doesn't count.";
@@ -109,8 +101,6 @@ export function dateLabel(iso) {
   return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()].slice(0, 3)} ${d.getUTCFullYear()}`;
 }
 
-const seriesLabel = (series) => SERIES_LABELS[series.unit] ?? series.unit;
-
 /**
  * Notes a Question carries (#18 point 5, #14 point 6): claims settle on the ETA 539 figure, and a Naive whose seasonal
  * change comes from an earlier year says which year and which period of last year's stretch never printed.
@@ -136,7 +126,7 @@ function question(raw, index, scenario, absent) {
   const s = raw.series;
   const series = {
     id: s.id, source: s.source, unit: s.unit, decimals: s.decimals, adjustment: s.adjustment, cadence: s.cadence,
-    nonNegative: s.non_negative, sourceName: s.source_name,
+    nonNegative: s.non_negative, sourceName: s.source_name, label: s.label,
   };
   if (!Number.isInteger(series.decimals) || series.decimals < 0) throw new Error(`packet: ${raw.id} has no decimals`);
   if (typeof series.nonNegative !== "boolean") {
@@ -146,6 +136,10 @@ function question(raw, index, scenario, absent) {
   if (typeof series.sourceName !== "string" || !series.sourceName) {
     absent.add("source_name");
     series.sourceName = raw.release.id;
+  }
+  if (typeof series.label !== "string" || !series.label) {
+    absent.add("label");
+    series.label = series.unit;
   }
   // History is what printed before the asked period. Periods are ISO dates or months, which sort as text.
   const history = raw.history
@@ -173,7 +167,7 @@ function question(raw, index, scenario, absent) {
     history,
     step: 10 ** -series.decimals,
   };
-  q.label = seriesLabel(series);
+  q.label = series.label;
   q.placeName = q.place.kind === "metro" ? `${q.place.name} metro` : q.place.name; // New York is both a metro and a state
   q.title = `${q.label} in ${q.placeName}`;
   q.notes = notesFor(q, scenario);

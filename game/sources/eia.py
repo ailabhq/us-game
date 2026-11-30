@@ -25,6 +25,7 @@ from ..model import Adjustment, Cadence, Place, Print, Release, Series, Week
 from ..raw import Get, Raw
 
 NAME = "EIA gasoline prices"
+LABEL = "Regular gasoline price"
 LATEST_URL = "https://www.eia.gov/dnav/pet/pet_pri_gnd_a_epmr_pte_dpgal_w.htm"
 SCHEDULE_URL = "https://www.eia.gov/petroleum/gasdiesel/schedule.php"
 HISTORY_URL = "https://www.eia.gov/dnav/pet/hist/LeafHandler.ashx?n=PET&s=EMM_EPMR_PTE_{}_DPG&f=W"

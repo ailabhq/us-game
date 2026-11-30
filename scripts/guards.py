@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks that stop known bad shapes from growing: copied blocks, helpers written twice, swallowed errors, god files, dead exports, broken doc links, unrecorded fork edits.
+"""Checks that stop known bad shapes from growing: copied blocks, helpers written twice, swallowed errors, god files, dead exports, facts kept equal by a comment, broken doc links, unrecorded fork edits.
 
     python3 scripts/guards.py            # all rules, what CI runs
     python3 scripts/guards.py --only file-size,copies
@@ -26,6 +26,9 @@ doc-links         every `<path>.md`, `<path>.md#anchor` and `<path>.md, "Heading
                   and a heading that exist. No baseline: a broken link is fixed, never allowed
 fork-ledger       a file of the usaciv import that no longer matches it needs a row in FORK.md. The import is
                   recorded in scripts/usaciv-files.json (path to sha256), so CI needs no history. No baseline
+keep-in-sync      a comment that says two files must be kept equal ("keep in sync", "mirrors x.py", "same as x.js"), in
+                  web/js, worker/src and game; the fact has one owner the other side reads, or a test that fails on
+                  drift. No baseline
 
 Needs node (npx), and uvx or pip for vulture. Tool versions are pinned below.
 """
@@ -62,8 +65,8 @@ NON_PRODUCTION = ("*.test.js", "testkit.js", "run-tests.js")
 TOOL_TIMEOUT = 120
 COPY_MIN_LINES = 4
 COPY_MIN_TOKENS = 50
-RULES = ("copies", "owned-rules", "swallowed-errors", "file-size", "dead-code", "cron-weekdays", "doc-links", "fork-ledger")
-NO_BASELINE = ("doc-links", "fork-ledger")
+RULES = ("copies", "owned-rules", "swallowed-errors", "file-size", "dead-code", "cron-weekdays", "doc-links", "fork-ledger", "keep-in-sync")
+NO_BASELINE = ("doc-links", "fork-ledger", "keep-in-sync")
 DEFAULT_CEILING = 2400
 NAMED_BUDGETS = ("web/js/main.js", "web/js/app/boot.js", "web/js/ext/predict/sheet.js", "game/__main__.py")
 
@@ -76,6 +79,7 @@ FIXES = {
     "dead-code": "delete the export (the function too, if nothing calls it, and any test that only pinned it). If a framework calls it by name, make its file an entry in KNIP_WEB or KNIP_WORKER in scripts/guards.py with a comment saying who calls it. Never add it to the baseline.",
     "doc-links": "point the reference at a file and heading that exist: fix the path or the anchor, or move the text it names. A heading is its GitHub slug (lower case, punctuation dropped, spaces as hyphens).",
     "fork-ledger": "add a row to the table in FORK.md: the commit title, the file's path, why the edit was needed, and whether usaciv could take it. One row may list several files.",
+    "keep-in-sync": "a fact held in two places by a comment drifts. Give it one owner: put it in data the other side already loads (the packet carries `series.source_name`), or in a module both import (web/js/ext/predict/link.js); where neither is possible, a test that runs both sides and fails on a difference (tests/test_js_parity.py). Then delete the comment.",
 }
 
 
@@ -492,8 +496,36 @@ def scan_fork_ledger() -> Scan:
     return scan
 
 
+# -- keep in sync --------------------------------------------------------------------------------------------------
+
+# A comment that ties one file to another by promise. "in sync", "must match" and "mirror of" are the promise itself;
+# "same as" and "copy of" count only when a source file is named after them, which keeps "same as before" out.
+SYNC = re.compile(
+    r"\bin[ -]sync\b|\bin[ -]step with\b|\bmust (?:match|equal|agree)\b|\bmirror of\b"
+    r"|\bmirror(?:s|ed)?\b[^.\n]{0,60}\b[\w/-]+\.(?:js|py)\b"
+    r"|\b(?:same|identical)\b[^.\n]{0,30}\b(?:as|in|with)\b[^.\n]{0,40}\b[\w/-]+\.(?:js|py)\b"
+    r"|\b(?:copy|copied|duplicated?)\b[^.\n]{0,20}\b(?:of|from)\b[^.\n]{0,40}\b[\w/-]+\.(?:js|py)\b",
+    re.IGNORECASE,
+)
+
+
+def synced_in(text: str) -> list[tuple[int, str]]:
+    return [(n, re.sub(r"\s+", " ", line).strip()) for n, line in enumerate(text.splitlines(), 1) if SYNC.search(line)]
+
+
+def scan_sync() -> Scan:
+    scan = Scan()
+    for path in source_files((*JS_ROOTS, *PY_ROOTS), (".js", ".py")):
+        if is_test_support(path):
+            continue
+        for line, shape in synced_in(read(path)):
+            scan.add(f"{path} | {shape}", f"{path}:{line}", shape)
+    return scan
+
+
 SCANS = {"copies": scan_copies, "owned-rules": scan_owned, "swallowed-errors": scan_swallowed, "file-size": scan_sizes, "dead-code": scan_dead,
-         "cron-weekdays": scan_cron_weekdays, "doc-links": scan_doc_links, "fork-ledger": scan_fork_ledger}
+         "cron-weekdays": scan_cron_weekdays, "doc-links": scan_doc_links, "fork-ledger": scan_fork_ledger,
+         "keep-in-sync": scan_sync}
 
 # -- baseline and verdict ------------------------------------------------------------------------------------------
 

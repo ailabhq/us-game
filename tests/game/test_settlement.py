@@ -10,6 +10,7 @@ import unittest
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from game import baselines as bl
@@ -691,6 +692,9 @@ class BaselinesFromTheLedgerTest(Scenario):
 
     def test_a_monthly_nsa_spread_rebuilds_from_the_ledger_but_not_from_the_packets_36_months(self):
         led = Ledger.load(Path(__file__).resolve().parents[1] / "fixtures" / "game" / "ledger" / "FX-NSA-M.json")
+        registry = mock.patch.dict(sources.SOURCES, {led.series.source: SimpleNamespace(NAME="Fixture", LABEL="Fixture", SERIES=())})
+        registry.start()
+        self.addCleanup(registry.stop)
         lock = datetime(2026, 12, 7, 5, tzinfo=UTC)
         prints = led.as_of(lock)
         target = Month(2026, 11)

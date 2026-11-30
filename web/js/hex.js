@@ -1,5 +1,5 @@
 // Pointy-top hex grid, "odd-r" offset layout, map km with y down.
-// Mirrors pipeline/core/hexgrid.py – keep the two in sync.
+// A second implementation of pipeline/core/hexgrid.py; tests/test_js_parity.py runs both on every cell of the shipped grid.
 
 export const SQRT3 = Math.sqrt(3);
 
@@ -9,14 +9,16 @@ const NEIGHBOURS = [
   [[1, 0], [1, 1], [0, 1], [-1, 0], [0, -1], [1, -1]], // odd rows
 ];
 
+// Corner k of a pointy-top hex of radius 1, centred on the origin.
+export const UNIT_CORNERS = Array.from({ length: 6 }, (_, k) => {
+  const a = ((60 * k - 30) * Math.PI) / 180;
+  return [Math.cos(a), Math.sin(a)];
+});
+
 export function makeGrid({ radius: R, cols, rows }) {
   const W = SQRT3 * R;
   const H = 1.5 * R;
-  const corners = [];
-  for (let k = 0; k < 6; k++) {
-    const a = ((60 * k - 30) * Math.PI) / 180;
-    corners.push([R * Math.cos(a), R * Math.sin(a)]);
-  }
+  const corners = UNIT_CORNERS.map(([c, s]) => [R * c, R * s]);
   return {
     R, W, H, cols, rows, size: cols * rows, corners,
     cx(i) { const r = (i / cols) | 0; return W * ((i % cols) + 0.5 * (r & 1)); },

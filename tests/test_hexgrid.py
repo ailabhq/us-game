@@ -1,4 +1,4 @@
-"""Hex grid invariants and the golden cases shared with web/js/hex.js."""
+"""Hex grid invariants and the golden cases that tests/test_js_parity.py also runs through web/js/hex.js."""
 
 import json
 import math

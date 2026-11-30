@@ -102,7 +102,7 @@ function permits({ naive = 160, spread = { low: 0, median: 160, high: 565 }, non
     ...raw,
     questions: [{
       ...raw.questions[0], id: "BPS-CO-06075/2027-02", period: "2027-02", scale: 120, history: unique,
-      series: { id: "BPS-CO-06075", source: "census_permits", source_name: "Census building permits", non_negative: nonNegative, place: { kind: "county", id: "06075", name: "San Francisco County", state: "CA" }, unit: "housing units permitted", decimals: 0, adjustment: "NSA", cadence: "monthly" },
+      series: { id: "BPS-CO-06075", source: "census_permits", source_name: "Census building permits", label: "Housing units permitted", non_negative: nonNegative, place: { kind: "county", id: "06075", name: "San Francisco County", state: "CA" }, unit: "housing units permitted", decimals: 0, adjustment: "NSA", cadence: "monthly" },
       naive: { value: naive, period: "2027-01", seasonal_year: 2026, years_back: 1 },
       spread,
     }],

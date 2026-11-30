@@ -16,7 +16,7 @@ def turn_id(t: datetime) -> str:
 
 
 def lock_at(turn: str) -> datetime:
-    m = re.fullmatch(r"(\d{4})-W(\d{2})", turn)
+    m = re.fullmatch(r"(\d{4})-W(\d{2})", turn, re.ASCII)
     if not m:
         raise ValueError(f"turn id {turn!r} is not YYYY-Www")
     monday = date.fromisocalendar(int(m[1]), int(m[2]), 1)
