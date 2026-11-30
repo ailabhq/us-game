@@ -112,7 +112,7 @@ export function drawTerrainGlyphs(ctx, cells, w, { Rpx, s, lod, bridges } = {}) 
 
 // Per-cell stamp plans depend only on the world, the cell and the zoom (lod, sprite bucket, Rpx for city tiles),
 // so while the map pans at one zoom the static layer re-renders without re-planning the cells it has seen. A few
-// zooms are kept (main.js warms sprites for the next zoom steps in idle time, which plans those too), least
+// zooms are kept (app/renderCache.js warms sprites for the next zoom steps in idle time, which plans those too), least
 // recently used first out, each capped at PLAN_CACHE_CELLS cells.
 const NONE = [];
 const PLAN_CACHE_ZOOMS = 3, PLAN_CACHE_CELLS = 40000;

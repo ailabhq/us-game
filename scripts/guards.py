@@ -59,7 +59,7 @@ TOOL_TIMEOUT = 120
 RULES = ("copies", "swallowed-errors", "file-size", "dead-code", "cron-weekdays", "doc-links", "fork-ledger")
 NO_BASELINE = ("doc-links", "fork-ledger")
 DEFAULT_CEILING = 2400
-NAMED_BUDGETS = ("web/js/main.js", "web/js/ext/predict/sheet.js", "game/__main__.py")
+NAMED_BUDGETS = ("web/js/main.js", "web/js/app/boot.js", "web/js/ext/predict/sheet.js", "game/__main__.py")
 
 FIXES = {
     "copies": "extract the shared block into one helper both places call. A copy is not a baseline entry; the baseline only holds copies that already existed.",

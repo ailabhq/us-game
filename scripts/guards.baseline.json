@@ -1,7 +1,6 @@
 {
   "copies": {
     "game/sources/bls_ces.py <> game/sources/bls_laus.py": 61,
-    "web/js/ext/advisors/core/frame.js <> web/js/main.js": 18,
     "web/js/ext/advisors/views/knowledge.js <> web/js/ext/advisors/views/prosperity.js": 6,
     "web/js/ext/cityView/mapLayer.js <> web/js/ext/cityView/mapLayer.js": 12,
     "web/js/ext/cityView/mapLayer.js <> web/js/ext/predict/pills.js": 8,
@@ -24,7 +23,8 @@
   "file-size": {
     "default": 2400,
     "files": {
-      "web/js/main.js": 1439,
+      "web/js/main.js": 6,
+      "web/js/app/boot.js": 196,
       "web/js/ext/predict/sheet.js": 400,
       "game/__main__.py": 551
     }

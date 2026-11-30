@@ -1,5 +1,5 @@
 // Off-screen rendering of a full map frame (for share images, OG cards, downloads).
-// It never touches main.js's on-screen cache: the static layer is drawn fresh, straight into the target canvas,
+// It never touches app/renderCache.js's on-screen cache: the static layer is drawn fresh, straight into the target canvas,
 // through a temporary camera sized to that canvas.
 import { Camera } from "../camera.js";
 import { drawStatic, drawOverlay } from "./map.js";

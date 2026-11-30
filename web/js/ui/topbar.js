@@ -2,7 +2,7 @@ import { esc } from "../format.js";
 import { icon, glyph } from "./icon.js";
 import { statDefs, fmtStat } from "./yieldReport.js";
 
-// The national stats are buttons: each opens its report (ui/yieldReport.js, wired in main.js).
+// The national stats are buttons: each opens its report (ui/yieldReport.js, wired in app/boot.js).
 export function renderTopbar(nation) {
   const items = statDefs(nation).map((d) => {
     const ic = d.yield ? glyph(d.yield, 17) : icon(d.iconId, d.emoji, { size: 17 });

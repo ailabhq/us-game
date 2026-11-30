@@ -129,9 +129,9 @@ pipeline/
   check.py    validates web/data against docs/DATA_CONTRACTS.md and prints a data-quality report
 tests/        unittest suite (standard library only)
 web/
-  js/         main.js (app shell), camera, hex grid (mirrors pipeline/core/hexgrid.py),
+  js/         main.js (the browser entry; app/boot.js wires the page), camera, hex grid (mirrors pipeline/core/hexgrid.py),
               render/ (map layers, banners, off-screen snapshots) and render/art/ (all the tile art),
-              ui/ (panels, lenses, Almanac, minimap), app/ (app API, search, sharing, URL state),
+              ui/ (panels, lenses, Almanac, minimap), app/ (boot, data loading, camera framing, frame loop, input, extension API, search, sharing, URL state),
               ext/ (extensions: City View, Advisors, map layers)
   data/       the generated JSON the browser loads
   dev/        the art gallery
