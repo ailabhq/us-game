@@ -381,8 +381,15 @@ def scan_cron_weekdays() -> Scan:
 DOC_SUFFIXES = (".md", ".js", ".py", ".html", ".toml", ".yml")
 DOC_SKIP_DIRS = ("web/data/", "tests/")
 # Files whose `.md` paths are not links: a generated file names inputs this repo may not hold, a skill's template
-# shows an example tree, and the garden queue records each finding as it was seen, local skill files included.
-DOC_SKIP_FILES = ("review-forge.md", "docs/agents/domain.md", ".forge/garden.md")
+# shows an example tree, the garden queue records each finding as it was seen, local skill files included, and the
+# verification skill's tester scripts build the names of prompts they read and reports they write.
+DOC_SKIP_FILES = (
+    "review-forge.md",
+    "docs/agents/domain.md",
+    ".forge/garden.md",
+    ".claude/skills/verify-us-game/scripts/testers/run_tester.py",
+    ".claude/skills/verify-us-game/scripts/testers/timeline.py",
+)
 # A path ending in .md, then optionally `#anchor` or a quoted heading, as in `<path>.md, "Section"`. A URL is blanked first.
 DOC_REF = re.compile(
     r"(?<![\w/.:@-])((?:[\w.-]+/)*[\w-][\w.-]*\.md)(?!\w)(?:#([\w%-]+)|[`)\]]*,?[ \t]+(?:section[ \t]+)?[\"“]([^\"”\n]+)[\"”])?"

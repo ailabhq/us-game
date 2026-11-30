@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""hb: drive the recorded browser of a verification run (needs HB_PORT; `source <lane>/hb.env` sets it).
+
+By stable handle (what a journey uses):
+  hb fill-in <css> <text>     click a field, select its text, type over it (as a person does; never empties it first)
+  hb wait-for <css> [secs]    wait until the element is visible (default 15 s)
+  hb read <css> [attr]        print each match's text (or attribute), one per line; read-only, no shot
+  hb box <css>                x y width height of the first match, in screenshot pixels (to aim a drag)
+  hb count <css>              number of matches
+  hb url                      the current URL
+  hb shot <name>              save shots/<name>.png
+
+By pixel or element number (what a fresh tester uses):
+  hb look                     screenshot + what is on screen, with numbered elements
+  hb goto <url|/path>         navigate; a path is joined to the lane's origin
+  hb click <n> | <x> <y>      click element [n] from the last look, or a pixel
+  hb dblclick <n> | <x> <y>
+  hb hover <n> | <x> <y>
+  hb drag <x1> <y1> <x2> <y2> press, drag, release
+  hb fill <n> <text>          click a field, clear it, type text
+  hb type <text>              type into whatever has focus
+  hb key <Key>                press a key (Enter, Escape, Tab, ArrowDown, ...)
+  hb scroll <up|down|left|right> [pixels] [x y]
+  hb back | reload | closetab
+  hb wait [seconds]
+  hb say <text>               set the caption burned into the video (say before each action)
+"""
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+
+if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help", "help"):
+    print(__doc__)
+    sys.exit(0)
+port = os.environ.get("HB_PORT")
+if not port:
+    sys.exit("hb: HB_PORT is not set; run `source /tmp/verify-us-game/<lane>/hb.env` first")
+req = urllib.request.Request(
+    f"http://127.0.0.1:{port}/",
+    data=json.dumps({"cmd": sys.argv[1], "args": sys.argv[2:]}).encode(),
+    headers={"Content-Type": "application/json"},
+)
+try:
+    with urllib.request.urlopen(req, timeout=120) as r:
+        print(r.read().decode())
+except urllib.error.HTTPError as e:
+    print(e.read().decode())
+    sys.exit(1)

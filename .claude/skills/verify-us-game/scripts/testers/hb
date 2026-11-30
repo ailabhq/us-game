@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+"""hb: control your web browser.
+
+  hb look                     screenshot + what is on screen
+  hb goto <url>               type a URL into the address bar
+  hb click <n> | <x> <y>      click element [n] from the last look, or a pixel
+  hb dblclick <n> | <x> <y>
+  hb hover <n> | <x> <y>
+  hb drag <x1> <y1> <x2> <y2> press, drag, release
+  hb fill <n> <text>          click a field, clear it, type text
+  hb type <text>              type into whatever has focus
+  hb key <Key>                press a key (Enter, Escape, Tab, ArrowDown, ...)
+  hb scroll <up|down|left|right> [pixels] [x y]
+  hb back | reload | closetab
+  hb wait [seconds]
+  hb say <text>               think aloud (required before each action)
+"""
+# The fresh tester's client: human affordances only. The selector commands of scripts/hb (click-on, read, ...)
+# are refused here, so a tester can never aim by CSS or read attributes a person cannot see.
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+
+ALLOWED = {"look", "goto", "click", "dblclick", "hover", "drag", "fill", "type", "key", "scroll", "back", "reload",
+           "closetab", "wait", "say"}
+if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help", "help"):
+    print(__doc__)
+    sys.exit(0)
+if sys.argv[1] not in ALLOWED:
+    print(f"unknown command {sys.argv[1]}; run `hb help`")
+    sys.exit(1)
+req = urllib.request.Request(
+    f"http://127.0.0.1:{os.environ.get('HB_PORT')}/",
+    data=json.dumps({"cmd": sys.argv[1], "args": sys.argv[2:]}).encode(),
+    headers={"Content-Type": "application/json"},
+)
+try:
+    with urllib.request.urlopen(req, timeout=120) as r:
+        print(r.read().decode())
+except urllib.error.HTTPError as e:
+    print(e.read().decode())
+    sys.exit(1)

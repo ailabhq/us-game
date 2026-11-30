@@ -1,0 +1,25 @@
+#!/usr/bin/env python3
+"""owner "<message>": send a message to your owner and print the reply."""
+import os
+import sys
+import urllib.error
+import urllib.request
+import json
+
+if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help", "help"):
+    print(__doc__)
+    sys.exit(0)
+req = urllib.request.Request(
+    f"http://127.0.0.1:{os.environ.get('OWNER_PORT')}/",
+    data=json.dumps({"message": " ".join(sys.argv[1:])}).encode(),
+    headers={"Content-Type": "application/json"},
+)
+try:
+    with urllib.request.urlopen(req, timeout=120) as r:
+        print(r.read().decode())
+except urllib.error.HTTPError as e:
+    print(e.read().decode())
+    sys.exit(1)
+except OSError:
+    print("Your owner is not reachable right now.")
+    sys.exit(1)

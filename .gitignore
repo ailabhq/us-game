@@ -5,7 +5,10 @@ __pycache__/
 *.pyc
 *.part
 .DS_Store
-.claude/
+.claude/*
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/verify-us-game/
 out/
 dist/
 us-game.zip
