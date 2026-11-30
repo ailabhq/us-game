@@ -67,5 +67,6 @@
     "web/js/render/art/water.js#shoreRegions": 1,
     "web/js/render/map.js#cityIsDot": 1,
     "worker/src/errors.js#sheetErrors": 1
-  }
+  },
+  "cron-weekdays": {}
 }
