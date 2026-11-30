@@ -35,7 +35,7 @@ Each feature file has an H1, one paragraph of user-visible behavior, then four H
 | Feature | File | Scripted journey | Last proved |
 |---|---|---|---|
 | Sign in and choose a name | [sign-in-choose-name.md](./sign-in-choose-name.md) | `journey-save10.sh` (first sign-in) | 2026-11-30 @6694fb5f: all sub-features and entry points, including `si-session-ended` on all five entries |
-| Forecast a Question | [forecast-a-question.md](./forecast-a-question.md) | `journey-save10.sh` (slot click, typed fields) | 2026-11-30 @6694fb5f: all; `fq-refuse` fails on the negative median (product gap, see its Gotchas) |
+| Forecast a Question | [forecast-a-question.md](./forecast-a-question.md) | `journey-save10.sh` (slot click, typed fields) | 2026-11-30: all at 6694fb5f; `fq-refuse` and `fq-nav` re-proved at 369dc747 (#95) |
 | Review and save | [review-and-save.md](./review-and-save.md) | `journey-save10.sh` | 2026-11-30 @6694fb5f: all, including `rs-save-error` and `rs-remind` |
 | Register an Agent and its token | [register-agent-token.md](./register-agent-token.md) | `journey-register-agent.sh` | 2026-11-30 @6694fb5f: all sub-features |
 | Agent saves Forecasts over the API | [agent-put-forecasts.md](./agent-put-forecasts.md) | `journey-agent-put10.sh` | 2026-11-30 @6694fb5f: all sub-features |
