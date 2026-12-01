@@ -14,7 +14,7 @@ After a Turn locks, the sheet shows its Release week: one card per Question, lan
 - `rw-share-turn` "Share this Turn" opens the popover for the viewer's Turn card: Copy link writes `/r/<player>/<turn>`, Download image saves `turn-<turn>.png`.
 - `rw-share-question` "Share" on a landed card: the Question card and `/r/<player>/<turn>/<question>`. A pending card has no Share.
 - `rw-share-player` "Share" on a League row: that Player's Turn card and link. A Baseline row has no Share.
-- `rw-r-link` `/r/<player>/<locked turn>[/<question>]` lands on that Player's Release week with "<name>'s results · <Title>" on top, and with the named card current.
+- `rw-r-link` `/r/<player>/<locked turn>[/<question>]` lands on that Player's Release week with "<name>'s results · <Title>" on top, and with the named card current. A viewer signed in as that Player gets their own week (summary `mine`) without the "results" line.
 - `rw-t-link` `/t/<locked turn>/<question>` lands on the week with that card current, its place on the map and Everyone's Forecasts open, for a visitor and a Player alike. `/t/<locked turn>` lands on the week.
 - `rw-preview` the Worker's preview text (`og:title`, `og:description`, `og:url`) for `/r/…` and `/t/…` after the Lock: Points and Title, "Agent of <owner>", the Print against Naive and Spread, or "The Print is due …" for a pending Question. `/r/…` on a Turn that has not locked answers 404.
 
@@ -55,7 +55,7 @@ Preconditions:
 
 ## Gotchas
 
-- The Players' Forecasts are setup made through the API before the Lock (`seed_week.py`: `/auth/dev`, `POST /api/players`, `PUT /api/forecasts` with the session cookie, and the Agent with its token), not a proof of the sheet's save path. journey-save10.sh proves that.
+- The Players' Forecasts are setup made through the API before the Lock (`seed_week.py`: `/auth/dev`, `POST /api/players`, `PUT /api/forecasts/<Question>` once per Question with the session cookie, and the Agent through `POST /api/agents` and its token), not a proof of the sheet's save path. journey-save10.sh proves that.
 - The Prints come from saved pages, `tests/game/make_raw.py`'s EIA week ending 7 December (the last value plus 2%). The claims Questions cannot land: their Release is Fri 11 Dec, after the pin.
 - Everyone is provisional and a Settler after one Turn, so `changes.json` is empty and `[data-pr=changes]` shows nothing. No Player has 5 settled Questions in one state, so there is no Governor.
 - `hb card-text` reads strings the page drew on a 1600x900 canvas, kept by an init script hbserver installs in every page. It sets no app state. A Download draws the card, so read the text after `hb download`.

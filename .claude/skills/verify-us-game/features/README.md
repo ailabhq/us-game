@@ -17,6 +17,7 @@ The maintained source for verifying us-game's user-facing behavior on a local la
 - `hb say "<step>"` before each step, so the video explains itself.
 - Assert with `hb read` / `hb count` on the resulting state, then confirm the side effect in D1 (`$S/proof-saved.sh`, `$S/d1.sh`).
 - Display names are unique per lane D1; give each run its own.
+- Countdowns (`locks in 2d 7h`, `locks in 4d 23h`) floor to the hour and tick from the pin, so the hours in a recipe hold only in the first hour after `up.sh`; assert on the prefix and the saved or draft counts.
 
 ## Proof and skip reporting
 
