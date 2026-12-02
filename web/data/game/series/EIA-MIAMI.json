@@ -1,6 +1,7 @@
 {"series": {"id": "EIA-MIAMI", "source": "eia", "place": {"kind": "metro", "id": "33100", "name": "Miami", "state": "FL"}, "unit": "dollars per gallon", "decimals": 3, "adjustment": "NSA", "cadence": "weekly", "population": 6391072, "week_ends": "Monday"},
  "evidence": {
-  "318e4b998efbeb9d1c1df990e173a299d82938812d919c3ab6a4b6c7fddbe210": {"url": "https://www.eia.gov/dnav/pet/hist/LeafHandler.ashx?n=PET&s=EMM_EPMR_PTE_YMIA_DPG&f=W", "fetched_at": "2026-11-27T17:09:45.698011Z"}
+  "318e4b998efbeb9d1c1df990e173a299d82938812d919c3ab6a4b6c7fddbe210": {"url": "https://www.eia.gov/dnav/pet/hist/LeafHandler.ashx?n=PET&s=EMM_EPMR_PTE_YMIA_DPG&f=W", "fetched_at": "2026-11-27T17:09:45.698011Z"},
+  "da2e71a8cd258220db509298f8b17a9f917db2a117a72a0735a56ba9007e3b4e": {"url": "https://www.eia.gov/dnav/pet/pet_pri_gnd_a_epmr_pte_dpgal_w.htm", "fetched_at": "2026-12-02T17:14:44.016382Z"}
  },
  "prints": [
   {"period": "2003-05-26", "value": 1.515, "release": "eia-2003-05-27", "first_seen_at": "2003-05-27T21:00:00Z", "evidence": "318e4b998efbeb9d1c1df990e173a299d82938812d919c3ab6a4b6c7fddbe210"},
@@ -1229,5 +1230,6 @@
   {"period": "2026-11-02", "value": 3.872, "release": "eia-2026-11-03", "first_seen_at": "2026-11-03T15:00:00Z", "evidence": "318e4b998efbeb9d1c1df990e173a299d82938812d919c3ab6a4b6c7fddbe210"},
   {"period": "2026-11-09", "value": 3.791, "release": "eia-2026-11-10", "first_seen_at": "2026-11-10T15:00:00Z", "evidence": "318e4b998efbeb9d1c1df990e173a299d82938812d919c3ab6a4b6c7fddbe210"},
   {"period": "2026-11-16", "value": 3.629, "release": "eia-2026-11-17", "first_seen_at": "2026-11-17T15:00:00Z", "evidence": "318e4b998efbeb9d1c1df990e173a299d82938812d919c3ab6a4b6c7fddbe210"},
-  {"period": "2026-11-23", "value": 3.463, "release": "eia-2026-11-24", "first_seen_at": "2026-11-24T15:00:00Z", "evidence": "318e4b998efbeb9d1c1df990e173a299d82938812d919c3ab6a4b6c7fddbe210"}
+  {"period": "2026-11-23", "value": 3.463, "release": "eia-2026-11-24", "first_seen_at": "2026-11-24T15:00:00Z", "evidence": "318e4b998efbeb9d1c1df990e173a299d82938812d919c3ab6a4b6c7fddbe210"},
+  {"period": "2026-11-30", "value": 3.386, "release": "eia-2026-12-01", "first_seen_at": "2026-12-01T15:00:00Z", "evidence": "da2e71a8cd258220db509298f8b17a9f917db2a117a72a0735a56ba9007e3b4e"}
  ]}

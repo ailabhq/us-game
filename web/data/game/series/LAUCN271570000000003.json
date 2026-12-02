@@ -1,7 +1,9 @@
 {"series": {"id": "LAUCN271570000000003", "source": "bls_laus", "place": {"kind": "county", "id": "27157", "name": "Wabasha County", "state": "MN"}, "unit": "percent", "decimals": 1, "adjustment": "NSA", "cadence": "monthly", "population": 21565},
  "evidence": {
-  "161ab224b8cd1c73fb544bcfc8f186b8b15ccb065d105bfd0156138895ca46f1": {"url": "https://download.bls.gov/pub/time.series/la/la.data.0.CurrentU25-29", "fetched_at": "2026-10-29T09:52:47Z"}
+  "161ab224b8cd1c73fb544bcfc8f186b8b15ccb065d105bfd0156138895ca46f1": {"url": "https://download.bls.gov/pub/time.series/la/la.data.0.CurrentU25-29", "fetched_at": "2026-10-29T09:52:47Z"},
+  "16def5a1ab4d14c5ce337a0f5606018f747168f06773944b3c6cb1b2b1b4fe23": {"url": "https://download.bls.gov/pub/time.series/la/la.data.0.CurrentU25-29", "fetched_at": "2026-12-02T17:14:10.258496Z"}
  },
  "prints": [
-  {"period": "2026-09", "value": 3.8, "release": "bls-metro-2026-09", "first_seen_at": "2026-10-28T14:00:00Z", "evidence": "161ab224b8cd1c73fb544bcfc8f186b8b15ccb065d105bfd0156138895ca46f1"}
+  {"period": "2026-09", "value": 3.8, "release": "bls-metro-2026-09", "first_seen_at": "2026-10-28T14:00:00Z", "evidence": "161ab224b8cd1c73fb544bcfc8f186b8b15ccb065d105bfd0156138895ca46f1"},
+  {"period": "2026-10", "value": 3.4, "release": "bls-metro-2026-10", "first_seen_at": "2026-12-02T15:00:00Z", "evidence": "16def5a1ab4d14c5ce337a0f5606018f747168f06773944b3c6cb1b2b1b4fe23"}
  ]}

@@ -1,6 +1,7 @@
 {"series": {"id": "EIA-OH", "source": "eia", "place": {"kind": "state", "id": "39", "name": "Ohio", "state": "OH"}, "unit": "dollars per gallon", "decimals": 3, "adjustment": "NSA", "cadence": "weekly", "population": 11900510, "week_ends": "Monday"},
  "evidence": {
-  "23c02b25c5692afd3fcaeed6a81477d60d35f2b331ccc0640698e1392e59684b": {"url": "https://www.eia.gov/dnav/pet/hist/LeafHandler.ashx?n=PET&s=EMM_EPMR_PTE_SOH_DPG&f=W", "fetched_at": "2026-11-27T17:09:15.998170Z"}
+  "23c02b25c5692afd3fcaeed6a81477d60d35f2b331ccc0640698e1392e59684b": {"url": "https://www.eia.gov/dnav/pet/hist/LeafHandler.ashx?n=PET&s=EMM_EPMR_PTE_SOH_DPG&f=W", "fetched_at": "2026-11-27T17:09:15.998170Z"},
+  "da2e71a8cd258220db509298f8b17a9f917db2a117a72a0735a56ba9007e3b4e": {"url": "https://www.eia.gov/dnav/pet/pet_pri_gnd_a_epmr_pte_dpgal_w.htm", "fetched_at": "2026-12-02T17:14:44.016382Z"}
  },
  "prints": [
   {"period": "2003-05-26", "value": 1.421, "release": "eia-2003-05-27", "first_seen_at": "2003-05-27T21:00:00Z", "evidence": "23c02b25c5692afd3fcaeed6a81477d60d35f2b331ccc0640698e1392e59684b"},
@@ -1229,5 +1230,6 @@
   {"period": "2026-11-02", "value": 4.09, "release": "eia-2026-11-03", "first_seen_at": "2026-11-03T15:00:00Z", "evidence": "23c02b25c5692afd3fcaeed6a81477d60d35f2b331ccc0640698e1392e59684b"},
   {"period": "2026-11-09", "value": 3.768, "release": "eia-2026-11-10", "first_seen_at": "2026-11-10T15:00:00Z", "evidence": "23c02b25c5692afd3fcaeed6a81477d60d35f2b331ccc0640698e1392e59684b"},
   {"period": "2026-11-16", "value": 3.396, "release": "eia-2026-11-17", "first_seen_at": "2026-11-17T15:00:00Z", "evidence": "23c02b25c5692afd3fcaeed6a81477d60d35f2b331ccc0640698e1392e59684b"},
-  {"period": "2026-11-23", "value": 3.032, "release": "eia-2026-11-24", "first_seen_at": "2026-11-24T15:00:00Z", "evidence": "23c02b25c5692afd3fcaeed6a81477d60d35f2b331ccc0640698e1392e59684b"}
+  {"period": "2026-11-23", "value": 3.032, "release": "eia-2026-11-24", "first_seen_at": "2026-11-24T15:00:00Z", "evidence": "23c02b25c5692afd3fcaeed6a81477d60d35f2b331ccc0640698e1392e59684b"},
+  {"period": "2026-11-30", "value": 2.764, "release": "eia-2026-12-01", "first_seen_at": "2026-12-01T15:00:00Z", "evidence": "da2e71a8cd258220db509298f8b17a9f917db2a117a72a0735a56ba9007e3b4e"}
  ]}
