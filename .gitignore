@@ -6,6 +6,7 @@ __pycache__/
 *.part
 .DS_Store
 .claude/*
+!.claude/settings.json
 !.claude/skills/
 .claude/skills/*
 !.claude/skills/verify-us-game/

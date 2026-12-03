@@ -11,3 +11,7 @@ Default vocabulary: needs-triage, needs-info, ready-for-agent, ready-for-human, 
 ### Domain docs
 
 Single-context: root `GLOSSARY.md` plus `docs/adr/`. See `docs/agents/domain.md`.
+
+### Merging
+
+Merge a PR with `python3 scripts/land.py <pr>`, never `gh pr merge`: it waits for `ci` at the head SHA and refuses a PR that changes a one-way path. See `docs/agents/drive.md`, "Land a PR".

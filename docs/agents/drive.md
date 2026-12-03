@@ -1075,7 +1075,7 @@ The init script runs before the page's own, on the next navigation and not on th
 
 The draft and ready rule:
 
-- A draft PR runs nothing. Its `ci` job reads skipped. `gh pr ready <number>` starts the run, and the run at the PR's head SHA is the proof that the checks pass.
+- A draft PR runs nothing. Its `ci` job reads skipped. `gh pr ready <number>` starts the run, and the run at the PR's head SHA is the proof that the checks pass. `python3 scripts/land.py <pr>` waits for that run before it merges (Land a PR).
 - A PR whose head repo is not `ailabhq/us-game` is skipped the same way, so a fork never runs code on the runner.
 - A push to a ready PR cancels that PR's run in progress. A run for `main` is never cancelled.
 - Every ready PR and every push to `main` starts the job, so `ci` always reports and can be a required check. Its `Scope` step runs `git diff --name-only -z` (the PR's merge commit against its first parent, or a push against `github.event.before`) through `python3 scripts/ci_scope.py`, which prints `skip` when every path is under `docs/` or is Markdown outside `web/`, and `run` otherwise, for a path under `web/`, for an empty diff and for a diff that could not be read. On `skip` every later step is skipped and the job still ends green, in seconds. A draft or fork PR's job reads skipped, which branch protection counts as passing. GitHub does not merge a draft, and a fork PR is kept off the runner, not blocked.
@@ -1094,6 +1094,40 @@ gh api repos/ailabhq/us-game/actions/runners --jq '.runners[] | [.name, .status,
 ```
 
 `Runner name: 'john-usgame-1'` and the `GITHUB_TOKEN Permissions` block, `Contents: read` first, are in the `Set up job` part of the log. `gh run rerun <run-id>` reruns a run for its timing. The job's budget is a median of 5 minutes.
+
+## Land a PR
+
+Merge with `python3 scripts/land.py <pr>`, never with `gh pr merge` or `gh pr checks --watch`. DOORS.md sets the level to `merge`, so an agent lands its own PR once `ci` is green, and `land.py` is what checks that. `gh pr checks --watch` can return while `ci` is still pending, and on 3 December 2026 an agent merged #98 that way. Branch protection cannot require `ci` instead: the game workflows push data commits straight to `main` with `GITHUB_TOKEN`, those commits get no `ci` run (see Weekly schedule), and a protected `main` blocked production until the rule was reverted.
+
+```sh
+python3 scripts/land.py <pr>              # waits, then merges
+python3 scripts/land.py <pr> --dry-run    # every check, no merge
+python3 scripts/land.py <pr> --human      # a human approved a PR that changes a one-way path
+```
+
+`land.py` does these steps, in this order:
+
+1. It reads the PR's head SHA and refuses a PR that is closed, merged or a draft.
+2. It reads the one-way paths from the `## One-way paths` list of DOORS.md on the PR's base branch, and refuses a PR whose files, or whose renamed-from paths, match one, unless `--human` is given. `--human` skips only this step and never the check on `ci`.
+3. It polls `GET /repos/ailabhq/us-game/commits/<sha>/check-runs` until the `ci` check run of `github-actions` for exactly that SHA is `completed`. A `ci` run for an older SHA never counts. If the PR's head changes during the wait, it stops.
+4. It refuses unless the conclusion is `success`. `skipped`, `cancelled` and `failure` all refuse.
+5. It reads the head once more, then merges with a merge commit and sends the SHA, so GitHub refuses the merge if the head moved. This is the REST form of `gh pr merge --merge --match-head-commit <sha>`.
+
+Each refusal prints one line on stderr that names the next step, and sets an exit code:
+
+| Exit | Meaning | Next step |
+|---|---|---|
+| 0 | Merged, or `--dry-run` found nothing in the way. | None. |
+| 1 | `ci` completed without `success`. | Read the run at the URL in the line, fix it and push. |
+| 2 | The PR changes a one-way path. | Ask a human to land it, or pass `--human` after a human approved. |
+| 3 | The head moved while waiting or merging. | Run `land.py` again for the new head. |
+| 4 | No completed `ci` run for the head within `--timeout`, 1800 seconds by default. | Check that the runner `john-usgame-1` is online, as in Read a CI run. A draft PR needs `gh pr ready <number>`. |
+| 5 | The PR is closed, merged, a draft, or in conflict. | Fix the PR. |
+| 6 | The GitHub API or DOORS.md could not be read. | Check `gh auth status` and the network. |
+
+The token is `GH_TOKEN` or `GITHUB_TOKEN`, else `gh auth token`. `--dry-run` also reads a merged PR and reports the `ci` run it found, so `python3 scripts/land.py 99 --dry-run` is a safe check that the script reads the runs. `tests/test_land.py` runs the script against a fake GitHub API.
+
+Two agent hooks deny a shell command that runs `gh pr merge`, or `gh api` on a `pulls/<n>/merge` path, and point at `land.py`. `scripts/block_gh_pr_merge.py` holds the rule and reads a PreToolUse payload on stdin. `.claude/settings.json` runs it before each Bash call of Claude Code, and `.omp/hooks/pre/land-gate.ts` runs it before each bash call of omp. The hook stops a mistake, not a determined caller: `land.py` is the gate that checks `ci`. A command that only quotes `gh pr merge`, such as a commit message, is allowed.
 
 ## Deploy
 
