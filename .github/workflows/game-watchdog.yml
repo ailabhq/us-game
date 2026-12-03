@@ -1,0 +1,50 @@
+name: game-watchdog
+run-name: "${{ inputs.tick && format('{0} tick', github.workflow) || '' }}"
+
+# Opens a GitHub issue when game-prints has had no successful run for too long, and closes it when one lands.
+# scripts/game_watchdog.py does the work.
+#
+# The failure reporter (game-failure-issue) cannot see a dead runner: every run waits for it, and GitHub cancels a waiting
+# run when the next one queues, so there are cancelled runs and no failed ones. This workflow reads the outcome, the
+# newest successful run of game-prints, and it runs on a GitHub-hosted runner so that it does not wait on the runner it
+# watches. It is not in the game-writer concurrency group for the same reason.
+#
+# Only the Worker's cron starts it, at :50 every hour (worker/src/dispatch.js), by workflow_dispatch. A person can run
+# it by hand to test a threshold. It checks out main and no pull request code, writes nothing but issues, and runs only
+# while GAME_LIVE is 1, because a game that is switched off is not an outage.
+on:
+  workflow_dispatch:
+    inputs:
+      tick:
+        description: Set by the Worker's Cloudflare cron
+        type: boolean
+        default: false
+      threshold_hours:
+        description: Hours without a successful game-prints run before an issue is opened
+        type: string
+        default: "3"
+
+permissions:
+  contents: read
+  actions: read
+  issues: write
+
+concurrency:
+  group: game-watchdog
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    if: github.repository == 'ailabhq/us-game' && github.ref == 'refs/heads/main' && vars.GAME_LIVE == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Check the last successful game-prints run
+        run: python3 scripts/game_watchdog.py --repo "$GITHUB_REPOSITORY" --threshold-hours "$THRESHOLD_HOURS"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          THRESHOLD_HOURS: ${{ inputs.threshold_hours || '3' }}

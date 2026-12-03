@@ -10,6 +10,7 @@ This is the operator's runbook. It lists what the game needs to run, the launch 
 | Players, tokens, open Forecasts | Cloudflare D1, `us-game` | Only private or pre-Lock state. D1 Time Travel restores any minute of the last 7 days |
 | Turn packets, Lock dumps, Print snapshots, scores, the League | `web/data/game/` in this repo | Everything public. Scoring runs only here, so anyone can reproduce it |
 | The weekly cycle and the deploy | GitHub Actions on the runner `john-usgame-1`, labels `[self-hosted, usgame]` | `game-turn`, `game-lock`, `game-prints` and `deploy` |
+| The watchdog | GitHub Actions on `ubuntu-latest`, started by the Worker's cron | `game-watchdog`, which opens an issue when `game-prints` has had no successful run for 3 hours. [The watchdog](agents/drive.md#the-watchdog) |
 
 The [Deploy](agents/drive.md#deploy) section of `agents/drive.md` says what starts a deploy, how to roll back and how to read a failed one. The [Weekly schedule](agents/drive.md#weekly-schedule) section lists every cron, the `GAME_LIVE` switch, how data reaches production and how to read a failed run.
 

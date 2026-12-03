@@ -1248,6 +1248,7 @@ GitHub's own scheduler cannot be relied on for this. From 2026-11-29 13:17Z it c
 | `game-lock.yml`, `job=commit` | :00, :20 and :40 from 04:00 to 12:59, Mondays |
 | `game-lock.yml`, `job=upgrade` | :35, every hour |
 | `game-turn.yml` | :05 from 04:05 to 12:05, Mondays |
+| `game-watchdog.yml` | :50, every hour, every day |
 
 Each slot is a POST to `/repos/ailabhq/us-game/actions/workflows/<file>/dispatches` with `{"ref":"main","inputs":{"tick":"true"}}`, plus `job` for `game-lock`, and the header `Authorization: Bearer ${GITHUB_DISPATCH_TOKEN}`. Only 204 counts. A slot that dispatches several workflows tries each, then throws if any failed, so the cron invocation shows red under Workers & Pages → us-game → Logs and the next slot tries again. A slot with the token unset throws too. `GITHUB_API_URL` is an optional Worker variable that moves the API base for a local test, `https://api.github.com` when unset.
 
@@ -1302,6 +1303,27 @@ Variables: `GAME_LIVE` and `GAME_CONTACT_EMAIL`. The second becomes the contact 
 
 `GITHUB_TOKEN` is the job's own token. No step prints a secret, and GitHub masks one that appears in a log.
 
+### The watchdog
+
+The failure reporter sees a run that fails. It cannot see a dead runner: every run waits for it, GitHub cancels a waiting run when the next one queues, and the runs read cancelled, not failed. On 2026-12-01 to 2026-12-03 the runner was offline and 23 `game-prints` ticks were cancelled with no issue and no alert. So `game-watchdog.yml` alerts on the outcome, the time since the last successful `game-prints` run.
+
+The Worker dispatches it at :50 every hour (the table above), by `workflow_dispatch` with `tick=true`. It runs on `ubuntu-latest`, a GitHub-hosted runner, so it does not wait on the runner it watches, and it is outside the `game-writer` group, in its own group `game-watchdog`. It checks out `main` only, holds `contents: read`, `actions: read` and `issues: write`, and uses `GITHUB_TOKEN`. Like the game jobs it runs only while `GAME_LIVE` is `1`, because a game that is switched off is not an outage. The job runs `python3 scripts/game_watchdog.py`, which reuses the API calls of `scripts/game_failure_issue.py`.
+
+It reads `GET /repos/{repo}/actions/workflows/game-prints.yml/runs?status=success&per_page=1`, the newest run with the conclusion success, whatever started it, and takes the age from its `updated_at`. The threshold is 3 hours, and the `threshold_hours` input of a manual dispatch overrides it.
+
+| State | What it does |
+|---|---|
+| Newest success older than the threshold, or none, no open issue | Opens `game-prints: no successful run for <N>h`, label `needs-triage`, where `<N>` is the whole hours at that moment. With no success on record the title ends `on record` |
+| Same, issue open | Comments on it, so an outage is one issue with a comment per hourly run |
+| Newest success inside the threshold, issue open | Comments that `game-prints` recovered, and closes the issue |
+| Newest success inside the threshold, no issue | Nothing |
+
+The issue body holds the age, the URL of the last success, the count of the runs since it by conclusion (`cancelled 23, queued 1`), and the line that a cancelled run means it waited for the runner. The title keeps the hours it was opened with, and each comment has the current age. An issue is found by the title prefix `game-prints: no successful run`, so a person who renames it ends the thread, and the next hourly run opens a new one.
+
+To test a threshold without waiting for an outage, run `gh workflow run game-watchdog.yml -R ailabhq/us-game --ref main -f threshold_hours=0`. That opens a real issue, since every success is older than 0 hours, and the next run at the real threshold closes it.
+
+It depends on the Worker's cron to start it, so a Worker that stops dispatching also stops the watchdog. The same `GITHUB_DISPATCH_TOKEN` expiry stops both. A run of the watchdog that fails reads red and nothing reports it. It runs from `main` only, so a change to it is proven after it merges.
+
 ### Read a failed run
 
 A scheduled run that fails opens a GitHub issue, so the red run does not wait for someone to look. `game-failure-issue.yml` starts when `game-prints`, `game-lock` or `game-turn` completes, and its one job `report` runs only when the run failed and either a schedule started it or it is a tick, a `workflow_dispatch` run whose title (`display_title`) is `<workflow> tick`. The Worker's cron makes ticks (Weekly schedule). A dispatch by hand, whose title is another, a cancelled run and a success report nothing. The job runs `python3 scripts/game_failure_issue.py`, which calls the REST API with `urllib` and `GH_TOKEN`, because the runner has no `gh`. It reads the failed job and its first failing step from `GET /repos/{repo}/actions/runs/{id}/jobs`, and the last 25 lines of that step from the job log, a 302 to a blob URL that is fetched without the token. The issue is titled `<workflow>: scheduled run failed`, carries the label `needs-triage`, and holds the run URL, the failing step and those lines. While an issue with that title is open, the next failed run of that workflow adds a comment to it and opens nothing, so a failure that repeats every 15 minutes is one issue. Close the issue once the cause is fixed, and the next failure opens a new one. The workflow is its own file, and not a step in each job, because a job's log is a 404 until the job ends, and `issues: write` goes to this job alone. It runs from `main` only, so a change to it is proven after it merges. A run killed with the runner never reports.
@@ -1325,3 +1347,5 @@ The step that reads `failure` failed. The steps after it read `skipped`, except 
 | `Commit and deploy` | The log says which rule held. `outside web/data/game` or `may not stage these dump paths` means a command wrote where none should. `the rebase onto main failed` or `the second push was refused too` means the data is not on `main`, so start a new run. `the deploy was not started (HTTP <status>)` means the data is on `main` and the log prints the `gh workflow run deploy.yml` command to run. |
 
 A run that never starts, or sits queued, waits for the runner or for another game job. `gh api repos/ailabhq/us-game/actions/runners --jq '.runners[] | [.name, .status, .busy]'` shows the runner.
+
+A runner that is offline shows as cancelled `game-prints` ticks and nothing else, because a waiting run is cancelled by the next one. The watchdog opens `game-prints: no successful run for <N>h` after 3 hours (The watchdog).
