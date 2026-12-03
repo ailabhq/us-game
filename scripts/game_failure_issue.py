@@ -23,6 +23,7 @@ import re
 import sys
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 
 LABEL = "needs-triage"
 TAIL_LINES = 25
@@ -108,12 +109,12 @@ def report(workflow: str, run_url: str, jobs: list[dict], tails: dict[int, str])
     return "\n".join(parts).rstrip() + "\n"
 
 
-def open_issue(repo: str, title: str) -> int | None:
+def open_issue(repo: str, wanted: Callable[[str], bool]) -> int | None:
     page = 1
     while True:
         issues = api("GET", f"/repos/{repo}/issues?state=open&per_page=100&page={page}")
         for issue in issues:
-            if "pull_request" not in issue and issue["title"] == title:
+            if "pull_request" not in issue and wanted(issue["title"]):
                 return issue["number"]
         if len(issues) < 100:
             return None
@@ -144,7 +145,7 @@ def main(argv: list[str]) -> int:
                 print(f"no log for job {job['name']}: {error}", file=sys.stderr)
         body = report(a.workflow, a.run_url, jobs, tails)
         title = f"{a.workflow}: scheduled run failed"
-        number = open_issue(a.repo, title)
+        number = open_issue(a.repo, title.__eq__)
         if number is None:
             created = api("POST", f"/repos/{a.repo}/issues", {"title": title, "body": body, "labels": [LABEL]})
             print(created["html_url"])

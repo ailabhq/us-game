@@ -45,6 +45,20 @@ describe("the schedule table", () => {
     expect(names("2026-12-02T00:35:00Z")).toEqual(["game-lock.yml:upgrade"]);
   });
 
+  it("starts the watchdog every hour at :50 on every day, and nowhere else", () => {
+    expect(names("2026-11-30T00:50:00Z")).toEqual(["game-watchdog.yml"]);
+    expect(names("2026-12-01T12:50:00Z")).toEqual(["game-watchdog.yml"]);
+    expect(names("2026-12-02T23:50:00Z")).toEqual(["game-watchdog.yml"]);
+    expect(names("2026-11-30T12:49:00Z")).toEqual([]);
+    expect(names("2026-11-30T12:51:00Z")).toEqual([]);
+    expect(names("2026-12-01T12:45:00Z")).toEqual([]);
+    expect(names("2026-12-01T12:55:00Z")).toEqual(["game-prints.yml"]);
+    const day = Date.parse("2026-12-01T00:00:00Z");
+    const slots = Array.from({ length: 288 }, (_, i) => day + i * 300_000);
+    const due = slots.filter((t) => dueRuns(dispatchCron, t).some((run) => run.workflow === "game-watchdog.yml"));
+    expect(due).toHaveLength(24);
+  });
+
   it("polls Prints every 15 minutes from 12:00 to 16:59 and hourly outside, on a Tuesday", () => {
     expect(names("2026-12-01T12:10:00Z")).toEqual(["game-prints.yml"]);
     expect(names("2026-12-01T12:25:00Z")).toEqual(["game-prints.yml"]);
@@ -106,6 +120,14 @@ describe("dispatching", () => {
         agent: "us-game-worker",
         body: { ref: "main", inputs: { tick: "true" } },
       },
+    ]);
+  });
+
+  it("posts the watchdog dispatch with the tick input and nothing else", async () => {
+    const calls = fakeGithub();
+    await dispatchDue(withToken, dispatchCron, at("2026-12-02T03:50:00Z"));
+    expect(calls.map((c) => [c.url.split("/workflows/")[1], c.body])).toEqual([
+      ["game-watchdog.yml/dispatches", { ref: "main", inputs: { tick: "true" } }],
     ]);
   });
 

@@ -12,11 +12,13 @@ const prints = { workflow: "game-prints.yml", inputs: {} };
 const lockCommit = { workflow: "game-lock.yml", inputs: { job: "commit" } };
 const lockUpgrade = { workflow: "game-lock.yml", inputs: { job: "upgrade" } };
 const turn = { workflow: "game-turn.yml", inputs: {} };
+const watchdog = { workflow: "game-watchdog.yml", inputs: {} };
 
 /**
- * The one schedule of the game workflows, in UTC. A row names the cron that carries it and when it fires: `days` are
- * getUTCDay numbers (absent means every day), `hours` and `minutes` are the slots of that cron. The minutes sit on
- * five-minute slots, apart from each other where the game-writer concurrency group would otherwise hold two runs.
+ * The one schedule of the game workflows and their watchdog, in UTC. A row names the cron that carries it and when it
+ * fires: `days` are getUTCDay numbers (absent means every day), `hours` and `minutes` are the slots of that cron. The
+ * minutes sit on five-minute slots, apart from each other where the game-writer concurrency group would otherwise hold
+ * two runs. The watchdog is outside that group and runs on a GitHub-hosted runner, so its :50 only has to be free.
  */
 export const schedule = [
   { cron: dispatchCron, run: prints, hours: range(12, 16), minutes: [10, 25, 40, 55] },
@@ -24,6 +26,7 @@ export const schedule = [
   { cron: dispatchCron, run: lockUpgrade, hours: range(0, 23), minutes: [35] },
   { cron: dispatchCron, run: lockCommit, days: [monday], hours: range(4, 12), minutes: [0, 20, 40] },
   { cron: dispatchCron, run: turn, days: [monday], hours: range(4, 12), minutes: [5] },
+  { cron: dispatchCron, run: watchdog, hours: range(0, 23), minutes: [50] },
 ];
 
 /** The runs due for one cron tick: [{ workflow, inputs }]. */
