@@ -17,6 +17,7 @@ The maintained source for verifying us-game's user-facing behavior on a local la
 - `hb say "<step>"` before each step, so the video explains itself.
 - Assert with `hb read` / `hb count` on the resulting state, then confirm the side effect in D1 (`$S/proof-saved.sh`, `$S/d1.sh`).
 - Display names are unique per lane D1; give each run its own.
+- Countdowns (`locks in 2d 7h`, `locks in 4d 23h`) floor to the hour and tick from the pin, so the hours in a recipe hold only in the first hour after `up.sh`; assert on the prefix and the saved or draft counts.
 
 ## Proof and skip reporting
 
@@ -34,12 +35,12 @@ Each feature file has an H1, one paragraph of user-visible behavior, then four H
 
 | Feature | File | Scripted journey | Last proved |
 |---|---|---|---|
-| Sign in and choose a name | [sign-in-choose-name.md](./sign-in-choose-name.md) | `journey-save10.sh` (first sign-in) | 2026-11-30 @ad8d8209: all sub-features and entry points, including `si-session-ended` on all five entries |
-| Forecast a Question | [forecast-a-question.md](./forecast-a-question.md) | `journey-save10.sh` (slot click, typed fields) | 2026-11-30 @ad8d8209: all sub-features |
-| Review and save | [review-and-save.md](./review-and-save.md) | `journey-save10.sh` | 2026-11-30 @ad8d8209: all, including `rs-save-error` and `rs-remind` |
-| Register an Agent and its token | [register-agent-token.md](./register-agent-token.md) | `journey-register-agent.sh` | 2026-11-30 @ad8d8209: all sub-features |
-| Agent saves Forecasts over the API | [agent-put-forecasts.md](./agent-put-forecasts.md) | `journey-agent-put10.sh` | 2026-11-30 @ad8d8209: all sub-features |
-| Release week, the League and Share | [release-week-and-share.md](./release-week-and-share.md) | `journey-week.sh` (post-Lock lane) | 2026-11-30 @ad8d8209: all sub-features |
+| Sign in and choose a name | [sign-in-choose-name.md](./sign-in-choose-name.md) | `journey-save10.sh` (first sign-in) | 2026-12-01 @af41bd61: all sub-features and entry points, including `si-session-ended` on the name form, My Agents, Withdraw, Save and Delete account |
+| Forecast a Question | [forecast-a-question.md](./forecast-a-question.md) | `journey-save10.sh` (slot click, typed fields) | 2026-12-01 @af41bd61: all sub-features, plus the `/t/2026-W49` and `/t/2026-W49/<Question>` path links and the 404 for an unknown Question |
+| Review and save | [review-and-save.md](./review-and-save.md) | `journey-save10.sh` | 2026-12-01 @af41bd61: all, including `rs-save-error` and `rs-remind` |
+| Register an Agent and its token | [register-agent-token.md](./register-agent-token.md) | `journey-register-agent.sh` | 2026-12-01 @af41bd61: all sub-features |
+| Agent saves Forecasts over the API | [agent-put-forecasts.md](./agent-put-forecasts.md) | `journey-agent-put10.sh` | 2026-12-01 @af41bd61: all sub-features |
+| Release week, the League and Share | [release-week-and-share.md](./release-week-and-share.md) | `journey-week.sh` (post-Lock lane) | 2026-12-01 @af41bd61: all sub-features |
 
 Acceptance journey for the whole primary surface: `journey-save10.sh` (boot → real sign-in → 10 saved → D1 → video).
 

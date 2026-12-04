@@ -57,11 +57,10 @@ start)
 		openssl req -x509 -newkey rsa:2048 -nodes -keyout "$LANE_DIR/gh.key" -out "$LANE_DIR/gh.crt" \
 			-subj /CN=github.com -days 30 >/dev/null 2>&1 || die "openssl could not make the github.com stub certificate"
 	fi
-	hb_port=
-	for p in $(seq 47400 47899); do
-		port_free "$p" && port_free $((p + 1000)) && { hb_port=$p; break; }
-	done
-	[ -n "$hb_port" ] || die "no free port pair in 47400-47899 (+1000)"
+	# hb port and its GitHub stub (+1000), claimed in <lane>/ports under ports.py's lock so browsers of lanes
+	# started at the same moment never pick the same pair.
+	"$PY" "$SCRIPTS/ports.py" "$LANE_DIR" --add HB=47400-47899+1000 || die "no free port pair in 47400-47899 (+1000)"
+	hb_port=$(sed -n 's/^HB=//p' "$LANE_DIR/ports")
 	label="verify-us-game · $LANE · $run"
 	tmux -L "$SOCK" new-session -d -s browser -c "$RUN_DIR" \
 		"'$PY' '$SCRIPTS/hbserver.py' --port $hb_port --out '$RUN_DIR' --base '$BASE' --label '$label' --gh-id '$gh_id' --gh-login '$gh_login' --gh-name '$gh_name' --gh-created '$gh_created' --cert-dir '$LANE_DIR' --pin '$PIN' --t0 '$T0' >'$RUN_DIR/hbserver.log' 2>&1"
