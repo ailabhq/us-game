@@ -225,8 +225,13 @@ class ReporterWorkflow(unittest.TestCase):
                      "github.event.workflow_run.conclusion == 'failure'",
                      "github.event.workflow_run.event == 'schedule'",
                      "github.event.workflow_run.event == 'workflow_dispatch'",
-                     "github.event.workflow_run.display_title == format('{0} tick', github.event.workflow_run.name)"):
+                     "github.event.workflow_run.display_title == format('{0} tick', github.event.workflow.name)"):
             self.assertIn(part, job_if)
+
+    def test_the_workflow_name_never_comes_from_the_run_name(self):
+        # The tick runs set run-name, so workflow_run.name is `game-prints tick`; every tick failure was skipped.
+        self.assertNotIn("workflow_run.name", self.text)
+        self.assertIn("WORKFLOW: ${{ github.event.workflow.name }}", self.text)
 
     def test_the_job_passes_the_run_title_to_the_script(self):
         self.assertIn('--title "$TITLE"', self.text)
