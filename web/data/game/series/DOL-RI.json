@@ -1206,7 +1206,9 @@
   "3159e4f3ce857d1312c7db7150660323e11a882d6b4d6a2f86d36af0b4d9844d": {"url": "https://oui.doleta.gov/unemploy/page8/2026/102426.html", "fetched_at": "2026-11-27T18:15:34.862734Z"},
   "522415d85af45876ad4494b788af88cec9780b772136800d9eb955bf07d7cfb9": {"url": "https://oui.doleta.gov/unemploy/page8/2026/103126.html", "fetched_at": "2026-11-27T18:15:36.351118Z"},
   "4cf3be3fe71c2e096a0db23ef8ce2736cb02a6ce2819a74e03dc645b309fc514": {"url": "https://oui.doleta.gov/unemploy/page8/2026/110726.html", "fetched_at": "2026-11-27T18:15:37.865881Z"},
-  "d30dd19ac4f97dc7bd22cf99f23dff5e4adc4bc42a616ae2650c2450f5aba599": {"url": "https://oui.doleta.gov/unemploy/page8/2026/111426.html", "fetched_at": "2026-11-27T18:17:48.718115Z"}
+  "d30dd19ac4f97dc7bd22cf99f23dff5e4adc4bc42a616ae2650c2450f5aba599": {"url": "https://oui.doleta.gov/unemploy/page8/2026/111426.html", "fetched_at": "2026-11-27T18:17:48.718115Z"},
+  "986a74a74e34963c2704a2a07c26ce4d4b1147f88d1343079f9c4db8411ed779": {"url": "https://oui.doleta.gov/unemploy/csv/ar539.csv", "fetched_at": "2026-12-04T13:40:29.852288Z"},
+  "e736c413a30926bd9ab2e9a5b6ce6d7ff5fdefdb0db9fc5980688267f6baee93": {"url": "https://oui.doleta.gov/unemploy/page8/2026/112126.html", "fetched_at": "2026-12-04T13:40:43.265423Z"}
  },
  "prints": [
   {"period": "2003-01-04", "value": 3133, "release": "dol_claims-2003-01-04", "first_seen_at": "2003-01-16T13:30:00Z", "evidence": "4763f11e5b18afdf8b9587c1a07f65001c4ef6ddf22a33545eb849daeb998084"},
@@ -2415,5 +2417,7 @@
   {"period": "2026-10-24", "value": 611, "release": "dol_claims-2026-10-24", "first_seen_at": "2026-11-05T13:30:00Z", "evidence": "3159e4f3ce857d1312c7db7150660323e11a882d6b4d6a2f86d36af0b4d9844d"},
   {"period": "2026-10-31", "value": 647, "release": "dol_claims-2026-10-31", "first_seen_at": "2026-11-12T13:30:00Z", "evidence": "522415d85af45876ad4494b788af88cec9780b772136800d9eb955bf07d7cfb9"},
   {"period": "2026-11-07", "value": 765, "release": "dol_claims-2026-11-07", "first_seen_at": "2026-11-19T13:30:00Z", "evidence": "4cf3be3fe71c2e096a0db23ef8ce2736cb02a6ce2819a74e03dc645b309fc514"},
-  {"period": "2026-11-14", "value": 701, "release": "dol_claims-2026-11-14", "first_seen_at": "2026-11-25T13:30:00Z", "evidence": "d30dd19ac4f97dc7bd22cf99f23dff5e4adc4bc42a616ae2650c2450f5aba599"}
+  {"period": "2026-11-14", "value": 701, "release": "dol_claims-2026-11-14", "first_seen_at": "2026-11-25T13:30:00Z", "evidence": "d30dd19ac4f97dc7bd22cf99f23dff5e4adc4bc42a616ae2650c2450f5aba599"},
+  {"period": "2026-11-21", "value": 1014, "release": "dol_claims-2026-11-21", "first_seen_at": "2026-12-04T13:40:43.265423Z", "evidence": "e736c413a30926bd9ab2e9a5b6ce6d7ff5fdefdb0db9fc5980688267f6baee93"},
+  {"period": "2026-11-28", "value": 1426, "release": "dol_claims-2026-11-28", "first_seen_at": "2026-12-04T13:40:29.852288Z", "evidence": "986a74a74e34963c2704a2a07c26ce4d4b1147f88d1343079f9c4db8411ed779"}
  ]}
