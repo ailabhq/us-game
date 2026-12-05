@@ -34,18 +34,18 @@ Each feature file has an H1, one paragraph of user-visible behavior, then four H
 
 | Feature | File | Scripted journey | Last proved |
 |---|---|---|---|
-| Sign in and choose a name | [sign-in-choose-name.md](./sign-in-choose-name.md) | `journey-save10.sh` (first sign-in) | 2026-11-30 @ad8d8209: all sub-features and entry points, including `si-session-ended` on all five entries |
-| Forecast a Question | [forecast-a-question.md](./forecast-a-question.md) | `journey-save10.sh` (slot click, typed fields) | 2026-11-30 @ad8d8209: all sub-features |
-| Review and save | [review-and-save.md](./review-and-save.md) | `journey-save10.sh` | 2026-11-30 @ad8d8209: all, including `rs-save-error` and `rs-remind` |
-| Register an Agent and its token | [register-agent-token.md](./register-agent-token.md) | `journey-register-agent.sh` | 2026-11-30 @ad8d8209: all sub-features |
-| Agent saves Forecasts over the API | [agent-put-forecasts.md](./agent-put-forecasts.md) | `journey-agent-put10.sh` | 2026-11-30 @ad8d8209: all sub-features |
-| Release week, the League and Share | [release-week-and-share.md](./release-week-and-share.md) | `journey-week.sh` (post-Lock lane) | 2026-11-30 @ad8d8209: all sub-features |
+| Sign in and choose a name | [sign-in-choose-name.md](./sign-in-choose-name.md) | `journey-save10.sh` (first sign-in) | 2026-12-05 @9cdf9c47: all sub-features and entry points, including `si-session-ended` on the name form, Withdraw, My Agents, Delete account and Save |
+| Forecast a Question | [forecast-a-question.md](./forecast-a-question.md) | `journey-save10.sh` (slot click, typed fields) | 2026-12-05 @9cdf9c47: all sub-features |
+| Review and save | [review-and-save.md](./review-and-save.md) | `journey-save10.sh` | 2026-12-05 @9cdf9c47: all, including `rs-save-error` and `rs-remind` |
+| Register an Agent and its token | [register-agent-token.md](./register-agent-token.md) | `journey-register-agent.sh` | 2026-12-05 @9cdf9c47: all sub-features |
+| Agent saves Forecasts over the API | [agent-put-forecasts.md](./agent-put-forecasts.md) | `journey-agent-put10.sh` | 2026-12-05 @9cdf9c47: all sub-features |
+| Release week, the League and Share | [release-week-and-share.md](./release-week-and-share.md) | `journey-week.sh` (post-Lock lane) | 2026-12-05 @9cdf9c47: all sub-features |
 
 Acceptance journey for the whole primary surface: `journey-save10.sh` (boot → real sign-in → 10 saved → D1 → video).
 
 ## Not reachable on a lane
 
-What the post-Lock lane does not reach, and what each would need. The route tried for all of them is `up.sh pl1 --after-lock` with `journey-week.sh pl1` on 2026-11-30, where none of them shows.
+What the post-Lock lane does not reach, and what each would need. The route tried for all of them is `up.sh pl1 --after-lock` with `journey-week.sh pl1` on 2026-12-05, where none of them shows.
 
 - A Print that lands while the page is open (`[data-pr=card]` turning `landed`, the map pill's pop, the minute's poll reading new files). It needs the page clock moved past a Release and `prints poll` run mid-session, and hb has no clock command. The page clock ticks from 2026-12-09T05:00Z, and the next Release (claims, Fri 11 Dec) is 56 hours of real time away.
 - Title changes, Governors and Golden ages (`[data-pr=changes]`, `[data-pr=governor]`, `[data-pr=golden]`, the Governors lens' seats and `[data-pr=governor-filter]`). They need more than one Turn of results and 5 settled Questions in one state for one Player. The lane has one Turn with one Question per state, so `changes.json` reads `{"titles":[],"governors":[],"golden_ages":{"started":[],"ended":[]}}`.

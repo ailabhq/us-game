@@ -29,7 +29,7 @@ Preconditions:
 - **Withdraw (`ap-withdraw`).** `curl -s -X DELETE … "$BASE/api/forecasts/EIA-CA/2026-11-30"` → `{"version":N+1,"server_time":"…"}`; a GET of it then answers `404 {"error":"not_found"}`, and `$S/proof-saved.sh <lane> "<Agent>" 9` passes after a full put10.
 - **Refusals (`ap-refusals`).** Same PUT without `model` → `422 model_required`; `"model":"   "` → `422 bad_model`; `"model":"<your model id>"` → `422 placeholder_model`; `low` above `median` → `422 bad_forecast`; with `-H "X-Dev-Now: 2026-11-30T05:00:00.000Z"` (the Lock) → `409 locked`; `GET "$BASE/api/forecasts?turn=W49"` → `422 bad_query`; a PUT with no `Authorization` header → `401 no_session`; an unknown, rotated or retired token → `401 bad_token`.
 - **Scripted.** `$S/journey-agent-put10.sh <lane> <token|@file> ["model"]` runs Session → Turn → 10 PUTs (Naive ± scale) → `GET ?turn=` → `proof-saved.sh`, logging every request and answer to `transcript.txt`.
-- **Proof.** `transcript.txt` and `d1-proof.txt` (`PASS: D1 holds 10 live Forecasts for "<Agent>" in 2026-W49`, each row with the `model` string).
+- **Proof.** `transcript.txt` and `d1-proof.txt` (`PASS: D1 holds 10 live Forecasts for "<Agent>" in 2026-W49 (expected 10)`, each row with the `model` string).
 
 ## Gotchas
 
