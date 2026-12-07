@@ -333,6 +333,54 @@ class PollTest(Scenario):
         self.assertIn("turn refresh 2026-W51: refresh failed", err)
         self.assertEqual(json.loads(self.state_file.read_text()), {NAME: instant_exact(self.release)})
 
+    def refresh_error(self, code):
+        """What turns.refresh raises when a schedule page answers `code`, through the live getter's wrapper."""
+        url = "https://oui.doleta.gov/unemploy/claims_arch.asp"
+
+        def answer(url):
+            raise urllib.error.HTTPError(url, code, "Bad Gateway", {}, None)
+
+        try:
+            raw.with_offline_hint(answer)(url)
+        except OSError as exc:
+            return exc
+
+    def poll_at(self, now, error):
+        self.NOW = instant_exact(now)
+        with mock.patch.object(turns, "refresh", side_effect=error):
+            return self.poll()
+
+    def test_a_refresh_with_a_source_down_is_skipped_for_six_hours_then_fails(self):
+        """DOL's site answers 502 for about an hour every night. That must not fail the job, but a site down all
+        morning must."""
+        self.open("2026-W51", W50_LOCK)
+        marker = self.data / "turn-refresh.json"
+        start = datetime(2026, 12, 9, 5, 0, tzinfo=UTC)
+        code, out, err = self.poll_at(start, self.refresh_error(502))
+        self.assertEqual(code, 0, err)
+        self.assertIn("turn refresh 2026-W51: skipped, a source is down (since 2026-12-09T05:00:00", out)
+        self.assertEqual(json.loads(marker.read_text()), {"source_down_since": instant_exact(start)})
+
+        code, out, err = self.poll_at(start + timedelta(hours=5, minutes=59), self.refresh_error(503))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(marker.read_text()), {"source_down_since": instant_exact(start)})
+
+        code, _, err = self.poll_at(start + timedelta(hours=6), self.refresh_error(502))
+        self.assertEqual(code, 1)
+        self.assertIn("turn refresh 2026-W51: a source has been down since 2026-12-09T05:00:00", err)
+
+        code, out, err = self.poll_at(start + timedelta(hours=7), [False])
+        self.assertEqual(code, 0, err)
+        self.assertIn("2026-W51: no new Print; packet unchanged", out)
+        self.assertFalse(marker.exists())
+
+    def test_a_refresh_that_fails_for_another_reason_still_fails_at_once(self):
+        self.open("2026-W51", W50_LOCK)
+        code, _, err = self.poll_at(datetime(2026, 12, 9, 5, 0, tzinfo=UTC), self.refresh_error(404))
+        self.assertEqual(code, 1)
+        self.assertIn("turn refresh 2026-W51: GET https://oui.doleta.gov/unemploy/claims_arch.asp: HTTP Error 404", err)
+        self.assertFalse((self.data / "turn-refresh.json").exists())
+
     def test_an_offline_run_never_asks_for_a_version_and_writes_no_state(self):
         raw_dir = self.tmp / "raw"
         raw.save(raw_dir / "gas", raw.Raw(FLAT, b"<flat>3.1</flat>", W50_LOCK + timedelta(days=1, hours=11)))

@@ -70,6 +70,18 @@ def _transient(exc: Exception) -> bool:
     return isinstance(exc, (ConnectionError, TimeoutError, http.client.IncompleteRead))
 
 
+def source_down(exc: BaseException) -> bool:
+    """Whether `exc`, or an exception it was raised from, says the site itself is down: a 5xx reply, or a connection
+    that failed or timed out after Live's retries. A 4xx, a page that does not parse and a refusal are not."""
+    while exc is not None:
+        if isinstance(exc, urllib.error.HTTPError):
+            return exc.code >= 500
+        if _transient(exc):
+            return True
+        exc = exc.__cause__
+    return False
+
+
 class Live:
     def __init__(self, save_to: Path, pause: float = PAUSE_SECONDS, retry_waits: tuple[float, ...] = RETRY_WAITS) -> None:
         self.save_to = save_to
