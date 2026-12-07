@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from http.client import HTTPException
 from pathlib import Path
 from types import ModuleType
@@ -18,12 +18,14 @@ from typing import Literal, NamedTuple
 from . import ledger, proofs, raw, settlement, sources, turns
 from .baselines import WINDOW, Baselines, Ineligible, baselines, printed
 from .clock import lock_at, turn_id
-from .common import parse_instant, read_json, write_json
+from .common import instant_exact, parse_instant, read_json, write_json
 from .ledger import Conflict, Ledger
 from .model import Period, Print, Release
 from .sources import _bls
 
 FETCH_STATE = "fetch-state.json"
+REFRESH_STATE = "turn-refresh.json"
+REFRESH_GRACE = timedelta(hours=6)
 UPCOMING = 5
 
 Say = Callable[[str], None]
@@ -187,7 +189,11 @@ def _first_reading(held: dict[str, Ledger], directory: Path, p: Print) -> tuple[
 def poll(inputs: turns.Inputs, getter: Getter, now: datetime, out: Say, err: Say) -> bool:
     """`prints poll`: fetches the sources of the Releases that are due, records their first Prints, snapshots the pages
     that answer a Question, then refreshes the open Turn. Writes what it reports to `out` and `err` as it goes. Returns
-    True when a source or the refresh failed. A failure leaves the other sources to run."""
+    True when a source or the refresh failed. A failure leaves the other sources to run.
+
+    A refresh that fails because a source's site is down (raw.source_down) is skipped and retried on the next run, and
+    turn-refresh.json keeps when that began. Only after REFRESH_GRACE without a refresh does it count as failed. DOL's
+    site answers 502 for about an hour every night, and the packet waits an hour for nothing that matters."""
     data = inputs.data
     try:
         due = settlement.pending_prints(data, now)
@@ -249,7 +255,34 @@ def poll(inputs: turns.Inputs, getter: Getter, now: datetime, out: Say, err: Say
     try:
         refreshed = turns.refresh(turn, now, inputs)
     except (turns.Refused, OSError, HTTPException, ValueError) as exc:
-        err(f"turn refresh {turn}: {exc}")
-        return True
+        if not raw.source_down(exc):
+            err(f"turn refresh {turn}: {exc}")
+            return True
+        since = _down_since(data) or now
+        if now - since >= REFRESH_GRACE:
+            err(f"turn refresh {turn}: a source has been down since {instant_exact(since)}: {exc}")
+            return True
+        if since == now:
+            try:
+                write_json(data / REFRESH_STATE, {"source_down_since": instant_exact(now)})
+            except OSError as write_exc:
+                err(f"prints poll: {data / REFRESH_STATE}: {write_exc}")
+                failed = True
+        out(f"turn refresh {turn}: skipped, a source is down (since {instant_exact(since)}); the next run retries: {exc}")
+        return failed
     out(f"{turn}: " + ("packet rebuilt" if refreshed else "no new Print; packet unchanged"))
+    try:
+        (data / REFRESH_STATE).unlink(missing_ok=True)
+    except OSError as unlink_exc:
+        err(f"prints poll: {data / REFRESH_STATE}: {unlink_exc}")
+        failed = True
     return failed
+
+
+def _down_since(data: Path) -> datetime | None:
+    """When the open Turn's refresh first found a source down, from turn-refresh.json, or None when the last refresh ran.
+    A file that cannot be read counts as absent, which starts the grace again."""
+    try:
+        return parse_instant(read_json(data / REFRESH_STATE)["source_down_since"], "source_down_since")
+    except (settlement.Refused, OSError, ValueError, KeyError, TypeError):
+        return None
