@@ -333,17 +333,27 @@ class PollTest(Scenario):
         self.assertIn("turn refresh 2026-W51: refresh failed", err)
         self.assertEqual(json.loads(self.state_file.read_text()), {NAME: instant_exact(self.release)})
 
-    def refresh_error(self, code):
-        """What turns.refresh raises when a schedule page answers `code`, through the live getter's wrapper."""
+    def refresh_error(self, answer):
+        """What turns.refresh raises when a schedule page answers `answer`, an HTTP status or an exception, through the
+        live getter's wrapper."""
         url = "https://oui.doleta.gov/unemploy/claims_arch.asp"
 
-        def answer(url):
-            raise urllib.error.HTTPError(url, code, "Bad Gateway", {}, None)
+        def get(url):
+            raise urllib.error.HTTPError(url, answer, "Bad Gateway", {}, None) if isinstance(answer, int) else answer
 
         try:
-            raw.with_offline_hint(answer)(url)
+            raw.with_offline_hint(get)(url)
         except OSError as exc:
             return exc
+
+    def test_a_site_that_refuses_or_times_out_after_the_retries_counts_as_down(self):
+        self.open("2026-W51", W50_LOCK)
+        for answer in (urllib.error.URLError(ConnectionRefusedError(61, "Connection refused")), TimeoutError("timed out")):
+            with self.subTest(answer=answer):
+                (self.data / "turn-refresh.json").unlink(missing_ok=True)
+                code, out, err = self.poll_at(datetime(2026, 12, 9, 5, 0, tzinfo=UTC), self.refresh_error(answer))
+                self.assertEqual(code, 0, err)
+                self.assertIn("turn refresh 2026-W51: skipped, a source is down", out)
 
     def poll_at(self, now, error):
         self.NOW = instant_exact(now)

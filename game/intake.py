@@ -263,11 +263,19 @@ def poll(inputs: turns.Inputs, getter: Getter, now: datetime, out: Say, err: Say
             err(f"turn refresh {turn}: a source has been down since {instant_exact(since)}: {exc}")
             return True
         if since == now:
-            write_json(data / REFRESH_STATE, {"source_down_since": instant_exact(now)})
+            try:
+                write_json(data / REFRESH_STATE, {"source_down_since": instant_exact(now)})
+            except OSError as write_exc:
+                err(f"prints poll: {data / REFRESH_STATE}: {write_exc}")
+                failed = True
         out(f"turn refresh {turn}: skipped, a source is down (since {instant_exact(since)}); the next run retries: {exc}")
         return failed
-    (data / REFRESH_STATE).unlink(missing_ok=True)
     out(f"{turn}: " + ("packet rebuilt" if refreshed else "no new Print; packet unchanged"))
+    try:
+        (data / REFRESH_STATE).unlink(missing_ok=True)
+    except OSError as unlink_exc:
+        err(f"prints poll: {data / REFRESH_STATE}: {unlink_exc}")
+        failed = True
     return failed
 
 
