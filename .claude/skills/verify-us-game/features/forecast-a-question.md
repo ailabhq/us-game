@@ -44,3 +44,4 @@ Preconditions:
 - The first-visit strip and the `click: median · drag: 80% range` coach mark sit above the chart; `click-on` refuses if one covers its target. They did not cover the slot centre or the fields at 1280×800.
 - The save bar sits at the sheet's foot on every Question (`N drafts on this device · not saved yet` signed out) and the body scrolls above it; `click-on` scrolls its target into view first.
 - A pixel `drag` on the chart is the one coordinate-based recipe: always aim it from `hb box`, never fixed numbers.
+- The first-visit strip also holds a `Rules ›` link (`[data-pr=strip-rules]`, `href` `#turn=rules`); `hb click-on` on it opens Rules. Like the rest of the strip it is gone once the visitor has interacted in that browser (a slot click, say); a `/t/…` landing shows the strip only in a fresh browser.

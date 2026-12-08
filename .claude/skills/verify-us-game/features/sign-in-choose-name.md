@@ -50,3 +50,4 @@ Preconditions:
 - Display names are unique per lane; a reused name answers `name_taken`. The `--gh-id` decides first vs returning sign-in.
 - `--gh-name`/`--gh-login` may not contain a single quote (browser.sh refuses).
 - The account-age check reads the pinned clock: "too new" is relative to 2026-11-27, not today.
+- The first-sign-in form carries a `Read the Rules` link (`[data-pr=signup-rules]`, under the name field); `hb click-on` on it opens Rules (`turn=rules`, `[data-pr=rules]` visible). Observed 2026-12-08.
