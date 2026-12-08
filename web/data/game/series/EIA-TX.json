@@ -1,7 +1,8 @@
 {"series": {"id": "EIA-TX", "source": "eia", "place": {"kind": "state", "id": "48", "name": "Texas", "state": "TX"}, "unit": "dollars per gallon", "decimals": 3, "adjustment": "NSA", "cadence": "weekly", "population": 31709821, "week_ends": "Monday"},
  "evidence": {
   "76455fb2d7effaf8c9b47c8b1498d0334334777822436abfe662c6c715b00abc": {"url": "https://www.eia.gov/dnav/pet/hist/LeafHandler.ashx?n=PET&s=EMM_EPMR_PTE_STX_DPG&f=W", "fetched_at": "2026-11-27T17:09:19.765724Z"},
-  "da2e71a8cd258220db509298f8b17a9f917db2a117a72a0735a56ba9007e3b4e": {"url": "https://www.eia.gov/dnav/pet/pet_pri_gnd_a_epmr_pte_dpgal_w.htm", "fetched_at": "2026-12-02T17:14:44.016382Z"}
+  "da2e71a8cd258220db509298f8b17a9f917db2a117a72a0735a56ba9007e3b4e": {"url": "https://www.eia.gov/dnav/pet/pet_pri_gnd_a_epmr_pte_dpgal_w.htm", "fetched_at": "2026-12-02T17:14:44.016382Z"},
+  "05e7a8d46e03fbce9e0bcf2068153dd189021097b8487cba72e5ed0991b34464": {"url": "https://www.eia.gov/dnav/pet/pet_pri_gnd_a_epmr_pte_dpgal_w.htm", "fetched_at": "2026-12-08T15:10:28.478012Z"}
  },
  "prints": [
   {"period": "2000-06-05", "value": 1.474, "release": "eia-2000-06-05", "first_seen_at": "2000-06-05T21:00:00Z", "evidence": "76455fb2d7effaf8c9b47c8b1498d0334334777822436abfe662c6c715b00abc"},
@@ -1386,5 +1387,6 @@
   {"period": "2026-11-09", "value": 3.408, "release": "eia-2026-11-10", "first_seen_at": "2026-11-10T15:00:00Z", "evidence": "76455fb2d7effaf8c9b47c8b1498d0334334777822436abfe662c6c715b00abc"},
   {"period": "2026-11-16", "value": 3.216, "release": "eia-2026-11-17", "first_seen_at": "2026-11-17T15:00:00Z", "evidence": "76455fb2d7effaf8c9b47c8b1498d0334334777822436abfe662c6c715b00abc"},
   {"period": "2026-11-23", "value": 3.033, "release": "eia-2026-11-24", "first_seen_at": "2026-11-24T15:00:00Z", "evidence": "76455fb2d7effaf8c9b47c8b1498d0334334777822436abfe662c6c715b00abc"},
-  {"period": "2026-11-30", "value": 3.007, "release": "eia-2026-12-01", "first_seen_at": "2026-12-01T15:00:00Z", "evidence": "da2e71a8cd258220db509298f8b17a9f917db2a117a72a0735a56ba9007e3b4e"}
+  {"period": "2026-11-30", "value": 3.007, "release": "eia-2026-12-01", "first_seen_at": "2026-12-01T15:00:00Z", "evidence": "da2e71a8cd258220db509298f8b17a9f917db2a117a72a0735a56ba9007e3b4e"},
+  {"period": "2026-12-07", "value": 2.948, "release": "eia-2026-12-08", "first_seen_at": "2026-12-08T15:00:00Z", "evidence": "05e7a8d46e03fbce9e0bcf2068153dd189021097b8487cba72e5ed0991b34464"}
  ]}
