@@ -63,3 +63,4 @@ Preconditions:
 - `hb clipboard` reads what Copy link wrote; hbserver's context grants `clipboard-read`. Headless Chromium has no `navigator.canShare({files})`, so `[data-pr=share-native]` never shows.
 - hbserver adds `X-Dev-Now` to `/t/` and `/r/` navigations too, because the Worker decides from its own clock whether a Turn has locked. A raw `curl` without the header uses real time and answers `/r/…` with 404 until the real 2026-12-07 Lock.
 - The chip opens or closes the sheet; when the sheet is open on another screen, the first click closes it.
+- Signed in as Ada, the week's summary always carries `[data-pr=golden-line]`: `No Golden age yet. 3 Turns in a row with positive Points start one.` One Turn of results never starts one, so the lane shows only this line.
