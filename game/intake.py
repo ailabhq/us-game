@@ -160,6 +160,21 @@ def turn_inputs(data: Path, directory: Path, getter: Getter, offline: bool) -> t
     return turns.Inputs(data, directory, sources.SOURCES, lambda name: getter(name) if offline else raw.with_offline_hint(getter(name)))
 
 
+def turn_baselines(turn: str, inputs: turns.Inputs, out: Say) -> dict:
+    """`turn baselines`: writes the locked Turn's baselines.json and returns it. Once an earlier run wrote it, a rerun
+    only picks up a postponement recorded after the Lock, so when a source's site is down (raw.source_down) it reports
+    the skip to `out` and returns the written file, and the next run retries. DOL's site answers 502 for about half an
+    hour every night, inside the Monday Lock job's runs. With no baselines.json yet, the error is raised."""
+    written = inputs.data / "turns" / turn / "baselines.json"
+    try:
+        return turns.baselines(turn, inputs)
+    except (turns.Refused, OSError, HTTPException, ValueError) as exc:
+        if not (raw.source_down(exc) and written.exists()):
+            raise
+        out(f"turn baselines {turn}: skipped, a source is down; {written.name} stands and the next run retries: {exc}")
+        return read_json(written)
+
+
 def _fetch_state(data: Path, warn: Say) -> dict[str, str]:
     """fetch-state.json: each BLS flat file's name and the Last-Modified of the version a `prints poll` last downloaded.
     The file only saves downloads, so one that cannot be read as that is ignored with a warning rather than refused: the
