@@ -74,10 +74,11 @@ for f in "$REPO"/web/data/*; do [ "$(basename "$f")" = game ] || ln -sfn "$f" "$
 copy_tree() { if [ "$(uname)" = Darwin ]; then cp -RX "$1" "$2"; else cp -R "$1" "$2"; fi; }
 copy_tree "$REPO/web/data/game" "$LANE_DIR/game"
 ln -sfn "$LANE_DIR/game" "$LANE_DIR/web/data/game"
-# A post-Lock lane scores only its own Players: of the committed Turns it keeps the 2026-W50 packet alone, and no League.
+# A post-Lock lane scores only its own Players: of the committed Turns it keeps the 2026-W50 packet and, once the real Release has
+# landed, its prints/ (the committed ledger already holds those Prints, so `prints poll` would write none), and no League.
 if [ -n "$after_lock" ]; then
 	for t in "$LANE_DIR"/game/turns/*; do
-		if [ "$(basename "$t")" = 2026-W50 ]; then find "$t" -mindepth 1 ! -name packet.json -delete; else rm -rf "$t"; fi
+		if [ "$(basename "$t")" = 2026-W50 ]; then find "$t" -mindepth 1 ! -name packet.json ! -path "$t/prints" ! -path "$t/prints/*" -delete; else rm -rf "$t"; fi
 	done
 	rm -rf "$LANE_DIR/game/league.json" "$LANE_DIR/game/records"
 fi
