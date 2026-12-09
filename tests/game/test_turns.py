@@ -8,6 +8,7 @@ import math
 import shutil
 import tempfile
 import unittest
+import urllib.error
 from dataclasses import replace
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
@@ -15,7 +16,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from game import baselines as bl
-from game import sources, turns
+from game import raw, sources, turns
 from game.__main__ import main
 from game.clock import lock_at, turn_id
 from game.ledger import LEDGER_DIR, Ledger, path_for
@@ -484,6 +485,34 @@ class CommandTest(CliCase):
     def test_baselines_before_any_packet_exits_1(self):
         code, _, _ = self.run_cli("baselines", "--now", "2026-12-07T05:00Z")
         self.assertEqual(code, "turn baselines 2026-W50: 2026-W50 has no packet; run turn open first")
+
+    def answering(self, status):
+        """Every live schedule page answers `status`, through the real Live getter and its --offline hint."""
+        def read(url):
+            raise urllib.error.HTTPError(url, status, "", {}, None)
+        return mock.patch.object(raw.Live, "_read", side_effect=read)
+
+    def test_a_baselines_rerun_with_a_source_down_is_skipped_once_baselines_json_is_written(self):
+        """The Monday Lock job reruns turn baselines every 20 minutes, and DOL's site answers 502 at about 08:00 UTC."""
+        self.run_cli("open", "--now", "2026-11-30T05:00Z", "--offline")
+        written = self.data / "turns" / "2026-W50" / "baselines.json"
+        with self.answering(502):
+            code, _, _ = self.run_cli("baselines", "--now", "2026-12-07T05:00Z", "--raw", str(self.data / "raw"))
+        self.assertRegex(code, r"^turn baselines 2026-W50: GET \S+: HTTP Error 502")
+        self.assertFalse(written.exists())
+
+        self.assertEqual(self.run_cli("baselines", "--now", "2026-12-07T05:00Z", "--offline")[0], 0)
+        before = written.read_bytes()
+        with self.answering(502):
+            code, out, _ = self.run_cli("baselines", "--now", "2026-12-07T08:00Z", "--raw", str(self.data / "raw"))
+        self.assertEqual(code, 0)
+        self.assertRegex(out, r"^turn baselines 2026-W50: skipped, a source is down; .* HTTP Error 502")
+        self.assertEqual(written.read_bytes(), before)
+
+        with self.answering(404):
+            code, _, _ = self.run_cli("baselines", "--now", "2026-12-07T08:00Z", "--raw", str(self.data / "raw"))
+        self.assertRegex(code, r"^turn baselines 2026-W50: GET \S+: HTTP Error 404")
+        self.assertEqual(written.read_bytes(), before)
 
     def test_eligible_and_baselines_read_discontinued_from_the_registry(self):
         gone = replace(sources.SERIES["EIA-CA"], discontinued="replaced by a new id")

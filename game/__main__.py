@@ -296,7 +296,7 @@ def cmd_turn_refresh(args) -> int:
 def cmd_turn_baselines(args) -> int:
     turn = turn_id(args.now)
     try:
-        doc = turns.baselines(turn, _turn_inputs(args))
+        doc = intake.turn_baselines(turn, _turn_inputs(args), print)
     except TURN_ERRORS as exc:
         sys.exit(f"turn baselines {turn}: {exc}")
     print(f"{turn}: Baselines as of lock_at {doc['lock_at']}")
