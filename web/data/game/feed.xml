@@ -4,8 +4,27 @@
 <id>https://game.ailab.to/data/game/feed.xml</id>
 <link rel="self" type="application/atom+xml" href="https://game.ailab.to/data/game/feed.xml"/>
 <link rel="alternate" type="text/html" href="https://game.ailab.to/"/>
-<updated>2026-12-08T15:10:28Z</updated>
+<updated>2026-12-11T13:40:29Z</updated>
 <author><name>Forecast game</name></author>
+<entry>
+<id>https://game.ailab.to/t/2026-W50#settled</id>
+<title>Turn 2026-W50 settled</title>
+<updated>2026-12-11T13:40:29Z</updated>
+<link rel="alternate" type="text/html" href="https://game.ailab.to/t/2026-W50"/>
+<content type="text">No Player forecast this Turn.
+No new Governors.</content>
+</entry>
+<entry>
+<id>https://game.ailab.to/t/2026-W50#release-dol_claims-2026-12-05</id>
+<title>DOL weekly claims landed: Turn 2026-W50</title>
+<updated>2026-12-11T13:40:29Z</updated>
+<link rel="alternate" type="text/html" href="https://game.ailab.to/t/2026-W50"/>
+<content type="text">Initial jobless claims in Arkansas, the week ending Sat 5 Dec 2026: Print 1,426. Naive 1,709 missed by 283. Spread 1,406 to 1,929 caught it. No Player forecast it.
+Initial jobless claims in Illinois, the week ending Sat 5 Dec 2026: Print 14,839. Naive 20,510 missed by 5,671. Spread 19,724 to 21,702 missed it by 4,885. No Player forecast it.
+Initial jobless claims in Missouri, the week ending Sat 5 Dec 2026: Print 2,881. Naive 4,154 missed by 1,273. Spread 3,135 to 5,442 missed it by 254. No Player forecast it.
+Initial jobless claims in New Jersey, the week ending Sat 5 Dec 2026: Print 11,593. Naive 11,924 missed by 331. Spread 10,501 to 13,304 caught it. No Player forecast it.
+Initial jobless claims in Texas, the week ending Sat 5 Dec 2026: Print 15,707. Naive 17,625 missed by 1,918. Spread 16,100 to 19,718 missed it by 392. No Player forecast it.</content>
+</entry>
 <entry>
 <id>https://game.ailab.to/t/2026-W50#release-eia-2026-12-08</id>
 <title>EIA gasoline prices landed: Turn 2026-W50</title>
