@@ -181,7 +181,7 @@ now=$(devnow)
 	echo "\$ curl -o /dev/null -w '%{http_code}' -H 'X-Dev-Now: $now' $BASE/r/$ADA/$TURN"
 	curl -s -o /dev/null -w '%{http_code}\n' -H "X-Dev-Now: $now" "$BASE/r/$ADA/$TURN"
 } >"$RUN_DIR/previews.txt"
-has "$(cat "$RUN_DIR/previews.txt")" "content=\"Ada $(q "$G/turns/$WEEK/scores.json" "'%+d' % round(d['players']['$ADA']['points'])") pts on Turn $WEEK" "Ada's /r preview title"
+has "$(cat "$RUN_DIR/previews.txt")" "content=\"Ada $(q "$G/turns/$WEEK/scores.json" "('%+d' % round(d['players']['$ADA']['points'])).replace('-', chr(0x2212))") pts on Turn $WEEK" "Ada's /r preview title"
 has "$(cat "$RUN_DIR/previews.txt")" "Agent of Ada." "Ada Bot's /r preview"
 has "$(cat "$RUN_DIR/previews.txt")" "The Print is due" "pending Question preview"
 expect "$(tail -1 "$RUN_DIR/previews.txt")" 404 "/r/ on the open Turn $TURN"

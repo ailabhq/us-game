@@ -18,7 +18,7 @@ The Turn sheet docks beside the map and shows one Question at a time: a chart of
 - Land on `/` with no `city`, `state`, `view`, `advisor`, `scenario` or `turn` in the hash: the sheet docks on Question 1.
 - The Turn chip `#pr-chip` in the top bar toggles the sheet.
 - A link with `#turn=<n>` opens Question n.
-- A path link `/t/2026-W49` opens the sheet on Question 1, and `/t/2026-W49/<Question id>` (the id with its `/`) on that Question, both with the first-visit strip. The Worker serves them with the Turn's or the Question's preview in `og:title`/`og:description` (`Turn 2026-W49 · forecast 10 U.S. numbers`, `Locks Mon 30 Nov 00:00 ET. …`), and 404 for a Question the Turn does not hold.
+- A path link `/t/2026-W49` opens the sheet on Question 1, and `/t/2026-W49/<Question id>` (the id with its `/`) on that Question, both with the first-visit strip. The Worker serves them with the Turn's or the Question's preview in `og:title`/`og:description` (`Turn 2026-W49 · forecast 10 U.S. numbers`, `Locks Mon 30 Nov 00:00 ET. …`), and 404 for a Question the Turn does not hold. A raw `curl` of these needs `-H "X-Dev-Now: …"` (../SKILL.md, "Clock pin"): without it the Worker uses real time, where W49 has locked and settled, and answers `Release week · Turn 2026-W49` / `10 of 10 settled. …` instead.
 
 ## Driving it with hb
 
@@ -44,3 +44,4 @@ Preconditions:
 - The first-visit strip and the `click: median · drag: 80% range` coach mark sit above the chart; `click-on` refuses if one covers its target. They did not cover the slot centre or the fields at 1280×800.
 - The save bar sits at the sheet's foot on every Question (`N drafts on this device · not saved yet` signed out) and the body scrolls above it; `click-on` scrolls its target into view first.
 - A pixel `drag` on the chart is the one coordinate-based recipe: always aim it from `hb box`, never fixed numbers.
+- The first-visit strip also holds a `Rules ›` link (`[data-pr=strip-rules]`, `href` `#turn=rules`); `hb click-on` on it opens Rules. Like the rest of the strip it is gone once the visitor has interacted in that browser (a slot click, say); a `/t/…` landing shows the strip only in a fresh browser.
