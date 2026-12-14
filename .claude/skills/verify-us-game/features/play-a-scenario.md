@@ -38,3 +38,4 @@ Preconditions:
 - The Scenario's totals depend on what you typed; only the Prints, the Spread totals and the record format are fixed by the packet.
 - `hb goto '/#scenario=nope'` from a page that has a Scenario open left the URL and the open Scenario unchanged (observed); use a fresh load (change the query, as above) to see the unknown-id landing.
 - `hb` has no way to read `localStorage`; prove the record through `[data-pr=total-record]` and the list's `[data-pr=scenario-record]`.
+- The live-chip lines assume a browser that has not played the week. In `journey-week.sh`'s browser (signed in as Ada on a post-Lock lane) the chip reads `Release week · −628 pts` in and out of a Scenario, and `[data-pr=warmup]` counts 0 on a reload because that browser has already interacted (the strip is first-visit only); the Scenario itself plays the same.
