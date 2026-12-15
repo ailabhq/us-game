@@ -1,10 +1,10 @@
 # Release week, the League and Share
 
-After a Turn locks, the sheet shows its Release week: one card per Question, landed or pending, each Player's Points so far, Everyone's Forecasts from the dump, and the League. A Player's chip reads their week's Points and opens it. Every result shares as a link on the site's own origin (`/r/<player>/<turn>[/<question>]`, `/t/<turn>[/<question>]`) and as a 1600 by 900 PNG card. The Worker rewrites a link's preview text from the Turn's files, and the page lands on the view the link names. My record colours the map by the Player's settled Points.
+After a Turn locks, the sheet shows its Release week: one card per Question, landed or pending (or `void`, "Void · nobody scores on it."; the lane has none), each Player's Points so far, Everyone's Forecasts from the dump, and the League. A Player's chip reads their week's Points and opens it. Every result shares as a link on the site's own origin (`/r/<player>/<turn>[/<question>]`, `/t/<turn>[/<question>]`) and as a 1600 by 900 PNG card. The Worker rewrites a link's preview text from the Turn's files, and the page lands on the view the link names. My record colours the map by the Player's settled Points.
 
 ## Sub-features
 
-- `rw-chip` a Player with a result in the week on show gets the chip in state `week`, "Release week · −628 pts", and the chip opens that week. A visitor keeps the open Turn's countdown, state `open`.
+- `rw-chip` a Player with a Forecast in the dump of the week on show (a saved one, even if it settled as Naive's copy; `week.js` `spectator = mineRows.length === 0`) gets the chip in state `week`, "Release week · −628 pts", and the chip opens that week. A visitor keeps the open Turn's countdown, state `open`.
 - `rw-week` a Player's own Release week: summary `mine` with Points and "5 of 10 settled · ranges caught …", a card per Question (`landed` with the Print, `pending` with "the Print is due …"), a result line per card that leads with Points, sparklines with the Print and the Player's range, the reminder line and "Play Turn 2026-W51".
 - `rw-spectator` a visitor, or a Player with no Forecast in that Turn, sees the spectator summary and the Baselines instead of "your range".
 - `rw-switch` the switch under the title, "Turn 2026-W51" and "Last Turn · Release week", moves between the open Turn's Questions and the week.
@@ -12,7 +12,7 @@ After a Turn locks, the sheet shows its Release week: one card per Question, lan
 - `rw-league` the League: one row per Player with kind, owner (Agents), provisional count, Title and Standing, the Baselines under All, and the All, Humans and Agents filters.
 - `rw-record` My record, a Game lens in the lens picker once a signed-in Player has a record.
 - `rw-share-turn` "Share this Turn" opens the popover for the viewer's Turn card: Copy link writes `/r/<player>/<turn>`, Download image saves `turn-<turn>.png`.
-- `rw-share-question` "Share" on a landed card: the Question card and `/r/<player>/<turn>/<question>`. A pending card has no Share.
+- `rw-share-question` "Share" on a landed card: the Question card and `/r/<player>/<turn>/<question>`. A pending card has no Share. Every Share button (Turn, Question, League row) renders only once the week has at least one landed Question (`timeline.js` `canShare: share && week.summary.settled > 0`; from source, the lane always has 5 landed).
 - `rw-share-player` "Share" on a League row: that Player's Turn card and link. A Baseline row has no Share.
 - `rw-r-link` `/r/<player>/<locked turn>[/<question>]` lands on that Player's Release week with "<name>'s results · <Title>" on top, and with the named card current. A viewer signed in as that Player gets their own week (summary `mine`) without the "results" line.
 - `rw-t-link` `/t/<locked turn>/<question>` lands on the week with that card current, its place on the map and Everyone's Forecasts open, for a visitor and a Player alike. `/t/<locked turn>` lands on the week.
