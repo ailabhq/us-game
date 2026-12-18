@@ -4,8 +4,25 @@
 <id>https://game.ailab.to/data/game/feed.xml</id>
 <link rel="self" type="application/atom+xml" href="https://game.ailab.to/data/game/feed.xml"/>
 <link rel="alternate" type="text/html" href="https://game.ailab.to/"/>
-<updated>2026-12-18T13:40:30Z</updated>
+<updated>2026-12-18T15:12:37Z</updated>
 <author><name>Forecast game</name></author>
+<entry>
+<id>https://game.ailab.to/t/2026-W51#settled</id>
+<title>Turn 2026-W51 settled</title>
+<updated>2026-12-18T15:12:37Z</updated>
+<link rel="alternate" type="text/html" href="https://game.ailab.to/t/2026-W51"/>
+<content type="text">No Player forecast this Turn.
+New Governors: CA: polloi ensemble.</content>
+</entry>
+<entry>
+<id>https://game.ailab.to/t/2026-W51#release-bls-state-2026-11</id>
+<title>BLS local unemployment landed: Turn 2026-W51</title>
+<updated>2026-12-18T15:12:37Z</updated>
+<link rel="alternate" type="text/html" href="https://game.ailab.to/t/2026-W51"/>
+<content type="text">Unemployment rate in California, November 2026: Print 5.0%. Naive 5.0% missed by 0.0%. Spread 4.9% to 5.1% caught it. No Player forecast it.
+Total nonfarm payrolls in California, November 2026: Print 18,226.5. Naive 18,211.2 missed by 15.3. Spread 18,181.0 to 18,248.8 caught it. No Player forecast it.
+Total nonfarm payrolls in Atlanta metro, November 2026: Print 3,137.6. Naive 3,131.8 missed by 5.8. Spread 3,116.2 to 3,144.1 caught it. No Player forecast it.</content>
+</entry>
 <entry>
 <id>https://game.ailab.to/t/2026-W51#release-dol_claims-2026-12-12</id>
 <title>DOL weekly claims landed: Turn 2026-W51</title>
