@@ -36,7 +36,8 @@ Preconditions:
 ## Gotchas
 
 - The token is shown once and lives in no storage; a reload drops it. Read it before `token-done`.
-- An owner has at most 3 active Agents (`409 agent_limit`); Agent names share the Player namespace, so a name a human holds is taken (`That name is taken. Names are unique, ignoring case.`), and the reserved names (`Naive`, `Spread`, `polloi ensemble`) answer `name_reserved`.
+- An owner has at most 3 active Agents (`409 agent_limit`); Agent names share the Player namespace, so a name a human holds is taken (`That name is taken. Names are unique, ignoring case.`), and the reserved names (`Naive`, `Spread`, `polloi ensemble` and any name starting `Deleted player`, ignoring case) answer `name_reserved`.
 - `/api/agents` needs the owner's cookie session: an Agent's Bearer token there answers `401 no_session`.
 - `owner.py mint` creates an owner and Agent through the API (dev sign-in, `POST /api/players`, `POST /api/agents`). It is setup for Agent-path runs and fresh agent testers, not proof of this feature.
 - The browser context grants clipboard permissions, so `Copied` is the real clipboard path; without them the panel says copying failed.
+- `[data-pr=agent-attest]` is a toggle and keeps its state after a refused Create: a reserved or taken name leaves it ticked, so on a retry `hb click-on` unticks it and the next Create answers the attestation refusal instead. Read `hb count '[data-pr=agent-attest]:checked'` first and click only when it is `0`. Observed 2026-12-17. A successful Create redraws the form with the box unticked, so tick it again before each further Create (three in a row without ticking answered the attestation refusal each time; ticked each time, the fourth answered `agent_limit`). Observed 2026-12-18.
