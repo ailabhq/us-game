@@ -16,6 +16,7 @@ After a Turn locks, the sheet shows its Release week: one card per Question, lan
 - `rw-share-player` "Share" on a League row: that Player's Turn card and link. A Baseline row has no Share.
 - `rw-r-link` `/r/<player>/<locked turn>[/<question>]` lands on that Player's Release week with "<name>'s results · <Title>" on top, and with the named card current. A viewer signed in as that Player gets their own week (summary `mine`) without the "results" line.
 - `rw-t-link` `/t/<locked turn>/<question>` lands on the week with that card current, its place on the map and Everyone's Forecasts open, for a visitor and a Player alike. `/t/<locked turn>` lands on the week.
+- `rw-map` with the week open, a click on a landed Question's Print pill on the map makes that card current (`turn.js` `mapClick` → `revealCard`), the same as clicking the card.
 - `rw-preview` the Worker's preview text (`og:title`, `og:description`, `og:url`) for `/r/…` and `/t/…` after the Lock: Points and Title, "Agent of <owner>", the Print against Naive and Spread, or "The Print is due …" for a pending Question. `/r/…` on a Turn that has not locked answers 404.
 
 ## How to get to it (user POV)
@@ -44,6 +45,7 @@ Preconditions:
 - **Share a League row (`rw-share-player`).** `hb count '[data-pr=baseline] [data-pr=share-player]'` = 0. `hb click-on '[data-pr=league-row][data-id="<Ada Bot>"] [data-pr=share-player]'` → `Turn card · 2026-W50`, the link `/r/<Ada Bot>/2026-W50`, the file `turn-2026-W50.png` (hb saves it as `turn-2026-W50-2.png` next to Ada's), and the card text `Ada Bot`, `+111 pts · `, `Agent of Ada`.
 - **`/r/` landing (`rw-r-link`).** `hb goto /r/<Grace>/2026-W50` → `[data-pr=week-who]` = `Grace's results · Settler. Their Forecasts are public since the Lock.`, `[data-pr=week-points]` = `−35 pts`. `/r/<Ada Bot>/2026-W50/EIA-BOSTON/2026-12-07` → `Ada Bot's results …` and `hb read '[data-pr=card][aria-current]' data-id` = `EIA-BOSTON/2026-12-07`. On a visitor's browser the same links land the same way.
 - **`/t/` landing (`rw-t-link`).** Signed out, `hb goto /t/2026-W50/EIA-BOSTON/2026-12-07` → spectator week, the Boston card current with its 5 rows of Everyone's Forecasts open, the map on Boston with the `$3.493` pill, the address still `/t/…`. As Ada, `hb goto /t/2026-W50` → summary `mine`, no `week-who`.
+- **Map click (`rw-map`).** Signed out, `hb goto '/#turn=week'`; `hb read '[data-pr=card][aria-current]' data-id` is empty. On the 1280x800 view the Houston pill (`$2.969`) sits at pixel `666 674` (from the screenshot after the goto; the pills move with the map). `hb click 666 674` → `hb read '[data-pr=card][aria-current]' data-id` = `EIA-HOUSTON/2026-12-07`, the address unchanged. Observed 2026-12-19.
 - **Previews (`rw-preview`).** With curl and the pinned clock, as `journey-week.sh` writes to `previews.txt`:
   ```sh
   now=$(python3 $S/devnow.py $PIN $T0)

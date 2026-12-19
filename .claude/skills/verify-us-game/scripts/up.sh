@@ -74,6 +74,9 @@ for f in "$REPO"/web/data/*; do [ "$(basename "$f")" = game ] || ln -sfn "$f" "$
 copy_tree() { if [ "$(uname)" = Darwin ]; then cp -RX "$1" "$2"; else cp -R "$1" "$2"; fi; }
 copy_tree "$REPO/web/data/game" "$LANE_DIR/game"
 ln -sfn "$LANE_DIR/game" "$LANE_DIR/web/data/game"
+# Workers refuse an asset over 25 MiB and wrangler dev then does not start. The committed raw agency pages under
+# turns/*/prints/<sha256>.gz (provenance for `prints`; no page or Worker route reads them) can pass that, so the scratch copy drops them.
+find "$LANE_DIR/game" -type f -size +26214400c -print -delete | sed 's/^/dropped over 25 MiB: /' >"$LANE_DIR/dropped-assets.log"
 # A post-Lock lane scores only its own Players: of the committed Turns it keeps the 2026-W50 packet and, once the real Release has
 # landed, its prints/ (the committed ledger already holds those Prints, so `prints poll` would write none), and no League.
 if [ -n "$after_lock" ]; then
