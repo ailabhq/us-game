@@ -1,5 +1,7 @@
 {"series": {"id": "BPS-CO-40137", "source": "census_permits", "place": {"kind": "county", "id": "40137", "name": "Stephens County", "state": "OK"}, "unit": "housing units permitted", "decimals": 0, "adjustment": "NSA", "cadence": "monthly", "population": 43551},
- "evidence": {},
+ "evidence": {
+  "56b5377f040adc72eb3ff234d06861b60cc7865b02b3f399309095020ed4469d": {"url": "https://www2.census.gov/econ/bps/County/co2611c.txt", "fetched_at": "2026-12-23T16:25:38.651750Z"}
+ },
  "prints": [
   {"period": "2022-01", "value": 2, "release": "bps-2022-01", "first_seen_at": "2022-02-24T13:00:00Z"},
   {"period": "2022-02", "value": 0, "release": "bps-2022-02", "first_seen_at": "2022-03-23T12:00:00Z"},
@@ -58,5 +60,6 @@
   {"period": "2026-07", "value": 1, "release": "bps-2026-07", "first_seen_at": "2026-08-25T12:00:00Z"},
   {"period": "2026-08", "value": 1, "release": "bps-2026-08", "first_seen_at": "2026-09-24T12:00:00Z"},
   {"period": "2026-09", "value": 1, "release": "bps-2026-09", "first_seen_at": "2026-10-27T12:00:00Z"},
-  {"period": "2026-10", "value": 0, "release": "bps-2026-10", "first_seen_at": "2026-11-25T13:00:00Z"}
+  {"period": "2026-10", "value": 0, "release": "bps-2026-10", "first_seen_at": "2026-11-25T13:00:00Z"},
+  {"period": "2026-11", "value": 0, "release": "bps-2026-11", "first_seen_at": "2026-12-23T13:00:00Z", "evidence": "56b5377f040adc72eb3ff234d06861b60cc7865b02b3f399309095020ed4469d"}
  ]}

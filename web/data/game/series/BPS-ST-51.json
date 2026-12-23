@@ -1,5 +1,7 @@
 {"series": {"id": "BPS-ST-51", "source": "census_permits", "place": {"kind": "state", "id": "51", "name": "Virginia", "state": "VA"}, "unit": "housing units permitted", "decimals": 0, "adjustment": "NSA", "cadence": "monthly", "population": 8880107},
- "evidence": {},
+ "evidence": {
+  "d0ee56be90a650abbf13c19974b3c7d3a1de4a991ad85653929983508ac2980e": {"url": "https://www2.census.gov/econ/bps/State/st2611c.txt", "fetched_at": "2026-12-23T16:25:40.056723Z"}
+ },
  "prints": [
   {"period": "2000-01", "value": 3507, "release": "bps-2000-01", "first_seen_at": "2000-03-02T13:00:00Z"},
   {"period": "2000-02", "value": 3890, "release": "bps-2000-02", "first_seen_at": "2000-03-29T13:00:00Z"},
@@ -322,5 +324,6 @@
   {"period": "2026-07", "value": 3228, "release": "bps-2026-07", "first_seen_at": "2026-08-25T12:00:00Z"},
   {"period": "2026-08", "value": 4366, "release": "bps-2026-08", "first_seen_at": "2026-09-24T12:00:00Z"},
   {"period": "2026-09", "value": 2641, "release": "bps-2026-09", "first_seen_at": "2026-10-27T12:00:00Z"},
-  {"period": "2026-10", "value": 3547, "release": "bps-2026-10", "first_seen_at": "2026-11-25T13:00:00Z"}
+  {"period": "2026-10", "value": 3547, "release": "bps-2026-10", "first_seen_at": "2026-11-25T13:00:00Z"},
+  {"period": "2026-11", "value": 1913, "release": "bps-2026-11", "first_seen_at": "2026-12-23T13:00:00Z", "evidence": "d0ee56be90a650abbf13c19974b3c7d3a1de4a991ad85653929983508ac2980e"}
  ]}

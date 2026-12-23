@@ -1,5 +1,7 @@
 {"series": {"id": "BPS-CBSA-43420", "source": "census_permits", "place": {"kind": "metro", "id": "43420", "name": "Sierra Vista", "state": "AZ"}, "unit": "housing units permitted", "decimals": 0, "adjustment": "NSA", "cadence": "monthly", "population": 126332},
- "evidence": {},
+ "evidence": {
+  "0aafeb19ac789eae5e8cd8376a38919e1161c3280fff319251a4039d8a5443af": {"url": "https://www2.census.gov/econ/bps/CBSA%20(beginning%20Jan%202024)/cbsa2611c.txt", "fetched_at": "2026-12-23T16:25:41.504202Z"}
+ },
  "prints": [
   {"period": "2014-01", "value": 29, "release": "bps-2014-01", "first_seen_at": "2014-02-27T13:00:00Z"},
   {"period": "2014-02", "value": 32, "release": "bps-2014-02", "first_seen_at": "2014-03-26T12:00:00Z"},
@@ -154,5 +156,6 @@
   {"period": "2026-07", "value": 38, "release": "bps-2026-07", "first_seen_at": "2026-08-25T12:00:00Z"},
   {"period": "2026-08", "value": 29, "release": "bps-2026-08", "first_seen_at": "2026-09-24T12:00:00Z"},
   {"period": "2026-09", "value": 23, "release": "bps-2026-09", "first_seen_at": "2026-10-27T12:00:00Z"},
-  {"period": "2026-10", "value": 23, "release": "bps-2026-10", "first_seen_at": "2026-11-25T13:00:00Z"}
+  {"period": "2026-10", "value": 23, "release": "bps-2026-10", "first_seen_at": "2026-11-25T13:00:00Z"},
+  {"period": "2026-11", "value": 27, "release": "bps-2026-11", "first_seen_at": "2026-12-23T13:00:00Z", "evidence": "0aafeb19ac789eae5e8cd8376a38919e1161c3280fff319251a4039d8a5443af"}
  ]}

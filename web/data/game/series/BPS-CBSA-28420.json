@@ -1,5 +1,7 @@
 {"series": {"id": "BPS-CBSA-28420", "source": "census_permits", "place": {"kind": "metro", "id": "28420", "name": "Kennewick", "state": "WA"}, "unit": "housing units permitted", "decimals": 0, "adjustment": "NSA", "cadence": "monthly", "population": 324334},
- "evidence": {},
+ "evidence": {
+  "0aafeb19ac789eae5e8cd8376a38919e1161c3280fff319251a4039d8a5443af": {"url": "https://www2.census.gov/econ/bps/CBSA%20(beginning%20Jan%202024)/cbsa2611c.txt", "fetched_at": "2026-12-23T16:25:41.504202Z"}
+ },
  "prints": [
   {"period": "2004-01", "value": 139, "release": "bps-2004-01", "first_seen_at": "2004-02-26T13:00:00Z"},
   {"period": "2004-02", "value": 186, "release": "bps-2004-02", "first_seen_at": "2004-03-24T13:00:00Z"},
@@ -274,5 +276,6 @@
   {"period": "2026-07", "value": 175, "release": "bps-2026-07", "first_seen_at": "2026-08-25T12:00:00Z"},
   {"period": "2026-08", "value": 119, "release": "bps-2026-08", "first_seen_at": "2026-09-24T12:00:00Z"},
   {"period": "2026-09", "value": 105, "release": "bps-2026-09", "first_seen_at": "2026-10-27T12:00:00Z"},
-  {"period": "2026-10", "value": 111, "release": "bps-2026-10", "first_seen_at": "2026-11-25T13:00:00Z"}
+  {"period": "2026-10", "value": 111, "release": "bps-2026-10", "first_seen_at": "2026-11-25T13:00:00Z"},
+  {"period": "2026-11", "value": 136, "release": "bps-2026-11", "first_seen_at": "2026-12-23T13:00:00Z", "evidence": "0aafeb19ac789eae5e8cd8376a38919e1161c3280fff319251a4039d8a5443af"}
  ]}

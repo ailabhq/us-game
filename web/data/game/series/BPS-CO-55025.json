@@ -1,5 +1,7 @@
 {"series": {"id": "BPS-CO-55025", "source": "census_permits", "place": {"kind": "county", "id": "55025", "name": "Dane County", "state": "WI"}, "unit": "housing units permitted", "decimals": 0, "adjustment": "NSA", "cadence": "monthly", "population": 572674},
- "evidence": {},
+ "evidence": {
+  "56b5377f040adc72eb3ff234d06861b60cc7865b02b3f399309095020ed4469d": {"url": "https://www2.census.gov/econ/bps/County/co2611c.txt", "fetched_at": "2026-12-23T16:25:38.651750Z"}
+ },
  "prints": [
   {"period": "2004-01", "value": 379, "release": "bps-2004-01", "first_seen_at": "2004-02-26T13:00:00Z"},
   {"period": "2004-02", "value": 309, "release": "bps-2004-02", "first_seen_at": "2004-03-24T13:00:00Z"},
@@ -274,5 +276,6 @@
   {"period": "2026-07", "value": 593, "release": "bps-2026-07", "first_seen_at": "2026-08-25T12:00:00Z"},
   {"period": "2026-08", "value": 382, "release": "bps-2026-08", "first_seen_at": "2026-09-24T12:00:00Z"},
   {"period": "2026-09", "value": 177, "release": "bps-2026-09", "first_seen_at": "2026-10-27T12:00:00Z"},
-  {"period": "2026-10", "value": 1360, "release": "bps-2026-10", "first_seen_at": "2026-11-25T13:00:00Z"}
+  {"period": "2026-10", "value": 1360, "release": "bps-2026-10", "first_seen_at": "2026-11-25T13:00:00Z"},
+  {"period": "2026-11", "value": 234, "release": "bps-2026-11", "first_seen_at": "2026-12-23T13:00:00Z", "evidence": "56b5377f040adc72eb3ff234d06861b60cc7865b02b3f399309095020ed4469d"}
  ]}

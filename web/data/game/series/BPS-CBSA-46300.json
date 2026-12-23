@@ -1,5 +1,7 @@
 {"series": {"id": "BPS-CBSA-46300", "source": "census_permits", "place": {"kind": "metro", "id": "46300", "name": "Twin Falls", "state": "ID"}, "unit": "housing units permitted", "decimals": 0, "adjustment": "NSA", "cadence": "monthly", "population": 125097},
- "evidence": {},
+ "evidence": {
+  "0aafeb19ac789eae5e8cd8376a38919e1161c3280fff319251a4039d8a5443af": {"url": "https://www2.census.gov/econ/bps/CBSA%20(beginning%20Jan%202024)/cbsa2611c.txt", "fetched_at": "2026-12-23T16:25:41.504202Z"}
+ },
  "prints": [
   {"period": "2018-01", "value": 29, "release": "bps-2018-01", "first_seen_at": "2018-02-26T13:00:00Z"},
   {"period": "2018-02", "value": 36, "release": "bps-2018-02", "first_seen_at": "2018-03-23T12:00:00Z"},
@@ -106,5 +108,6 @@
   {"period": "2026-07", "value": 98, "release": "bps-2026-07", "first_seen_at": "2026-08-25T12:00:00Z"},
   {"period": "2026-08", "value": 45, "release": "bps-2026-08", "first_seen_at": "2026-09-24T12:00:00Z"},
   {"period": "2026-09", "value": 102, "release": "bps-2026-09", "first_seen_at": "2026-10-27T12:00:00Z"},
-  {"period": "2026-10", "value": 44, "release": "bps-2026-10", "first_seen_at": "2026-11-25T13:00:00Z"}
+  {"period": "2026-10", "value": 44, "release": "bps-2026-10", "first_seen_at": "2026-11-25T13:00:00Z"},
+  {"period": "2026-11", "value": 64, "release": "bps-2026-11", "first_seen_at": "2026-12-23T13:00:00Z", "evidence": "0aafeb19ac789eae5e8cd8376a38919e1161c3280fff319251a4039d8a5443af"}
  ]}

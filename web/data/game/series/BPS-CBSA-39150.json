@@ -1,5 +1,7 @@
 {"series": {"id": "BPS-CBSA-39150", "source": "census_permits", "place": {"kind": "metro", "id": "39150", "name": "Prescott Valley", "state": "AZ"}, "unit": "housing units permitted", "decimals": 0, "adjustment": "NSA", "cadence": "monthly", "population": 252552},
- "evidence": {},
+ "evidence": {
+  "0aafeb19ac789eae5e8cd8376a38919e1161c3280fff319251a4039d8a5443af": {"url": "https://www2.census.gov/econ/bps/CBSA%20(beginning%20Jan%202024)/cbsa2611c.txt", "fetched_at": "2026-12-23T16:25:41.504202Z"}
+ },
  "prints": [
   {"period": "2019-01", "value": 95, "release": "bps-2019-01", "first_seen_at": "2019-03-14T12:00:00Z"},
   {"period": "2019-02", "value": 300, "release": "bps-2019-02", "first_seen_at": "2019-03-29T12:00:00Z"},
@@ -94,5 +96,6 @@
   {"period": "2026-07", "value": 87, "release": "bps-2026-07", "first_seen_at": "2026-08-25T12:00:00Z"},
   {"period": "2026-08", "value": 105, "release": "bps-2026-08", "first_seen_at": "2026-09-24T12:00:00Z"},
   {"period": "2026-09", "value": 96, "release": "bps-2026-09", "first_seen_at": "2026-10-27T12:00:00Z"},
-  {"period": "2026-10", "value": 90, "release": "bps-2026-10", "first_seen_at": "2026-11-25T13:00:00Z"}
+  {"period": "2026-10", "value": 90, "release": "bps-2026-10", "first_seen_at": "2026-11-25T13:00:00Z"},
+  {"period": "2026-11", "value": 79, "release": "bps-2026-11", "first_seen_at": "2026-12-23T13:00:00Z", "evidence": "0aafeb19ac789eae5e8cd8376a38919e1161c3280fff319251a4039d8a5443af"}
  ]}
