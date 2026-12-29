@@ -4,8 +4,18 @@
 <id>https://game.ailab.to/data/game/feed.xml</id>
 <link rel="self" type="application/atom+xml" href="https://game.ailab.to/data/game/feed.xml"/>
 <link rel="alternate" type="text/html" href="https://game.ailab.to/"/>
-<updated>2026-12-28T05:00:00Z</updated>
+<updated>2026-12-29T15:10:28Z</updated>
 <author><name>Forecast game</name></author>
+<entry>
+<id>https://game.ailab.to/t/2026-W53#release-eia-2026-12-29</id>
+<title>EIA gasoline prices landed: Turn 2026-W53</title>
+<updated>2026-12-29T15:10:28Z</updated>
+<link rel="alternate" type="text/html" href="https://game.ailab.to/t/2026-W53"/>
+<content type="text">Regular gasoline price in California, the week ending Mon 28 Dec 2026: Print $4.986. Naive $4.954 missed by $0.032. Spread $4.814 to $5.123 caught it. No Player forecast it.
+Regular gasoline price in Florida, the week ending Mon 28 Dec 2026: Print $3.242. Naive $3.125 missed by $0.117. Spread $2.840 to $3.300 caught it. No Player forecast it.
+Regular gasoline price in Los Angeles metro, the week ending Mon 28 Dec 2026: Print $4.971. Naive $4.902 missed by $0.069. Spread $4.755 to $5.055 caught it. No Player forecast it.
+Regular gasoline price in Massachusetts, the week ending Mon 28 Dec 2026: Print $3.269. Naive $3.261 missed by $0.008. Spread $3.125 to $3.375 caught it. No Player forecast it.</content>
+</entry>
 <entry>
 <id>https://game.ailab.to/t/2027-W01#opened</id>
 <title>Turn 2027-W01 opened: 10 Questions, locks Mon 4 Jan 00:00 ET</title>
